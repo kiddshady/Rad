@@ -1,5 +1,11 @@
 # Changelog
 
+## BlackCode 1.26.1 (2026-11-28)
+
+- **El pulgar de la conversación se va y vuelve más rápido** al cerrar un
+  panel (navegador, canvas, terminal): 90 ms para irse y 60 para volver,
+  en vez de 230 y 140. Fran probó dos variantes en dev y eligió esta.
+
 ## BlackCode 1.26.0 (2026-11-28)
 
 Transcribir con ElevenLabs Scribe (pedido de Fran: «quiero probar a scribe
