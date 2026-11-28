@@ -1635,7 +1635,11 @@
      hueco se toma de un paso y el pulgar salta: entra fundiéndose en el lugar
      nuevo. El valor lo toma el pseudo-elemento de su dueño (`--dm-pulgar`,
      registrada arriba de todo). */
-  .dm-hilo { transition: --dm-pulgar var(--rad-dur-fast) var(--rad-ease-out); }
+  /* Cuánto tarda en irse y en volver: más corto que los tokens, elegido por
+     Fran a ojo el 28/11/2026 (antes base y fast, 230 y 140 ms; probó 140/100
+     y se quedó con este). */
+  .dm-escena { --dm-pulgar-sale: 90ms; --dm-pulgar-vuelve: 60ms; }
+  .dm-hilo { transition: --dm-pulgar var(--dm-pulgar-vuelve) var(--rad-ease-out); }
   .dm-hilo::-webkit-scrollbar-thumb {
     background: color-mix(in oklab, var(--rad-scroll-thumb) var(--dm-pulgar), transparent);
     background-clip: content-box;
@@ -1647,7 +1651,7 @@
   /* (cerrándose: el hueco sigue tomado, pero ya no hay ningún panel abierto) */
   .dm-escena[data-panel]:not(:has(> [data-abierto])) .dm-hilo {
     --dm-pulgar: 0%;
-    transition: --dm-pulgar var(--rad-dur-base) var(--rad-ease-in-out);
+    transition: --dm-pulgar var(--dm-pulgar-sale) var(--rad-ease-in-out);
   }
   .dm-escena[data-panel]:has(> [data-abierto]) .dm-hilo { animation: dm-pulgar-entra var(--rad-dur-base) var(--rad-ease-out); }
   @keyframes dm-pulgar-entra { from { --dm-pulgar: 0%; } }
