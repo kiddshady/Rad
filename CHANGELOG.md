@@ -1,5 +1,25 @@
 # Changelog
 
+## BlackCode 1.26.0 (2026-11-28)
+
+Transcribir con ElevenLabs Scribe (pedido de Fran: «quiero probar a scribe
+v3»). Whisper sigue siendo lo de fábrica.
+
+- **Voice › Speech to text** tiene un select «Transcribe with»: Whisper (this
+  PC) o ElevenLabs Scribe, con su caja plegable como los motores de la voz.
+  Vale para todo lo que se transcribe: el Atom Echo, el micrófono de la PC y
+  los audios de Telegram. Scribe usa la llave de ElevenLabs de Providers y
+  gasta créditos por frase; el modelo se elige (Scribe v3 de fábrica, o v2).
+- `main/scribe.cjs` manda el PCM de la frase tal cual
+  (`file_format=pcm_s16le_16`), el idioma de Voice y los nombres de los
+  agentes como `keyterms`, para que los escriba bien.
+- Con Scribe elegido, Whisper no se queda cargado y suelta la placa; vuelve a
+  cargar al elegirlo de nuevo si el Echo o el micrófono están escuchando.
+- La nota que le llega al agente de un audio de Telegram ya no dice
+  «transcribed by Whisper», sino que se transcribió solo.
+- Un error 422 de ElevenLabs (una lista de validaciones) ahora se lee con su
+  mensaje.
+
 ## BlackCode 1.25.0 (2026-11-28)
 
 Saber cuándo te escucha la conversación por el micrófono de la PC y cuándo

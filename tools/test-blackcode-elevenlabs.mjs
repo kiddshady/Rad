@@ -25,9 +25,14 @@ const VOCES = Array.from({ length: 3 }, (_, i) => ({ voice_id: `voz${i}`, name: 
 const servidor = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const key = req.headers['xi-api-key'];
-  let cuerpo = '';
-  for await (const c of req) cuerpo += c;
-  pedidos.push({ metodo: req.method, ruta: url.pathname, query: Object.fromEntries(url.searchParams), key, cuerpo: cuerpo ? JSON.parse(cuerpo) : null });
+  const trozos = [];
+  for await (const c of req) trozos.push(c);
+  const crudo = Buffer.concat(trozos);
+  // (Scribe va en multipart, con el audio adentro; lo demás, en JSON)
+  const tipo = String(req.headers['content-type'] ?? '');
+  const form = tipo.startsWith('multipart/') ? await new Response(crudo, { headers: { 'content-type': tipo } }).formData() : null;
+  const archivo = form?.get('file');
+  pedidos.push({ metodo: req.method, ruta: url.pathname, query: Object.fromEntries(url.searchParams), key, cuerpo: !form && crudo.length ? JSON.parse(crudo.toString()) : null, form, audio: archivo ? Buffer.from(await archivo.arrayBuffer()) : null });
   const error = (status, codigo, message) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify({ detail: { status: codigo, message } })); };
   if (key === 'llave-mala') return error(401, 'invalid_api_key', 'Invalid API key');
   if (url.pathname === '/v2/voices') {
@@ -67,11 +72,24 @@ const servidor = http.createServer(async (req, res) => {
     }
     return res.end();
   }
+  if (url.pathname === '/v1/speech-to-text' && req.method === 'POST') {
+    if (key === 'sin-creditos') return error(401, 'quota_exceeded', 'This request exceeds your quota.');
+    if (key === 'llave-sin-stt') return error(401, 'missing_permissions', 'The API key you used is missing the permission speech_to_text.');
+    if (form?.get('model_id') === 'scribe_lento') await pausa(400);
+    if (!['scribe_v3', 'scribe_v2', 'scribe_lento'].includes(form?.get('model_id'))) { res.writeHead(422, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ detail: [{ loc: ['body', 'model_id'], msg: 'Invalid model', type: 'value_error' }] })); }
+    if (form.get('file_format') !== 'pcm_s16le_16') return error(400, 'bad_format', 'wrong format');
+    // lo que «se oyó» depende del largo: 1 s de voz, o 0,5 s que es puro ruido
+    const audio = pedidos.at(-1).audio;
+    const texto = audio.length === 16000 ? '...' : ' Hola  Zac, prendé la luz. ';
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ text: texto, language_code: form.get('language_code') ?? 'spa', language_probability: 0.98, words: [] }));
+  }
   res.writeHead(404); res.end();
 });
 await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
 process.env.ELEVENLABS_BASE_URL = `http://127.0.0.1:${servidor.address().port}/`;
 const once = require(path.join(APP, 'main', 'elevenlabs.cjs'));
+const scribe = require(path.join(APP, 'main', 'scribe.cjs'));
 
 // ---------- La llave ----------
 {
@@ -174,6 +192,68 @@ const once = require(path.join(APP, 'main', 'elevenlabs.cjs'));
   ok('apagar: limpia el error de antes', h.estado().estado === 'off' && h.estado().error === '');
 }
 
+// ---------- Transcribir con Scribe ----------
+{
+  let key = 'llave-buena';
+  let config = { modelo: 'scribe_v3' };
+  const cambios = [];
+  const s = scribe.crear({ llave: () => key, config: () => config, alCambiar: (e) => cambios.push(e) });
+  ok('scribe: de fábrica está apagado y sin error', s.estado().estado === 'off' && s.estado().error === '' && s.estado().modelo === 'scribe_v3');
+  ok('scribe: calentar no pide nada y dice que se puede', s.calentar() === true && s.estado().estado === 'idle');
+  const voz = Buffer.alloc(32000); // 1 s a 16 kHz, 16 bits
+  for (let i = 0; i < voz.length; i += 2) voz.writeInt16LE(Math.round(Math.sin(i / 9) * 4000), i);
+  const n0 = pedidos.length;
+  const r = await s.transcribir(voz, { idioma: 'es', terminos: ['Zac', 'Mat', 'zac', 'gracias Zac', 'Bla<ck>', 'una frase de mas de cinco palabras', 'x'.repeat(51), ''] });
+  const p = pedidos[n0];
+  ok('scribe: un solo pedido, al endpoint de speech-to-text, con la llave', pedidos.length === n0 + 1 && p.ruta === '/v1/speech-to-text' && p.metodo === 'POST' && p.key === 'llave-buena', JSON.stringify(p && { ruta: p.ruta, key: p.key }));
+  ok('scribe: manda el PCM tal cual, sin armar un WAV', p.audio?.equals(voz) && p.form.get('file_format') === 'pcm_s16le_16');
+  ok('scribe: con el modelo y el idioma elegidos, sin eventos ni tiempos', p.form.get('model_id') === 'scribe_v3' && p.form.get('language_code') === 'es' && p.form.get('tag_audio_events') === 'false' && p.form.get('timestamps_granularity') === 'none');
+  ok('scribe: los nombres van como keyterms, limpios y sin repetir', JSON.stringify(p.form.getAll('keyterms')) === JSON.stringify(['Zac', 'Mat', 'gracias Zac', 'Bla ck']), JSON.stringify(p.form.getAll('keyterms')));
+  ok('scribe: devuelve el texto limpio, cuánto tardó y el idioma', r.texto === 'Hola Zac, prendé la luz.' && typeof r.tardo === 'number' && r.idioma === 'es', JSON.stringify(r));
+  ok('scribe: después queda listo, sin error, y no trabajando', s.estado().estado === 'idle' && s.estado().trabajando === false && cambios.some((c) => c.trabajando === true));
+
+  const n1 = pedidos.length;
+  config = { modelo: 'scribe_v2' };
+  await s.transcribir(voz, { idioma: '' });
+  ok('scribe: con «Detect it» no manda el idioma; y usa el otro modelo', !pedidos[n1].form.has('language_code') && pedidos[n1].form.get('model_id') === 'scribe_v2' && !pedidos[n1].form.has('keyterms'));
+  config = { modelo: 'inventado' };
+  await s.transcribir(voz, { idioma: 'en' });
+  ok('scribe: un modelo que no conoce, cae en Scribe v3', pedidos.at(-1).form.get('model_id') === 'scribe_v3' && pedidos.at(-1).form.get('language_code') === 'en');
+  const ruido = await s.transcribir(Buffer.alloc(16000), { idioma: 'es' });
+  ok('scribe: solo signos no es texto', ruido.texto === '', JSON.stringify(ruido));
+  const n2 = pedidos.length;
+  const corto = await s.transcribir(Buffer.alloc(3000), { idioma: 'es' });
+  ok('scribe: menos de 100 ms no se manda (ElevenLabs no lo acepta)', corto.texto === '' && pedidos.length === n2);
+
+  // los errores, en una frase
+  const fallo = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
+  key = 'sin-creditos';
+  let m = await fallo(() => s.transcribir(voz));
+  ok('scribe: sin créditos, lo dice', /out of ElevenLabs credits/.test(m) && s.estado().estado === 'error' && s.estado().error === m, m);
+  key = 'llave-sin-stt';
+  m = await fallo(() => s.transcribir(voz));
+  ok('scribe: sin el permiso de Speech to Text, lo dice', /Speech to Text permission/.test(m), m);
+  key = 'llave-mala';
+  m = await fallo(() => s.transcribir(voz));
+  ok('scribe: con la llave rechazada, dice dónde cambiarla', /Providers/.test(m), m);
+  key = 'llave-buena';
+  const s422 = scribe.crear({ llave: () => key, config: () => ({ modelo: 'scribe_v3' }), fetch: (url, o) => { o.body.set('model_id', 'otro'); return fetch(url, o); } });
+  m = await fallo(() => s422.transcribir(voz));
+  ok('scribe: un 422 dice el mensaje de la validación', m === 'ElevenLabs could not transcribe (422): Invalid model', m);
+  const lento = scribe.crear({ llave: () => key, config: () => ({ modelo: 'scribe_v3' }), plazoMs: 100, fetch: (url, o) => { o.body.set('model_id', 'scribe_lento'); return fetch(url, o); } });
+  m = await fallo(() => lento.transcribir(voz));
+  ok('scribe: si tarda demasiado, se corta y lo dice', m === 'ElevenLabs took too long to transcribe.' && lento.estado().trabajando === false, m);
+  const sinRed = scribe.crear({ llave: () => 'x', fetch: async () => { throw new TypeError('fetch failed'); } });
+  m = await fallo(() => sinRed.transcribir(voz));
+  ok('scribe: sin conexión, lo dice así', m === 'There is no connection to ElevenLabs.', m);
+  key = null;
+  const n3 = pedidos.length;
+  m = await fallo(() => s.transcribir(voz));
+  ok('scribe: sin llave, no pide nada y dice dónde ponerla', /Settings › Providers/.test(m) && pedidos.length === n3 && s.calentar() === false);
+  s.apagar();
+  ok('scribe: apagar limpia el error de antes', s.estado().estado === 'off' && s.estado().error === '');
+}
+
 // ---------- En modo simulado no sale a internet ----------
 {
   const antes = process.env.ELEVENLABS_BASE_URL;
@@ -187,6 +267,10 @@ const once = require(path.join(APP, 'main', 'elevenlabs.cjs'));
   try { await once.catalogo('x', { fetch: f }); } catch (e) { error = e.message; }
   ok('simulado: no pide las voces', /simulated/.test(error) && !pidio);
   ok('simulado: la llave no se comprueba contra internet', (await once.comprobar('x', { fetch: f })).fase === 'aceptada' && !pidio);
+  const s = scribe.crear({ llave: () => 'x', fetch: f });
+  let error2 = '';
+  try { await s.transcribir(Buffer.alloc(32000)); } catch (e) { error2 = e.message; }
+  ok('simulado: Scribe no transcribe sin un servidor de mentira', /simulated/.test(error2) && !pidio && s.calentar() === false);
   delete process.env.BLACKCODE_PROVEEDOR;
   process.env.ELEVENLABS_BASE_URL = antes;
 }

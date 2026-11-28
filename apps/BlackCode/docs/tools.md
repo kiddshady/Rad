@@ -781,6 +781,7 @@ Electron:
 | `main/eco.cjs` | La conexión (TCP 6053, cifrada con la llave de `api: encryption: key:`), la suscripción y la frase: acepta el pedido, recibe el audio, y le avisa al Echo cada paso |
 | `main/corte.cjs` | Dónde termina la frase, mirando el volumen: voz es lo que supera el piso de ruido; cierra a los 900 ms de silencio, a los 4 s si nadie habla, o a los 15 s |
 | `main/escucha.cjs` | Whisper, en un proceso de Python aparte (`motor/escucha_motor.py`): lo levanta, le pasa el audio en base64 y filtra lo que Whisper inventa |
+| `main/scribe.cjs` | La otra forma de transcribir (1.26.0): ElevenLabs Scribe en la nube, con la misma forma que `escucha.cjs` |
 | `main/voz.cjs` | Los une con la app: la config (documento reservado `_voz`), la llave cifrada, y el canal `voz:frase` hacia la interfaz |
 
 **El cifrado.** La conexión es Noise (`Noise_NNpsk0_25519_ChaChaPoly_SHA256`).
@@ -806,6 +807,21 @@ El proceso arranca con la primera frase —el modelo empieza a cargar cuando el
 Echo oye la palabra clave— y se apaga a los cinco minutos sin uso. Medido en
 una RTX 3060: 0,4 s por frase con el modelo cargado; en frío, unos 9 s (3 de
 levantar Python y 6 de cargar el modelo). El audio no toca el disco.
+
+**O ElevenLabs Scribe** (1.26.0, pedido de Fran para probar Scribe v3): en
+Voice › Speech to text, «Transcribe with» elige Whisper (de fábrica) o Scribe,
+para todo lo que se transcribe (el Echo, el micrófono de la PC y los audios de
+Telegram: los tres pasan por `pasarATexto` de `voz.cjs`). Scribe usa la llave
+de ElevenLabs de Providers y gasta créditos por frase. Cada frase es un
+`POST /v1/speech-to-text` en multipart con el PCM tal cual
+(`file_format=pcm_s16le_16`, sin armar un WAV), `model_id` (`scribe_v3` o
+`scribe_v2`), `language_code` salvo con «Detect it», sin eventos ni tiempos
+por palabra, y los nombres de los agentes como `keyterms` (lo que en Whisper
+es la pista del prompt; el micrófono suma «gracias Zac»). Con Scribe elegido
+Whisper no se queda cargado (suelta la placa) y vuelve a cargar al volver si
+algo escucha. La palabra clave del micrófono sigue en el Python de Whisper.
+En simulado no sale a internet; el humo lo prueba contra su ElevenLabs de
+mentira (sección 11u-ter, y lo que viajó lo mira `smoke-blackcode.mjs`).
 
 **En la interfaz** (`renderer/voz.js`): la frase va al agente elegido en
 Settings, en su **chat de voz** (un chat común marcado `voz: true`; pasada

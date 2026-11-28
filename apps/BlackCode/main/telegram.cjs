@@ -11,7 +11,7 @@
 //     Allow / Always in this chat / Deny. «Let Telegram act» (apagado de
 //     fábrica) lo deja actuar sin preguntar, como «Let voice act».
 //   - Fotos, archivos de texto y audios: un audio se pasa a texto con el
-//     mismo Whisper del Atom Echo, y se contesta con una nota de voz (la voz
+//     mismo transcriptor del Atom Echo (Whisper o Scribe), y se contesta con una nota de voz (la voz
 //     elegida en Settings › Voice).
 //
 // Cómo llega: BlackCode le pregunta a Telegram por los mensajes nuevos
@@ -54,7 +54,7 @@ const COMANDOS = [
 // común un asterisco solo es cursiva: le salía todo en cursiva. La nota le
 // dice que escriba markdown común, que la conversión la hace BlackCode.)
 const TELEGRAM_NOTE = '[Telegram] The user is writing to you from Telegram on their phone, away from this PC’s screen. Keep replies compact. Write ordinary Markdown, exactly as you would in this app: BlackCode converts it for Telegram. So bold is **double asterisks** and italic is *single asterisks* or _underscores_; do not use Telegram’s own *single-asterisk* bold. Telegram shows bold, italic, code, code blocks and links; headings come out as bold lines and tables as plain fixed-width text, so prefer short lists. The images you make with generate_image and the images (charts, molecules, plots) that run_code saves are sent to them as photos; other files you make stay on this PC, so say where you left them.';
-const TELEGRAM_VOICE_NOTE = '[Telegram voice] The user sent this as a voice message on Telegram (transcribed by Whisper, so it may have small mistakes), and your final reply will be sent back to them as a voice message read by a text-to-speech voice. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it out loud: no markdown, no lists, no code, no URLs, no emoji. If you ran tools, say only what matters about the result.';
+const TELEGRAM_VOICE_NOTE = '[Telegram voice] The user sent this as a voice message on Telegram (transcribed automatically, so it may have small mistakes), and your final reply will be sent back to them as a voice message read by a text-to-speech voice. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it out loud: no markdown, no lists, no code, no URLs, no emoji. If you ran tools, say only what matters about the result.';
 const AYUDA = 'You are talking to <b>%AGENTE%</b> in BlackCode, on your PC.\n\nWrite, or send a photo, a text file or a voice message. Everything goes to the same chat until you send /new.\n\n/new starts a new chat\n/stop stops the answer in progress';
 
 class Fallo extends Error {
@@ -288,7 +288,7 @@ const extDe = (nombre) => String(nombre).toLowerCase().split('.').pop();
 /**
  * @param rad      el núcleo (store, handle, send)
  * @param o.cifrar / o.descifrar  safeStorage (los de chat.cjs)
- * @param o.voz    lo que devuelve voz.wire: oir(pcm) con Whisper y grabar(texto) con la voz elegida
+ * @param o.voz    lo que devuelve voz.wire: oir(pcm) con Whisper o Scribe y grabar(texto) con la voz elegida
  * @param o.simulado  el Telegram de mentira (en el humo); sin él, el de verdad
  */
 function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffmpeg = require('./ffmpeg.cjs'), electron = require('electron') }) {

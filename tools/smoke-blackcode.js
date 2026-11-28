@@ -5129,6 +5129,69 @@ else {
     data.micro = 'se elige en lugar del Echo (lo desconecta), sin abrir el micrófono de verdad; sin palabra no toma nada; la palabra abre la conversación (suena «se abre», entra la isla fundiéndose y la bandeja lleva el punto rojo), la frase va sin ella, vuelve a escuchar sola cuando la respuesta terminó de sonar, la segunda sin palabra, «gracias, zac» la cierra sin llegarle al agente, el atajo la abre y la cierra, y volver al Echo lo reconecta';
   }
 
+  // 11u-ter. Transcribir con ElevenLabs Scribe en lugar de Whisper (Fran,
+  // 28/11/2026, para probar Scribe v3). Se elige en Voice › Speech to text; la
+  // frase del Echo va al ElevenLabs de mentira del humo (que contesta siempre
+  // «Scribe heard this.»), y Whisper suelta la placa. Lo que viajó (el PCM, el
+  // modelo, el idioma, los nombres) lo mira smoke-blackcode.mjs al terminar.
+  {
+    const datosS = await import('/datos.js');
+    const sim = (que = {}) => window.rad.invoke('voz:simular', que);
+    await go('ajustes', 'voice');
+    const tarjetaV = view('ajustes').querySelector('[data-tarjeta="voz"]');
+    const campoV = (c) => tarjetaV.querySelector('[data-campo="' + c + '"]');
+    const dice = (cual) => shown(tarjetaV.querySelector('[data-estado="' + cual + '"] .rad-swap') ?? tarjetaV.querySelector('[data-estado="' + cual + '"]'));
+    const caja = (m) => tarjetaV.querySelector('.dm-voz-motor[data-motor="' + m + '"]');
+    const plegada = (m) => !caja(m).hasAttribute('data-abierto') && caja(m).inert && caja(m).getBoundingClientRect().height <= 1;
+    const abierta = (m) => caja(m).hasAttribute('data-abierto') && !caja(m).inert && caja(m).getBoundingClientRect().height > 1;
+    const agenteS = datosS.agenteDeVoz();
+    const oidoEnElChat = () => datosS.chatsDe(agenteS.id).filter((c) => c.voz === true);
+    const textosDeVoz = async () => (await Promise.all(oidoEnElChat().map(async (c) => (await datosS.hilo(c.id)).get().mensajes.filter((m) => m.rol === 'user').map((m) => m.texto)))).flat();
+    campoV('voz-oido').scrollIntoView({ block: 'center' });
+    await settle();
+    // De fábrica transcribe Whisper: la caja de Scribe, plegada y sin tocarse.
+    if (tarjetaV.dataset.oido !== 'whisper' || !abierta('whisper') || !plegada('scribe') || (await window.rad.invoke('voz:estado')).stt !== 'whisper') fail('scribe: de fábrica no transcribe Whisper, o la caja de Scribe está a la vista');
+    if (tarjetaV.dataset.conexion !== 'connected') fail('scribe: el Echo no estaba conectado antes de elegir Scribe');
+    const s0 = await sim({});
+    campoV('voz-oido').click();
+    await until(() => menus().length === 1, 2000);
+    await sleep(dur('base') + 80);
+    await pick('ElevenLabs Scribe');
+    await until(() => tarjetaV.dataset.oido === 'scribe', 3000);
+    await sleep(dur('fast') + dur('base') * 3 + 200);
+    {
+      const e = await window.rad.invoke('voz:estado');
+      if (e.stt !== 'scribe' || e.sttModelo !== 'scribe_v3' || !abierta('scribe') || !plegada('whisper')) fail('scribe: elegirlo no quedó guardado, o no se abrió su caja y se plegó la de Whisper: ' + JSON.stringify({ stt: e.stt, modelo: e.sttModelo }));
+      if (!((await sim({})).apagadas > s0.apagadas)) fail('scribe: al elegirlo, Whisper no soltó la placa');
+      if (!dice('voz-scribe').startsWith('Ready') || !campoV('voz-scribe-modelo')) fail('scribe: con la llave de ElevenLabs no dice que está listo, o falta el select del modelo: «' + dice('voz-scribe') + '»');
+      if (tarjetaV.dataset.conexion !== 'connected') fail('scribe: elegirlo cortó la conexión con el Echo');
+    }
+    enIngles('en la tarjeta Voice con Scribe');
+    // Una frase por el Echo: la transcribe Scribe, no Whisper.
+    const frases0 = (await sim({})).frases;
+    await sim({ que: 'pedir' });
+    await sim({ que: 'sonar' });
+    await until(async () => (await textosDeVoz()).includes('Scribe heard this.'), 8000);
+    if (!(await textosDeVoz()).includes('Scribe heard this.')) fail('scribe: la frase del Echo no llegó al chat de voz con lo que oyó Scribe: ' + JSON.stringify(await textosDeVoz()));
+    if ((await sim({})).frases !== frases0) fail('scribe: con Scribe elegido igual transcribió Whisper');
+    for (const c of oidoEnElChat()) await until(() => !datosS.respondiendo(c.id), 20000);
+    await until(async () => !(await sim({})).voz.hablando, 8000);
+    // Volver a Whisper (para la pasada 2, que espera lo de siempre): vuelve a cargar, porque el Echo está conectado.
+    const cargas0 = (await sim({})).cargas;
+    await go('ajustes', 'voice');
+    campoV('voz-oido').scrollIntoView({ block: 'center' });
+    await settle();
+    campoV('voz-oido').click();
+    await until(() => menus().length === 1, 2000);
+    await sleep(dur('base') + 80);
+    await pick('Whisper (this PC)');
+    await until(() => tarjetaV.dataset.oido === 'whisper', 3000);
+    await sleep(dur('fast') + dur('base') * 3 + 200);
+    if ((await window.rad.invoke('voz:estado')).stt !== 'whisper' || !abierta('whisper') || !plegada('scribe') || !((await sim({})).cargas > cargas0)) fail('scribe: al volver a Whisper no quedó guardado, no se replegó Scribe o Whisper no volvió a cargar');
+    await go('chat');
+    data.scribe = 'se elige en Voice en lugar de Whisper (Whisper suelta la placa), la frase del Echo la transcribe Scribe y no Whisper, y al volver a Whisper vuelve a cargar';
+  }
+
   // 11v. Fijar chats. Un chat fijado sube al grupo «Pinned», arriba de todo; los
   // demás quedan debajo, con el rótulo «Recent». Los dos grupos se pliegan. Sin
   // ningún chat fijado no hay ni grupo ni rótulos: la lista es la de siempre.

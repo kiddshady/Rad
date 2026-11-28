@@ -36,11 +36,11 @@ const PROVEEDORES = [
   {
     id: 'elevenlabs',
     nombre: 'ElevenLabs',
-    texto: 'For spoken answers, in the Voice tab: the agent can speak with a voice from your ElevenLabs account instead of Qwen3-TTS. Every spoken answer spends credits from that account.',
+    texto: 'For the Voice tab: the agent can speak with a voice from your ElevenLabs account instead of Qwen3-TTS, and what you say can be transcribed with Scribe instead of Whisper. Each one spends credits from that account.',
     ejemplo: 'Your ElevenLabs API key',
     sitio: 'https://elevenlabs.io/app/settings/api-keys',
     rotulo: 'Open the ElevenLabs API keys',
-    alQuitar: 'Spoken answers with ElevenLabs won’t work until you paste another one.',
+    alQuitar: 'Spoken answers and transcription with ElevenLabs won’t work until you paste another one.',
     rechazos: { 'sin-voces': 'it cannot read the voices of your account. Give it the Voices permission (read), or create one without restrictions.' },
   },
 ];
@@ -757,7 +757,7 @@ function describirMicro(v, mic) {
   if (c.conversacion) return { tono: 'success', texto: `${quien} In a conversation: waiting for the answer.` };
   return { tono: 'success', texto: `${quien} Waiting for “${p.palabra || 'the wake word'}”.` };
 }
-const CIERRES = { phrase: 'you said “gracias, Zac”', silence: '30 seconds went by without talking', shortcut: 'the shortcut ended it', error: 'Whisper could not transcribe', off: 'listening was turned off' };
+const CIERRES = { phrase: 'you said “gracias, Zac”', silence: '30 seconds went by without talking', shortcut: 'the shortcut ended it', error: 'the phrase could not be transcribed', off: 'listening was turned off' };
 function describirUltimaMicro(v) {
   const c = v.conversacion ?? {};
   const u = c.ultima;
@@ -820,7 +820,19 @@ function tarjetaVoz() {
   const probar = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'voz-probar' }, 'Check again');
   const python = h('input', 'rad-input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'python', 'data-campo': 'voz-python' });
   const cajaPython = h('label', 'rad-field', {}, h('span', 'rad-field-label', {}, 'Python'), python,
-    h('span', 'rad-field-hint', {}, 'Whisper runs in your own Python, with the openai-whisper package. Leave it empty to use the one in your PATH, or put the full path to another python.exe.'));
+    h('span', 'rad-field-hint', {}, 'Whisper runs in your own Python, with the openai-whisper package, and so does the wake word for a microphone on this PC. Leave it empty to use the one in your PATH, or put the full path to another python.exe.'));
+  // Con qué se pasa a texto: Whisper en esta PC, o ElevenLabs Scribe con la
+  // llave de Providers. La caja del que no se usa se pliega.
+  const huecoOido = h('div', 'rad-field', {}, h('span', 'rad-field-label', { id: 'dm-voz-rotulo-oido' }, 'Transcribe with'));
+  const pistaOido = h('span', 'rad-field-hint', {}, 'Whisper runs on this PC and costs nothing. Scribe sends each phrase to ElevenLabs and spends credits of your account.');
+  huecoOido.append(pistaOido);
+  const cajaWhisper = h('div', 'dm-voz-motor', { 'data-motor': 'whisper' }, h('div', 'dm-voz-motor-in', {}, h('div', 'dm-voz-whisper', {}, estadoW, probar)));
+  const textoS = h('span', 'dm-estado-texto rad-swap');
+  const estadoS = h('p', 'dm-estado', { role: 'status', 'data-estado': 'voz-scribe' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), textoS);
+  const huecoModeloS = h('div', 'rad-field', {}, h('span', 'rad-field-label', { id: 'dm-voz-rotulo-scribe' }, 'Scribe model'));
+  const pistaModeloS = h('span', 'rad-field-hint', {}, 'The names of your agents go along with each phrase, so Scribe writes them right.');
+  huecoModeloS.append(pistaModeloS);
+  const cajaScribe = h('div', 'dm-voz-motor', { 'data-motor': 'scribe' }, h('div', 'dm-voz-motor-in', {}, estadoS, huecoModeloS));
 
   const actua = h('input', '', { type: 'checkbox', role: 'switch', 'data-campo': 'voz-actua' });
   const nota = h('p', 'dm-tarjeta-instr rad-swap', { 'data-estado': 'voz-actua-nota' });
@@ -860,12 +872,12 @@ function tarjetaVoz() {
 
   const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'voz' },
     h('h2', 'dm-tarjeta-nombre', {}, 'Voice'),
-    h('p', 'dm-tarjeta-instr', {}, 'Say the wake word, and what you say next goes to an agent as a chat message. With an M5Stack Atom Echo running ESPHome, each order is one phrase: BlackCode connects to the device itself, without Home Assistant. With a microphone on this PC, it is a conversation. The audio is turned into text on this PC with Whisper, and never saved.'),
+    h('p', 'dm-tarjeta-instr', {}, 'Say the wake word, and what you say next goes to an agent as a chat message. With an M5Stack Atom Echo running ESPHome, each order is one phrase: BlackCode connects to the device itself, without Home Assistant. With a microphone on this PC, it is a conversation. The audio is turned into text with Whisper on this PC, or with ElevenLabs Scribe in the cloud, and BlackCode never saves it.'),
     h('label', 'rad-switch', {}, activa, h('span', 'rad-switch-track'), 'Listen for the wake word'),
     huecoFuente, cajaEco, cajaMicro,
     h('div', 'dm-voz-par', {}, huecoAgente, huecoIdioma),
-    h('h3', 'dm-subtarjeta-nombre', {}, 'Whisper'),
-    h('div', 'dm-voz-whisper', {}, estadoW, probar),
+    h('h3', 'dm-subtarjeta-nombre', {}, 'Speech to text'),
+    huecoOido, cajaWhisper, cajaScribe,
     cajaPython,
     h('label', 'rad-switch', {}, actua, h('span', 'rad-switch-track'), 'Let voice act'),
     nota,
@@ -911,6 +923,15 @@ function tarjetaVoz() {
     if (!prueba.ok) return { tono: 'danger', texto: prueba.error || 'Whisper could not be loaded.' };
     return { tono: 'success', texto: `Whisper is installed${prueba.gpu ? ` and will use ${prueba.gpu}` : ', and will run on the CPU'}. ${prueba.modelo ? `The model loads when ${v.fuente === 'micro' ? 'listening turns on' : 'the Echo connects'}.` : 'The model is not downloaded yet: the first phrase will download it (1.5 GB).'}` };
   };
+  const describirScribe = (v) => {
+    const s = v.scribe ?? {};
+    const e = llave.de('elevenlabs');
+    if (e.estado === 'ilegible') return { tono: 'danger', texto: 'The ElevenLabs key can no longer be read. Paste it again in Providers.' };
+    if (e.estado !== 'lista') return { tono: 'warning', texto: 'No ElevenLabs key yet: paste one in the Providers tab.' };
+    if (s.trabajando) return { tono: 'idle', texto: 'Transcribing…' };
+    if (s.estado === 'error') return { tono: 'danger', texto: s.error || 'ElevenLabs could not transcribe.' };
+    return { tono: 'success', texto: 'Ready. Every phrase goes to ElevenLabs and spends credits.' };
+  };
   const poner = () => {
     const v = datosApp.voz();
     activa.checked = v.activa;
@@ -929,6 +950,18 @@ function tarjetaVoz() {
     estadoW.dataset.tono = w.tono;
     swapText(textoW, w.texto);
     probar.disabled = probando;
+    // con qué se transcribe: la caja del otro se pliega y no se toca
+    const conScribe = v.stt === 'scribe';
+    if (selOido && selOido.value !== (v.stt ?? 'whisper')) selOido.value = v.stt ?? 'whisper';
+    if (selModeloS && v.sttModelo && selModeloS.value !== v.sttModelo) selModeloS.value = v.sttModelo;
+    cajaWhisper.toggleAttribute('data-abierto', !conScribe);
+    cajaScribe.toggleAttribute('data-abierto', conScribe);
+    cajaWhisper.inert = conScribe;
+    cajaScribe.inert = !conScribe;
+    const ds = describirScribe(v);
+    estadoS.dataset.tono = ds.tono;
+    swapText(textoS, ds.texto);
+    tarjeta.dataset.oido = conScribe ? 'scribe' : 'whisper';
     swapText(nota, v.actua
       ? 'What you say runs like a chat in automatic mode: tools run without asking. Scheduling a task, and the MCP servers set to ask, still ask. Anything the microphone picks up can start it, a video included.'
       : 'What you say runs like a chat in manual mode: a tool that needs permission shows its card in the window and waits for you.');
@@ -962,6 +995,22 @@ function tarjetaVoz() {
     tarjeta.dataset.actua = v.actua ? 'si' : 'no';
     // la tarjeta trabaja mientras conecta
     setBusy(tarjeta, v.activa && !conMic && v.eco?.conexion === 'connecting');
+  };
+  // --- el select de con qué se transcribe, y el modelo de Scribe
+  let selOido = null;
+  let selModeloS = null;
+  const OIDOS_VOZ = [{ value: 'whisper', label: 'Whisper (this PC)' }, { value: 'scribe', label: 'ElevenLabs Scribe' }];
+  const armarOido = () => {
+    selOido = createSelect({ options: OIDOS_VOZ, value: datosApp.voz().stt ?? 'whisper', onChange: (id) => datosApp.guardarVoz({ stt: id }) });
+    selOido.el.setAttribute('aria-labelledby', 'dm-voz-rotulo-oido');
+    selOido.el.dataset.campo = 'voz-oido';
+    huecoOido.insertBefore(selOido.el, pistaOido);
+    const v = datosApp.voz();
+    const modelos = v.modelosScribe?.length ? v.modelosScribe : [{ id: 'scribe_v3', nombre: 'Scribe v3' }];
+    selModeloS = createSelect({ options: modelos.map((m) => ({ value: m.id, label: m.nombre })), value: v.sttModelo ?? modelos[0].id, onChange: (id) => datosApp.guardarVoz({ sttModelo: id }) });
+    selModeloS.el.setAttribute('aria-labelledby', 'dm-voz-rotulo-scribe');
+    selModeloS.el.dataset.campo = 'voz-scribe-modelo';
+    huecoModeloS.insertBefore(selModeloS.el, pistaModeloS);
   };
   // --- los selects de con qué se escucha y de qué micrófono
   let selFuente = null;
@@ -1211,9 +1260,11 @@ function tarjetaVoz() {
   armarAgente();
   armarIdioma();
   armarFuente();
+  armarOido();
   armarMicros();
   poner();
   datosApp.on('voz', poner);
+  llave.on(poner);
   datosApp.on('agentes', () => { armarAgente(); poner(); });
   // (a Python se le pregunta la primera vez que se abre Settings, no al abrir la app)
   tarjeta.preguntar = () => {
@@ -1498,7 +1549,7 @@ function tarjetaTelegram() {
     h('label', 'rad-switch', {}, actua, h('span', 'rad-switch-track'), 'Let Telegram act'),
     nota,
     h('label', 'rad-switch', {}, conVoz, h('span', 'rad-switch-track'), 'Answer voice messages with voice'),
-    h('p', 'dm-tarjeta-instr', {}, 'A voice message is turned into text with Whisper, and the answer comes back as a voice message with the voice chosen in Voice. Both need ffmpeg in the PATH.'));
+    h('p', 'dm-tarjeta-instr', {}, 'A voice message is turned into text the way chosen in Voice (Whisper or Scribe), and the answer comes back as a voice message with the voice chosen in Voice. Both need ffmpeg in the PATH.'));
   wireControls(tarjeta);
 
   let v = null;

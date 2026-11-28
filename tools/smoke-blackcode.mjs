@@ -43,11 +43,16 @@ const PAGINAS = {
 const PEDIDOS_11 = [];
 const VOCES_11 = [{ voice_id: 'smokezac', name: 'Zac (smoke)', category: 'cloned' }, { voice_id: 'smokerachel', name: 'Rachel (smoke)', category: 'premade' }];
 async function elevenlabs(req, res, ruta) {
-  let cuerpo = '';
-  for await (const c of req) cuerpo += c;
+  const trozos = [];
+  for await (const c of req) trozos.push(c);
+  const crudo = Buffer.concat(trozos);
   const url = new URL(req.url, 'http://x');
   const key = String(req.headers['xi-api-key'] ?? '');
-  PEDIDOS_11.push({ ruta, query: Object.fromEntries(url.searchParams), key, cuerpo: cuerpo ? JSON.parse(cuerpo) : null });
+  // (Scribe va en multipart, con el audio adentro; de él se anotan los campos de texto y el largo del audio)
+  const tipo = String(req.headers['content-type'] ?? '');
+  const form = tipo.startsWith('multipart/') ? await new Response(crudo, { headers: { 'content-type': tipo } }).formData() : null;
+  const campos = form ? Object.fromEntries([...new Set(form.keys())].filter((k) => k !== 'file').map((k) => [k, k === 'keyterms' ? form.getAll(k) : form.get(k)])) : null;
+  PEDIDOS_11.push({ ruta, query: Object.fromEntries(url.searchParams), key, cuerpo: !form && crudo.length ? JSON.parse(crudo.toString()) : null, campos, audio: form?.get('file')?.size ?? 0 });
   if (!key.includes(MARCA_DE_LLAVE)) { res.writeHead(401, { 'content-type': 'application/json' }); res.end(JSON.stringify({ detail: { status: 'invalid_api_key', message: 'Invalid API key' } })); return; }
   if (ruta === '/v2/voices') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ voices: VOCES_11, has_more: false })); return; }
   if (ruta === '/v1/models') {
@@ -66,6 +71,12 @@ async function elevenlabs(req, res, ruta) {
     for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(Math.round(Math.sin(i / 20) * 300), i);
     for (let i = 0; i < pcm.length; i += 4801) { if (res.destroyed) return; res.write(pcm.subarray(i, i + 4801)); await new Promise((r) => setTimeout(r, 15)); }
     res.end();
+    return;
+  }
+  // Scribe: lo que «oyó» es siempre lo mismo, así el guion sabe que la frase pasó por acá y no por Whisper
+  if (ruta === '/v1/speech-to-text' && req.method === 'POST') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ text: 'Scribe heard this.', language_code: 'es', language_probability: 0.99, words: [] }));
     return;
   }
   res.writeHead(404); res.end();
@@ -273,6 +284,13 @@ try {
       if (!voces.length || voces.some((p) => !p.key.includes(MARCA_DE_LLAVE))) disk.push(`ElevenLabs: las voces no se pidieron con la llave de Providers (${voces.length} pedidos)`);
       if (!dichos.length) disk.push('ElevenLabs: «Say something» no le pidió audio');
       else if (!dichos.every((p) => p.ruta === '/v1/text-to-speech/smokezac/stream' && p.query.output_format === 'pcm_24000' && p.cuerpo?.model_id === 'eleven_flash_v2_5' && p.cuerpo?.language_code === 'es' && p.cuerpo?.text)) disk.push(`ElevenLabs: el audio no se pidió con lo elegido: ${JSON.stringify(dichos.map((p) => ({ ruta: p.ruta, query: p.query, cuerpo: p.cuerpo }))).slice(0, 400)}`);
+      // …y lo que se le mandó a Scribe: el PCM de la frase tal cual, con el modelo, el idioma y los nombres
+      const oidos = PEDIDOS_11.filter((p) => p.ruta === '/v1/speech-to-text');
+      if (oidos.length !== 1) disk.push(`Scribe: se esperaba una frase transcripta y fueron ${oidos.length}`);
+      else {
+        const c = oidos[0].campos ?? {};
+        if (!oidos[0].key.includes(MARCA_DE_LLAVE) || c.model_id !== 'scribe_v3' || c.file_format !== 'pcm_s16le_16' || c.language_code !== 'es' || !(oidos[0].audio > 3200) || oidos[0].audio % 2 || !c.keyterms?.includes('BlackCode')) disk.push(`Scribe: la frase no se mandó con lo elegido: ${JSON.stringify({ ...oidos[0], key: oidos[0].key.includes(MARCA_DE_LLAVE) }).slice(0, 400)}`);
+      }
     }
     // Buscar una actualización: abierta desde el repo no hay updater; la
     // empaquetada le pregunta a GitHub de verdad, y cualquiera de las tres

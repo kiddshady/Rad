@@ -3,9 +3,10 @@
 //
 // Tres piezas, cada una en su archivo y sin Electron: eco.cjs (la conexión
 // con el Echo y la frase), corte.cjs (dónde termina de hablar) y escucha.cjs
-// (Whisper, en esta máquina). Esto las une con la app: guarda la config, cifra
-// la llave del Echo y le pasa cada frase a la interfaz, que la manda a un chat
-// como si se hubiera tipeado (el canal `voz:frase`).
+// (Whisper, en esta máquina; o scribe.cjs, ElevenLabs Scribe en la nube).
+// Esto las une con la app: guarda la config, cifra la llave del Echo y le
+// pasa cada frase a la interfaz, que la manda a un chat como si se hubiera
+// tipeado (el canal `voz:frase`).
 //
 // La config vive en un documento reservado (`_voz`): la interfaz no lo lee, y
 // de la llave solo sabe si está puesta. Viene todo apagado de fábrica.
@@ -25,6 +26,8 @@ const PIDE_PERMISO = { es: 'Necesito tu permiso en la pantalla.', en: 'I need yo
 const PRUEBA = { es: 'Así sueno yo. Si me escuchás, está todo andando.', en: 'This is how I sound. If you can hear me, everything is working.', auto: 'This is how I sound. If you can hear me, everything is working.' };
 const IDIOMAS = ['es', 'en', 'auto'];
 const FUENTES = ['eco', 'micro'];
+// Con qué se pasa a texto lo que se dijo: Whisper en esta PC o ElevenLabs Scribe en la nube.
+const OIDOS = ['whisper', 'scribe'];
 // El atajo del micrófono de la PC: abre la conversación o la cierra (Ctrl+Alt+B ya es mostrar/esconder la app).
 const ATAJO_MICRO = 'Control+Alt+Z';
 // La llave de la API de ESPHome: 32 bytes en base64.
@@ -39,6 +42,7 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   const electron = require('electron');
   const MODELOS_HABLA = require('./habla.cjs').MODELOS;
   const elevenlabs = require('./elevenlabs.cjs');
+  const MODELOS_SCRIBE = require('./scribe.cjs').MODELOS;
   const leer = () => { const d = rad.store.read(DOC); return d && typeof d === 'object' ? d : {}; };
   const config = () => {
     const d = leer();
@@ -58,6 +62,9 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
       micro: { id: typeof d.micro?.id === 'string' ? d.micro.id : '', nombre: typeof d.micro?.nombre === 'string' ? d.micro.nombre : '' },
       // el modelo de la palabra clave para el micrófono de la PC: el .json de microWakeWord
       palabra: typeof d.palabra === 'string' ? d.palabra : '',
+      // con qué se transcribe (Whisper de fábrica) y, con Scribe, qué modelo
+      stt: OIDOS.includes(d.stt) ? d.stt : 'whisper',
+      sttModelo: MODELOS_SCRIBE.some((m) => m.id === d.sttModelo) ? d.sttModelo : MODELOS_SCRIBE[0].id,
       // la respuesta hablada (también apagada de fábrica)
       habla: {
         activa: d.habla?.activa === true,
@@ -84,9 +91,18 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   const escucha = simulada?.escucha ?? require('./escucha.cjs').crear({
     python: () => config().python || 'python',
     script,
-    mantener: conectado,
+    // (con Scribe elegido, Whisper no se queda ocupando la placa)
+    mantener: () => conectado() && config().stt === 'whisper',
     alCambiar: () => avisar(),
   });
+  // …o ElevenLabs Scribe, con la llave de ElevenLabs. Como la voz de la nube,
+  // es el de verdad también en el humo, contra el servidor de mentira.
+  const scribe = require('./scribe.cjs').crear({
+    llave: llaveElevenlabs,
+    config: () => ({ modelo: config().sttModelo }),
+    alCambiar: () => avisar(),
+  });
+  const oido = () => (config().stt === 'scribe' ? scribe : escucha);
   // La voz con la que contesta: Qwen3-TTS, en otro Python del usuario. El audio
   // llega por tramos y va a la interfaz, que es la que lo hace sonar.
   const scriptHabla = electron.app.isPackaged ? path.join(process.resourcesPath, 'motor', 'habla_motor.py') : path.join(__dirname, '..', 'motor', 'habla_motor.py');
@@ -159,8 +175,16 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   }
   // Callar: el motor deja de generar y la interfaz corta lo que suena.
   const callar = () => { const habia = habla.callar(); rad.send('voz:callar', {}); return habia; };
-  // A Whisper le ayuda saber qué nombres puede oír: los de los agentes.
-  const pista = () => [...new Set([...agentes().map((a) => String(a?.nombre ?? '').trim()).filter(Boolean), 'BlackCode'])].join(', ').slice(0, 300);
+  // A Whisper le ayuda saber qué nombres puede oír: los de los agentes. (A
+  // Scribe se le pasan como keyterms.)
+  const nombres = () => [...new Set([...agentes().map((a) => String(a?.nombre ?? '').trim()).filter(Boolean), 'BlackCode'])];
+  const pista = () => nombres().join(', ').slice(0, 300);
+  /** Pasa a texto una frase con lo elegido en Settings (`extra`: más cosas que puede oír). */
+  const pasarATexto = (pcm, extra = []) => {
+    const c = config();
+    return oido().transcribir(pcm, { idioma: c.idioma === 'auto' ? '' : c.idioma, prompt: [pista(), ...extra].join(', '), terminos: [...nombres(), ...extra] });
+  };
+  const calentarOido = () => oido().calentar();
   let cuenta = 0;
   let estabaConectado = false;
   const eco = require('./eco.cjs').crear({
@@ -172,8 +196,8 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     // el Echo oyó la palabra clave: si el agente estaba hablando, se calla (es la forma de interrumpirlo)
     // …y si va a contestar en voz alta, el modelo de voz empieza a cargar ya:
     // en frío tarda unos quince segundos, y este es el aviso más temprano que hay
-    calentar: () => { callar(); if (config().habla.activa) { try { habla.calentar(); } catch { /* si no arranca, se sabrá al decir */ } } return escucha.calentar(); },
-    transcribir: (pcm) => { const c = config(); return escucha.transcribir(pcm, { idioma: c.idioma === 'auto' ? '' : c.idioma, prompt: pista() }); },
+    calentar: () => { callar(); if (config().habla.activa) { try { habla.calentar(); } catch { /* si no arranca, se sabrá al decir */ } } return calentarOido(); },
+    transcribir: (pcm) => pasarATexto(pcm),
     alFrase: (f) => {
       const c = config();
       rad.send('voz:frase', { n: ++cuenta, texto: f.texto, agente: c.agente, actua: c.actua, tardo: f.ms });
@@ -182,7 +206,7 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     // modelo empieza a cargar: así la primera orden ya lo encuentra listo
     alCambiar: (s) => {
       const ahora = s?.conexion === 'connected';
-      if (ahora && !estabaConectado && config().activa) { try { escucha.calentar(); } catch { /* si no arranca, Settings lo dice */ } }
+      if (ahora && !estabaConectado && config().activa) { try { calentarOido(); } catch { /* si no arranca, Settings lo dice */ } }
       estabaConectado = ahora;
       avisar();
     },
@@ -206,8 +230,8 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   micro = require('./micro.cjs').crear({
     // (a la pista de los nombres se le suman las frases de cierre: con la webcam,
     // «Chau Zac» salía «Chilsec», 28/11/2026; la frase de cierre es «gracias, Zac»)
-    transcribir: (pcm) => { const c = config(); return escucha.transcribir(pcm, { idioma: c.idioma === 'auto' ? '' : c.idioma, prompt: `${pista()}, Zac, gracias Zac` }); },
-    calentar: () => { if (config().habla.activa) { try { habla.calentar(); } catch { /* si no arranca, se sabrá al decir */ } } return escucha.calentar(); },
+    transcribir: (pcm) => pasarATexto(pcm, ['Zac', 'gracias Zac']),
+    calentar: () => { if (config().habla.activa) { try { habla.calentar(); } catch { /* si no arranca, se sabrá al decir */ } } return calentarOido(); },
     callar,
     alFrase: (f) => {
       const c = config();
@@ -236,13 +260,13 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   const aplicarMicro = () => {
     const si = conMicro();
     micro.activar(si);
-    if (si) { palabra.prender(); try { escucha.calentar(); } catch { /* Settings lo dice */ } } else palabra.apagar();
+    if (si) { palabra.prender(); try { calentarOido(); } catch { /* Settings lo dice */ } } else palabra.apagar();
     ponerAtajo(si);
   };
 
   const vista = () => {
     const { hayLlave, ...c } = config();
-    return { ...c, hayLlave, cifrado: cifrar('x') !== null, eco: eco.estado(), whisper: escucha.estado(), habla: { ...c.habla, ...habla.estado() }, modelosHabla: MODELOS_HABLA, elevenlabs: cat11,
+    return { ...c, hayLlave, cifrado: cifrar('x') !== null, eco: eco.estado(), whisper: escucha.estado(), scribe: scribe.estado(), modelosScribe: MODELOS_SCRIBE, habla: { ...c.habla, ...habla.estado() }, modelosHabla: MODELOS_HABLA, elevenlabs: cat11,
       conversacion: micro.estado(), palabraClave: palabra.estado(), atajo: { acelerador: ATAJO_MICRO, registrado: atajoTomado || Boolean(taller && conMicro()), fallo: atajoFallo },
       // (en el humo la interfaz no abre el micrófono de verdad: el audio lo pone el guion)
       capturar: !taller };
@@ -277,6 +301,9 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     if (typeof c.agente === 'string') d.agente = c.agente.slice(0, 80);
     if (IDIOMAS.includes(c.idioma)) d.idioma = c.idioma;
     if (typeof c.actua === 'boolean') d.actua = c.actua;
+    const oidoAntes = OIDOS.includes(d.stt) ? d.stt : 'whisper';
+    if (OIDOS.includes(c.stt)) d.stt = c.stt;
+    if (MODELOS_SCRIBE.some((m) => m.id === c.sttModelo)) d.sttModelo = c.sttModelo;
     // (otro Python para Whisper: el proceso del anterior se suelta, y con él lo que hubiera dicho que fallaba)
     if (typeof c.python === 'string' && c.python.trim().slice(0, 400) !== (d.python ?? '')) { d.python = c.python.trim().slice(0, 400); escucha.apagar(); }
     if (c.habla && typeof c.habla === 'object') {
@@ -297,6 +324,13 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
       if ((estaba && !h.activa) || clave !== claveDe(h)) { callar(); habla.apagar(); }
     }
     rad.store.write(DOC, d);
+    // otro transcriptor: Whisper suelta la placa al pasar a Scribe, y vuelve a
+    // cargar al volver si hay algo escuchando
+    if (oidoAntes !== (d.stt ?? 'whisper')) {
+      if (d.stt === 'scribe') escucha.apagar();
+      else if (conectado()) { try { escucha.calentar(); } catch { /* Settings lo dice */ } }
+      scribe.apagar();
+    }
     // solo lo que cambia la conexión la reinicia (elegir otro agente no corta nada)
     if (antes !== JSON.stringify([d.activa === true, d.host ?? '', d.puerto ?? 0, d.fuente ?? 'eco'])) {
       if (!d.activa) escucha.apagar();
@@ -449,10 +483,10 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   // PC elegido, el Echo no conecta: arranca el detector de la palabra.)
   electron.app.whenReady().then(() => { eco.arrancar(); aplicarMicro(); });
   // Cambió la llave de ElevenLabs: lo que se sabía de la cuenta ya no vale.
-  const alCambiarLlave = () => { once.apagar(); cat11 = { estado: 'off', voces: [], modelos: [], error: '' }; traerCatalogo11({ forzar: true }); };
-  // Para el puente a Telegram: pasar a texto un audio (PCM de 16 kHz) con el
-  // mismo Whisper del Echo, y grabar una respuesta con la voz elegida.
-  const oir = (pcm) => { const c = config(); return escucha.transcribir(pcm, { idioma: c.idioma === 'auto' ? '' : c.idioma, prompt: pista() }); };
+  const alCambiarLlave = () => { once.apagar(); scribe.apagar(); cat11 = { estado: 'off', voces: [], modelos: [], error: '' }; traerCatalogo11({ forzar: true }); };
+  // Para el puente a Telegram: pasar a texto un audio (PCM de 16 kHz) con lo
+  // mismo que el Echo (Whisper o Scribe), y grabar una respuesta con la voz elegida.
+  const oir = (pcm) => pasarATexto(pcm);
   const grabar = (texto) => new Promise((resolve, reject) => {
     let turno = null;
     try { turno = motor().decir(texto); } catch (err) { reject(err); return; }

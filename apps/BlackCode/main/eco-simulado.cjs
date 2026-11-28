@@ -188,6 +188,8 @@ function paraElHumo() {
     // (en dos pasos: el pedido solo —queda escuchando— y después lo que dice)
     else if (que === 'pedir') echo.pedir({ palabra });
     else if (que === 'hablar') { dichos.push(String(texto)); echo.hablar({ vozMs }); }
+    // (voz sin dejarle nada dicho a Whisper: la frase la transcribe otro, Scribe contra el servidor de mentira)
+    else if (que === 'sonar') echo.hablar({ vozMs });
     else if (que === 'silencio') { echo.pedir({ palabra }); echo.audio(silencio(4600)); }
     else if (que === 'cortar') echo.cortar();
     else if (que === 'volver') echo.volver();

@@ -38,9 +38,10 @@ function base() {
 async function leerError(res) {
   let cuerpo = null;
   try { cuerpo = await res.json(); } catch { /* no era JSON */ }
-  const d = cuerpo?.detail;
-  const codigo = typeof d === 'object' && d ? String(d.status ?? d.code ?? '') : '';
-  const mensaje = typeof d === 'string' ? d : typeof d === 'object' && d ? String(d.message ?? '') : String(cuerpo?.message ?? '');
+  // (un 422 trae una lista de errores de validación: { loc, msg, type })
+  const d = Array.isArray(cuerpo?.detail) ? cuerpo.detail[0] : cuerpo?.detail;
+  const codigo = typeof d === 'object' && d ? String(d.status ?? d.code ?? d.type ?? '') : '';
+  const mensaje = typeof d === 'string' ? d : typeof d === 'object' && d ? String(d.message ?? d.msg ?? '') : String(cuerpo?.message ?? '');
   return { status: res.status, codigo, mensaje: mensaje.slice(0, 300) };
 }
 
@@ -208,4 +209,4 @@ function crear({ llave = () => null, config = () => ({}), fetch: f = globalThis.
   return { calentar, decir, callar, apagar, estado, vivo: () => turnos.size > 0 };
 }
 
-module.exports = { crear, comprobar, catalogo, frase, MODELO };
+module.exports = { crear, comprobar, catalogo, frase, MODELO, base, leerError };
