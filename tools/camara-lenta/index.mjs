@@ -15,7 +15,8 @@
 // frena (performance.now sigue normal).
 //
 // Abajo a la izquierda queda un selector de velocidad (1, 1/2, 1/4, 1/10,
-// 1/20). Ctrl+Alt+L lo esconde y lo muestra, para grabar sin él.
+// 1/20) que se arrastra de cualquier parte que no sea un botón. Ctrl+Alt+L lo
+// esconde y lo muestra, para grabar sin él.
 //
 // Uso:  npm run lenta        (o node tools/camara-lenta/index.mjs)
 //   LENTO    la velocidad de arranque (por defecto 0.1 = diez veces más lento)
@@ -126,7 +127,9 @@ async function aplicar() {
 }
 
 // ---------- El selector de velocidad ----------
-const PANEL = (lista, actual) => `(() => {
+// Se arrastra de cualquier parte que no sea un botón; el lugar sobrevive a Ctrl+R.
+let lugar = null;
+const PANEL = (lista, actual, pos) => `(() => {
   document.querySelector('.cl-panel')?.remove();
   const css = new CSSStyleSheet();
   css.replaceSync(\`
@@ -138,9 +141,10 @@ const PANEL = (lista, actual) => `(() => {
       font: 500 12px var(--rad-font-ui, sans-serif); color: var(--rad-text-2);
       background-color: rgb(from var(--skin-float-solid, var(--rad-surface-3)) r g b / 1);
       box-shadow: var(--rad-shadow-2); border-radius: var(--rad-radius-l);
-      user-select: none;
-      transition: opacity 160ms ease, translate 160ms ease;
+      user-select: none; cursor: grab; touch-action: none;
+      transition: opacity 160ms ease, translate 160ms ease, box-shadow 160ms ease;
     }
+    .cl-panel[data-arrastrando] { cursor: grabbing; box-shadow: var(--rad-shadow-3, var(--rad-shadow-2)); }
     .cl-panel[data-oculto] { opacity: 0; translate: 0 6px; pointer-events: none; }
     .cl-panel span { margin-right: var(--rad-space-1); }
     .cl-panel button {
@@ -159,18 +163,45 @@ const PANEL = (lista, actual) => `(() => {
   p.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     p.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    window.camaraLenta(b.dataset.v);
+    window.camaraLenta(JSON.stringify({ v: Number(b.dataset.v) }));
+  });
+  // Arrastre: se pasa a left/top fijos y se mantiene adentro de la ventana.
+  const ubicar = (x, y) => {
+    const r = p.getBoundingClientRect();
+    x = Math.min(Math.max(0, x), innerWidth - r.width);
+    y = Math.min(Math.max(0, y), innerHeight - r.height);
+    p.style.left = x + 'px'; p.style.top = y + 'px'; p.style.bottom = 'auto';
+    return { x, y };
+  };
+  p.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    e.preventDefault();
+    const r = p.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    p.setPointerCapture(e.pointerId);
+    p.setAttribute('data-arrastrando', '');
+    let ultimo = null;
+    const mover = (ev) => { ultimo = ubicar(ev.clientX - dx, ev.clientY - dy); };
+    const soltar = () => {
+      p.removeEventListener('pointermove', mover);
+      p.removeAttribute('data-arrastrando');
+      if (ultimo) window.camaraLenta(JSON.stringify({ pos: ultimo }));
+    };
+    p.addEventListener('pointermove', mover);
+    p.addEventListener('pointerup', soltar, { once: true });
+    p.addEventListener('pointercancel', soltar, { once: true });
   });
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 'l') { e.preventDefault(); p.toggleAttribute('data-oculto'); }
   }, true);
   document.body.append(p);
+  const pos = ${JSON.stringify(pos)};
+  if (pos) ubicar(pos.x, pos.y);
   return true;
 })()`;
 async function inyectar() {
   for (let i = 0; i < 80; i++) { if (await evaluar("!!document.querySelector('.rad-root .rad-tabs')")) break; await w(250); }
   await cdp('Animation.setPlaybackRate', { playbackRate: velocidad });
-  const r = await evaluar(PANEL(VELOCIDADES, velocidad));
+  const r = await evaluar(PANEL(VELOCIDADES, velocidad, lugar));
   if (r !== true) console.log('El selector no entró:', r);
 }
 
@@ -178,7 +209,10 @@ ws.addEventListener('message', (ev) => {
   const m = JSON.parse(ev.data);
   if (m.id) { pend.get(m.id)?.(m); pend.delete(m.id); return; }
   if (m.method === 'Runtime.bindingCalled' && m.params.name === 'camaraLenta') {
-    const v = Number(m.params.payload);
+    let pedido;
+    try { pedido = JSON.parse(m.params.payload); } catch { return; }
+    if (pedido.pos) { lugar = pedido.pos; return; }
+    const v = Number(pedido.v);
     if (v > 0 && v <= 1) { velocidad = v; aplicar(); console.log(`Velocidad: ${v === 1 ? 'normal' : `1/${Math.round(1 / v)}`}`); }
   }
   // Ctrl+R (o lo que recargue la página) se lleva el selector: vuelve, con la velocidad de antes.
