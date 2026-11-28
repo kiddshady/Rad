@@ -108,6 +108,15 @@ export const ICONOS = {
   // con trazo de 2: va escalado a esta de 16, con el trazo compensado para
   // que quede en el 1,5 de los demás. (Antes eran cuatro cuadrados.)
   canvas: svg('<g transform="scale(.6667)" stroke-width="2.25"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 11l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></g>'),
+  // La pestaña de Notes: el cuaderno con espiral (N1), y el grupo de las notas
+  // sin carpeta: las hojas sueltas desparramadas (U3). Los eligió Fran en su
+  // maqueta (`Documents\blackcode-icons\notes-icons.html`, 28/11/2026); su
+  // trazo tal cual, de la grilla de 24, escalado como los de arriba. En la
+  // maqueta la hoja de adelante tapaba a la de atrás con un relleno del color
+  // del fondo; acá la hoja es vidrio y ese relleno se vería, así que a la de
+  // atrás se la recorta con una máscara donde está la de adelante.
+  cuaderno: svg('<g transform="scale(.6667)" stroke-width="2.25"><rect x="6" y="3" width="14" height="18" rx="2"/><path d="M4 7h4M4 12h4M4 17h4"/><path d="M11 8h5M11 12h5M11 16h3"/></g>'),
+  sueltas: svg('<g transform="scale(.6667)" stroke-width="2.25"><mask id="dm-mascara-sueltas" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28"><rect x="-2" y="-2" width="28" height="28" fill="white" stroke="none"/><rect x="10" y="4" width="11" height="14" rx="1.5" transform="rotate(7 15.5 11)" fill="black" stroke="none"/></mask><g mask="url(#dm-mascara-sueltas)"><rect x="3" y="6" width="11" height="14" rx="1.5" transform="rotate(-9 8.5 13)"/></g><rect x="10" y="4" width="11" height="14" rx="1.5" transform="rotate(7 15.5 11)"/><path d="M13.6 8.4l4 .5M13.2 11.5l3 .4"/></g>'),
   codigo: svg('<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>'),
   biblioteca: svg('<path d="M3 2.75v10.5M6 4.75v8.5M9 3.5v9.75l4-1-1.75-9z"/>'),
   // una tool: una llave fija

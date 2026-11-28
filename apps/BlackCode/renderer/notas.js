@@ -288,7 +288,8 @@ export function montarNotas(el, { router }) {
   }
   function crearItem(it) {
     if (it.tipo === 'carpeta') {
-      const cabeza = h('button', 'dm-notas-carpeta-cabeza', { type: 'button' }, icono('chevron', 'dm-notas-carpeta-chevron'), icono('carpeta'), h('span', 'dm-notas-carpeta-nombre'));
+      // (Unfiled, el grupo de las sueltas, lleva sus hojas desparramadas en vez de la carpeta)
+      const cabeza = h('button', 'dm-notas-carpeta-cabeza', { type: 'button' }, icono('chevron', 'dm-notas-carpeta-chevron'), icono(it.fija ? 'sueltas' : 'carpeta'), h('span', 'dm-notas-carpeta-nombre'));
       const nodo = h('div', 'dm-notas-carpeta', { role: 'listitem' }, cabeza);
       const id = it.carpeta.id;
       cabeza.addEventListener('click', () => { if (plegadas.has(id)) plegadas.delete(id); else plegadas.add(id); pintarLista(); });

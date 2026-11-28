@@ -1,5 +1,18 @@
 # Changelog
 
+## BlackCode 1.26.2 (2026-11-28)
+
+Íconos nuevos en Notes, elegidos por Fran en su maqueta
+(`Documents\blackcode-icons\notes-icons.html`).
+
+- **La pestaña Notes** lleva el cuaderno con espiral (N1) en vez de la
+  hoja, que sigue en los archivos adjuntos del chat.
+- **El grupo Unfiled** (las notas sin carpeta) lleva las hojas sueltas
+  desparramadas (U3) en vez de la carpeta. En la maqueta la hoja de
+  adelante tapaba a la de atrás con un relleno del color del fondo; sobre
+  el vidrio ese relleno se vería, así que a la de atrás se la recorta con
+  una máscara.
+
 ## BlackCode 1.26.1 (2026-11-28)
 
 - **El pulgar de la conversación se va y vuelve más rápido** al cerrar un
