@@ -43,6 +43,16 @@ const PROVEEDORES = [
     alQuitar: 'Spoken answers and transcription with ElevenLabs won’t work until you paste another one.',
     rechazos: { 'sin-voces': 'it cannot read the voices of your account. Give it the Voices permission (read), or create one without restrictions.' },
   },
+  // Tampoco es para agentes: la otra voz de la nube (Settings › Voice).
+  {
+    id: 'fishaudio',
+    nombre: 'Fish Audio',
+    texto: 'For the Voice tab: the agent can speak with a voice you cloned in your Fish Audio account. The API bills apart from the credits of their website; S2.1 Pro Free costs nothing, the other models spend your API balance.',
+    ejemplo: 'Your Fish Audio API key',
+    sitio: 'https://fish.audio/app/api-keys',
+    rotulo: 'Open the Fish Audio API keys',
+    alQuitar: 'Spoken answers with Fish Audio won’t work until you paste another one.',
+  },
 ];
 
 // Con qué busca web_search. DuckDuckGo no pide llave; los otros dos son APIs
@@ -906,6 +916,19 @@ function tarjetaVoz() {
   const caja11 = h('div', 'dm-voz-motor', { 'data-motor': 'elevenlabs' }, h('div', 'dm-voz-motor-in', {},
     h('div', 'dm-voz-whisper', {}, estado11, recargar11),
     h('div', 'dm-voz-par', {}, huecoVoz11, huecoModelo11)));
+  // Fish Audio: la misma caja, con las voces de «Mis voces» de esa cuenta.
+  const textoFish = h('span', 'dm-estado-texto rad-swap');
+  const estadoFish = h('p', 'dm-estado', { role: 'status', 'data-estado': 'voz-fishaudio' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), textoFish);
+  const recargarFish = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'voz-fishaudio-recargar' }, 'Reload voices');
+  const huecoVozFish = h('div', 'rad-field', {}, h('span', 'rad-field-label', { id: 'dm-voz-rotulo-vozfish' }, 'Voice'));
+  const pistaVozFish = h('span', 'rad-field-hint', {}, 'The voices you cloned in your Fish Audio account (My voices).');
+  huecoVozFish.append(pistaVozFish);
+  const huecoModeloFish = h('div', 'rad-field', {}, h('span', 'rad-field-label', { id: 'dm-voz-rotulo-modelofish' }, 'Model'));
+  const pistaModeloFish = h('span', 'rad-field-hint', {}, 'S2.1 Pro Free costs nothing. S2.1 Pro and Drama 3 spend your API balance; Drama 3 is the most expressive.');
+  huecoModeloFish.append(pistaModeloFish);
+  const cajaFish = h('div', 'dm-voz-motor', { 'data-motor': 'fishaudio' }, h('div', 'dm-voz-motor-in', {},
+    h('div', 'dm-voz-whisper', {}, estadoFish, recargarFish),
+    h('div', 'dm-voz-par', {}, huecoVozFish, huecoModeloFish)));
 
   const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'voz' },
     h('h2', 'dm-tarjeta-nombre', {}, 'Voice'),
@@ -919,10 +942,10 @@ function tarjetaVoz() {
     h('label', 'rad-switch', {}, actua, h('span', 'rad-switch-track'), 'Let voice act'),
     nota,
     h('h3', 'dm-subtarjeta-nombre', {}, 'Spoken answers'),
-    h('p', 'dm-tarjeta-instr', {}, 'The agent answers what you said out loud, through this PC’s speakers: with a cloned voice on this PC (Qwen3-TTS), or with a voice from your ElevenLabs account. It is told to answer in a sentence or two. Say the wake word again to make it stop.'),
+    h('p', 'dm-tarjeta-instr', {}, 'The agent answers what you said out loud, through this PC’s speakers: with a cloned voice on this PC (Qwen3-TTS), or with a voice from your ElevenLabs or Fish Audio account. It is told to answer in a sentence or two. Say the wake word again to make it stop.'),
     h('label', 'rad-switch', {}, hablaActiva, h('span', 'rad-switch-track'), 'Answer out loud'),
     h('div', 'dm-voz-whisper', {}, estadoH, callarH, probarH),
-    huecoMotor, cajaQwen, caja11);
+    huecoMotor, cajaQwen, caja11, cajaFish);
   wireControls(tarjeta);
 
   let selAgente = null;
@@ -1158,7 +1181,7 @@ function tarjetaVoz() {
   let selVoz11 = null;
   let selModelo11 = null;
   let firma11 = '';
-  const MOTORES_VOZ = [{ value: 'qwen', label: 'Qwen3-TTS (this PC)' }, { value: 'elevenlabs', label: 'ElevenLabs' }];
+  const MOTORES_VOZ = [{ value: 'qwen', label: 'Qwen3-TTS (this PC)' }, { value: 'elevenlabs', label: 'ElevenLabs' }, { value: 'fishaudio', label: 'Fish Audio' }];
   const armarMotor = () => {
     selMotor = createSelect({ options: MOTORES_VOZ, value: datosApp.voz().habla?.motor ?? 'qwen', onChange: (id) => datosApp.guardarVoz({ habla: { motor: id } }) });
     selMotor.el.setAttribute('aria-labelledby', 'dm-voz-rotulo-motor');
@@ -1205,14 +1228,59 @@ function tarjetaVoz() {
     if (!elegida) return { tono: 'danger', texto: 'The chosen voice is no longer in your account. Choose another one.' };
     return { tono: 'success', texto: `It will speak as ${elegida.nombre}. Every spoken answer spends credits.` };
   };
+  // --- la voz y el modelo de Fish Audio (los modelos vienen escritos del main, no de la cuenta)
+  let selVozFish = null;
+  let selModeloFish = null;
+  let firmaFish = '';
+  const armarFish = () => {
+    const v = datosApp.voz();
+    const c = v.fishaudio ?? {};
+    const voces = c.voces ?? [];
+    const modelos = c.modelos ?? [];
+    const firma = JSON.stringify([voces.map((x) => [x.id, x.nombre]), modelos.map((x) => [x.id, x.nombre])]);
+    if (firma === firmaFish && selVozFish) return;
+    firmaFish = firma;
+    selVozFish?.close();
+    selVozFish?.el.remove();
+    selModeloFish?.close();
+    selModeloFish?.el.remove();
+    selVozFish = createSelect({ options: voces.map((x) => ({ value: x.id, label: x.nombre })), value: v.habla?.vozFish ?? '', placeholder: voces.length ? 'Choose a voice' : 'No voices', onChange: (id) => datosApp.guardarVoz({ habla: { vozFish: id } }) });
+    selVozFish.el.setAttribute('aria-labelledby', 'dm-voz-rotulo-vozfish');
+    selVozFish.el.dataset.campo = 'voz-habla-vozfish';
+    selVozFish.el.disabled = !voces.length;
+    huecoVozFish.insertBefore(selVozFish.el, pistaVozFish);
+    selModeloFish = createSelect({ options: modelos.map((x) => ({ value: x.id, label: x.nombre })), value: v.habla?.modeloFish ?? '', onChange: (id) => datosApp.guardarVoz({ habla: { modeloFish: id } }) });
+    selModeloFish.el.setAttribute('aria-labelledby', 'dm-voz-rotulo-modelofish');
+    selModeloFish.el.dataset.campo = 'voz-habla-modelofish';
+    selModeloFish.el.disabled = !modelos.length;
+    huecoModeloFish.insertBefore(selModeloFish.el, pistaModeloFish);
+  };
+  const describirFish = (v) => {
+    const c = v.fishaudio ?? {};
+    const e = llave.de('fishaudio');
+    if (e.estado === 'ilegible') return { tono: 'danger', texto: 'The Fish Audio key can no longer be read. Paste it again in Providers.' };
+    if (e.estado !== 'lista') return { tono: 'warning', texto: 'No Fish Audio key yet: paste one in the Providers tab.' };
+    if (c.estado === 'cargando') return { tono: 'idle', texto: 'Asking Fish Audio for the voices in your account…' };
+    if (c.estado === 'error') return { tono: 'danger', texto: c.error || 'The voices could not be loaded.' };
+    if (c.estado !== 'listo') return { tono: 'idle', texto: 'The voices load when you open this tab.' };
+    if (!c.voces?.length) return { tono: 'warning', texto: 'Your Fish Audio account has no voices yet: clone one on their site.' };
+    const elegida = c.voces.find((x) => x.id === v.habla?.vozFish);
+    if (!v.habla?.vozFish) return { tono: 'warning', texto: `${c.voces.length === 1 ? 'One voice' : `${c.voces.length} voices`} in your account. Choose the one to speak with.` };
+    if (!elegida) return { tono: 'danger', texto: 'The chosen voice is no longer in your account. Choose another one.' };
+    const gratis = (v.habla?.modeloFish ?? 's2.1-pro-free') === 's2.1-pro-free';
+    return { tono: 'success', texto: `It will speak as ${elegida.nombre}. ${gratis ? 'This model costs nothing.' : 'Every spoken answer spends your API balance.'}` };
+  };
+  // Lo que se dice arriba con una voz de la nube (ElevenLabs o Fish Audio).
+  const NUBES = { elevenlabs: { nombre: 'ElevenLabs', voz: 'voz11' }, fishaudio: { nombre: 'Fish Audio', voz: 'vozFish' } };
   const describirHabla = (v) => {
     const hb = v.habla ?? {};
-    if (hb.motor === 'elevenlabs') {
-      if (hb.estado === 'error') return { tono: 'danger', texto: hb.error || 'ElevenLabs could not speak.' };
+    const nube = NUBES[hb.motor];
+    if (nube) {
+      if (hb.estado === 'error') return { tono: 'danger', texto: hb.error || `${nube.nombre} could not speak.` };
       if (hb.hablando || parlante.hablando()) return { tono: 'success', texto: 'Speaking…' };
-      if (llave.de('elevenlabs').estado !== 'lista') return { tono: hb.activa ? 'warning' : 'idle', texto: 'No ElevenLabs key yet.' };
-      if (!hb.voz11) return { tono: hb.activa ? 'warning' : 'idle', texto: 'No ElevenLabs voice chosen yet.' };
-      return { tono: 'success', texto: 'Ready to speak with ElevenLabs.' };
+      if (llave.de(hb.motor).estado !== 'lista') return { tono: hb.activa ? 'warning' : 'idle', texto: `No ${nube.nombre} key yet.` };
+      if (!hb[nube.voz]) return { tono: hb.activa ? 'warning' : 'idle', texto: `No ${nube.nombre} voice chosen yet.` };
+      return { tono: 'success', texto: `Ready to speak with ${nube.nombre}.` };
     }
     if (probandoH) return { tono: 'idle', texto: 'Asking that Python whether it has the voice…' };
     if (hb.estado === 'error') return { tono: 'danger', texto: hb.error || 'The voice stopped.' };
@@ -1235,25 +1303,36 @@ function tarjetaVoz() {
     estadoH.dataset.tono = d.tono;
     swapText(textoH, d.texto);
     if (selModeloH && hb.modelo && selModeloH.value !== hb.modelo) selModeloH.value = hb.modelo;
-    const con11 = hb.motor === 'elevenlabs';
+    const motor = NUBES[hb.motor] ? hb.motor : 'qwen';
+    const con11 = motor === 'elevenlabs';
+    const conFish = motor === 'fishaudio';
     armar11();
-    if (selMotor && selMotor.value !== (hb.motor ?? 'qwen')) selMotor.value = hb.motor ?? 'qwen';
+    armarFish();
+    if (selMotor && selMotor.value !== motor) selMotor.value = motor;
     if (selVoz11 && hb.voz11 && selVoz11.value !== hb.voz11) selVoz11.value = hb.voz11;
     if (selModelo11 && hb.modelo11 && selModelo11.value !== hb.modelo11) selModelo11.value = hb.modelo11;
-    // la caja del motor que no se usa se pliega, y no se puede tocar
-    cajaQwen.toggleAttribute('data-abierto', !con11);
-    caja11.toggleAttribute('data-abierto', con11);
-    cajaQwen.inert = con11;
-    caja11.inert = !con11;
+    if (selVozFish && hb.vozFish && selVozFish.value !== hb.vozFish) selVozFish.value = hb.vozFish;
+    if (selModeloFish && hb.modeloFish && selModeloFish.value !== hb.modeloFish) selModeloFish.value = hb.modeloFish;
+    // la caja de los motores que no se usan se pliega, y no se puede tocar
+    for (const [caja, suyo] of [[cajaQwen, 'qwen'], [caja11, 'elevenlabs'], [cajaFish, 'fishaudio']]) {
+      caja.toggleAttribute('data-abierto', motor === suyo);
+      caja.inert = motor !== suyo;
+    }
     const d11 = describir11(v);
     estado11.dataset.tono = d11.tono;
     swapText(texto11, d11.texto);
     recargar11.disabled = llave.de('elevenlabs').estado !== 'lista' || v.elevenlabs?.estado === 'cargando';
     // (el anillo va en el renglón del estado: la caja recorta para plegarse y se comería el resplandor)
     setBusy(estado11.parentElement, con11 && v.elevenlabs?.estado === 'cargando');
-    tarjeta.dataset.motor = con11 ? 'elevenlabs' : 'qwen';
+    const dFish = describirFish(v);
+    estadoFish.dataset.tono = dFish.tono;
+    swapText(textoFish, dFish.texto);
+    recargarFish.disabled = llave.de('fishaudio').estado !== 'lista' || v.fishaudio?.estado === 'cargando';
+    setBusy(estadoFish.parentElement, conFish && v.fishaudio?.estado === 'cargando');
+    tarjeta.dataset.motor = motor;
     tarjeta.dataset.voces11 = String(v.elevenlabs?.voces?.length ?? 0);
-    probarH.disabled = con11 ? llave.de('elevenlabs').estado !== 'lista' || !hb.voz11 : !hb.python || !hb.muestra;
+    tarjeta.dataset.vocesFish = String(v.fishaudio?.voces?.length ?? 0);
+    probarH.disabled = NUBES[motor] ? llave.de(motor).estado !== 'lista' || !hb[NUBES[motor].voz] : !hb.python || !hb.muestra;
     // (el motor termina de generar antes de que termine de sonar: se puede callar mientras suene)
     const suena = hb.hablando === true || parlante.hablando();
     callarH.disabled = !suena;
@@ -1287,6 +1366,8 @@ function tarjetaVoz() {
   callarH.addEventListener('click', () => window.rad.invoke('voz:callar'));
   const pedir11 = (forzar = false) => { if (llave.de('elevenlabs').estado === 'lista') window.rad.invoke('voz:elevenlabs', { forzar }).catch(() => {}); };
   recargar11.addEventListener('click', () => pedir11(true));
+  const pedirFish = (forzar = false) => { if (llave.de('fishaudio').estado === 'lista') window.rad.invoke('voz:fishaudio', { forzar }).catch(() => {}); };
+  recargarFish.addEventListener('click', () => pedirFish(true));
   armarModeloH();
   armarMotor();
   ponerHabla();
@@ -1311,6 +1392,7 @@ function tarjetaVoz() {
     if (!pruebaH && !probandoH) preguntarH();
     // (las voces de ElevenLabs también se piden acá, no al abrir la app)
     if (!['listo', 'cargando'].includes(datosApp.voz().elevenlabs?.estado)) pedir11();
+    if (!['listo', 'cargando'].includes(datosApp.voz().fishaudio?.estado)) pedirFish();
   };
   return tarjeta;
 }

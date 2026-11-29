@@ -1,5 +1,34 @@
 # Changelog
 
+## BlackCode 1.28.0 (2026-11-29)
+
+Fish Audio como tercera voz de las respuestas habladas (pedido de Fran:
+«agregar como provider a fish audio para los modelos de voz de zac»; ya tenía
+una llave de la API).
+
+- **Su llave en Settings › Providers** (`_llave_fishaudio`, cifrada como las
+  demás). Se comprueba pidiendo la primera voz de la cuenta
+  (`GET /model?self=true`), que no gasta nada.
+- **En Settings › Voice, «Voice engine» suma Fish Audio**, con su caja
+  plegable como la de ElevenLabs: el estado, «Reload voices», la voz y el
+  modelo.
+- **Solo las voces propias** («Mis voces» de la cuenta: las que clonó en su
+  web), elegido por Fran. La biblioteca de la comunidad no se lista, y la app
+  no clona ni sube nada. Una voz que se está entrenando o que falló no aparece.
+- **Los modelos:** S2.1 Pro Free de fábrica (elegido por Fran: no cobra, así
+  que anda sin saldo en la API), S2.1 Pro y Drama 3. Van escritos en el código
+  porque Fish no tiene un pedido que los liste; el modelo viaja en el
+  encabezado `model`. La API cobra por el texto, aparte de los créditos de la
+  web, y la tarjeta lo dice.
+- `main/fishaudio.cjs` tiene la forma de `elevenlabs.cjs`: `POST /v1/tts` con
+  `format: 'pcm'` a 24 kHz por streaming, una frase por pedido, callar corta el
+  pedido en curso. Los errores van en una frase (sin saldo nombra el modelo
+  gratis; 429 es «demasiados pedidos a la vez»).
+- Pruebas: `tools/test-blackcode-fishaudio.mjs` (37, contra un Fish Audio de
+  mentira, con el paginado y el modelo en el encabezado probados al revés) y
+  un bloque nuevo del humo después del de ElevenLabs; lo que viajó lo mira
+  `smoke-blackcode.mjs`.
+
 ## BlackCode 1.27.0 (2026-11-28)
 
 Los agentes saben cómo habla el usuario (pedido de Fran: que Zac y los demás

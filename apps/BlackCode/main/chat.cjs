@@ -346,8 +346,8 @@ function wire(rad, { llave, alConversacion }) {
   // En el humo no hay ni Echo ni Whisper: los dos son de mentira, y el
   // guion los maneja por `voz:simular`.
   const ecoDeMentira = taller ? require('./eco-simulado.cjs').paraElHumo() : null;
-  // (la respuesta hablada puede ir con ElevenLabs: su llave es la de Settings › Providers)
-  const voz = require('./voz.cjs').wire(rad, { taller, cifrar, descifrar, agentes: losAgentes, simulada: ecoDeMentira, llaveElevenlabs: () => llave.leer(rad.store, 'elevenlabs'), alConversacion });
+  // (la respuesta hablada puede ir con ElevenLabs o Fish Audio: sus llaves son las de Settings › Providers)
+  const voz = require('./voz.cjs').wire(rad, { taller, cifrar, descifrar, agentes: losAgentes, simulada: ecoDeMentira, llaveElevenlabs: () => llave.leer(rad.store, 'elevenlabs'), llaveFishaudio: () => llave.leer(rad.store, 'fishaudio'), alConversacion });
   // ---------- Telegram ----------
   // Hablarle a un agente desde Telegram, con un bot propio: este proceso lee
   // los mensajes del bot y le pasa a la interfaz los del dueño, como la voz.
@@ -995,10 +995,11 @@ function wire(rad, { llave, alConversacion }) {
 
   return {
     // Cambió una llave: si es la de Venice, su lista de modelos se pide ya; si
-    // es la de ElevenLabs, las voces de esa cuenta.
+    // es la de ElevenLabs o la de Fish Audio, las voces de esa cuenta.
     alCambiarLlave: (proveedor) => {
       if (proveedor === 'venice') traerVenice({ forzar: true });
       if (proveedor === 'elevenlabs') voz.alCambiarLlave();
+      if (proveedor === 'fishaudio') voz.alCambiarLlaveFish();
     },
   };
 }

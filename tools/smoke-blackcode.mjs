@@ -81,9 +81,39 @@ async function elevenlabs(req, res, ruta) {
   }
   res.writeHead(404); res.end();
 }
+// Un Fish Audio de mentira, en /fish: la otra voz de la nube. Dos voces propias
+// (y una entrenándose, que no se lista) y medio segundo de audio por pedido. Lo
+// que se le pidió queda anotado, como con ElevenLabs.
+const PEDIDOS_FISH = [];
+const VOCES_FISH = [
+  { _id: 'smokefran00000000000000000000000', title: 'Fran (smoke)', state: 'trained' },
+  { _id: 'smokezacfish00000000000000000000', title: 'Zac fish (smoke)', state: 'trained' },
+  { _id: 'smokenueva0000000000000000000000', title: 'Training (smoke)', state: 'training' },
+];
+async function fishaudio(req, res, ruta) {
+  const trozos = [];
+  for await (const c of req) trozos.push(c);
+  const crudo = Buffer.concat(trozos);
+  const url = new URL(req.url, 'http://x');
+  const key = String(req.headers.authorization ?? '').replace(/^Bearer /, '');
+  PEDIDOS_FISH.push({ ruta, metodo: req.method, query: Object.fromEntries(url.searchParams), key, modelo: req.headers.model ?? null, cuerpo: crudo.length ? JSON.parse(crudo.toString()) : null });
+  if (!key.includes(MARCA_DE_LLAVE)) { res.writeHead(401, { 'content-type': 'application/json' }); res.end(JSON.stringify({ status: 401, message: 'Invalid token' })); return; }
+  if (ruta === '/model' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ total: VOCES_FISH.length, items: VOCES_FISH, has_more: false })); return; }
+  if (ruta === '/v1/tts' && req.method === 'POST') {
+    res.writeHead(200, { 'content-type': 'audio/pcm' });
+    const pcm = Buffer.alloc(24000);
+    for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(Math.round(Math.sin(i / 17) * 300), i);
+    for (let i = 0; i < pcm.length; i += 4801) { if (res.destroyed) return; res.write(pcm.subarray(i, i + 4801)); await new Promise((r) => setTimeout(r, 15)); }
+    res.end();
+    return;
+  }
+  res.writeHead(404); res.end();
+}
 const servidor = http.createServer((req, res) => {
   const ruta11 = /^\/eleven(\/.*)$/.exec(new URL(req.url ?? '/', 'http://x').pathname)?.[1];
   if (ruta11) { elevenlabs(req, res, ruta11).catch(() => { try { res.writeHead(500); res.end(); } catch { /* ya se fue */ } }); return; }
+  const rutaFish = /^\/fish(\/.*)$/.exec(new URL(req.url ?? '/', 'http://x').pathname)?.[1];
+  if (rutaFish) { fishaudio(req, res, rutaFish).catch(() => { try { res.writeHead(500); res.end(); } catch { /* ya se fue */ } }); return; }
   const html = PAGINAS[new URL(req.url ?? '/', 'http://x').pathname];
   res.writeHead(html ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
   res.end(html ?? 'not found');
@@ -151,6 +181,8 @@ function run(pass, data) {
     BLACKCODE_PROVEEDOR: 'simulado',
     // (la voz de ElevenLabs habla con el de mentira de arriba: sin esto, en modo simulado no habla con nadie)
     ELEVENLABS_BASE_URL: `${SMOKE_URL}eleven`,
+    // (…y la de Fish Audio, con el suyo)
+    FISHAUDIO_BASE_URL: `${SMOKE_URL}fish`,
   };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.RAD_SKIN;
@@ -193,7 +225,7 @@ function checkDisk(data, report) {
     if (text.includes(MARCA_DE_LLAVE)) failures.push(`una llave quedó en claro en ${f}`);
   }
   // (el token del Telegram de mentira lleva la marca: si quedara en claro, lo agarra lo de arriba)
-  for (const doc of ['_llave.json', '_llave_venice.json', '_llave_tavily.json', '_llave_elevenlabs.json', '_telegram.json']) {
+  for (const doc of ['_llave.json', '_llave_venice.json', '_llave_tavily.json', '_llave_elevenlabs.json', '_llave_fishaudio.json', '_telegram.json']) {
     if (!files.includes(doc)) failures.push(`una llave no se guardó (falta ${doc})`);
   }
   // el buscador elegido quedó guardado donde lo lee el proceso principal
@@ -284,6 +316,14 @@ try {
       if (!voces.length || voces.some((p) => !p.key.includes(MARCA_DE_LLAVE))) disk.push(`ElevenLabs: las voces no se pidieron con la llave de Providers (${voces.length} pedidos)`);
       if (!dichos.length) disk.push('ElevenLabs: «Say something» no le pidió audio');
       else if (!dichos.every((p) => p.ruta === '/v1/text-to-speech/smokezac/stream' && p.query.output_format === 'pcm_24000' && p.cuerpo?.model_id === 'eleven_flash_v2_5' && p.cuerpo?.language_code === 'es' && p.cuerpo?.text)) disk.push(`ElevenLabs: el audio no se pidió con lo elegido: ${JSON.stringify(dichos.map((p) => ({ ruta: p.ruta, query: p.query, cuerpo: p.cuerpo }))).slice(0, 400)}`);
+      // Fish Audio: las voces propias (nunca la biblioteca) con la llave de
+      // Providers, y el audio en PCM a 24 kHz con la voz y el modelo elegidos
+      // (el modelo va en el encabezado).
+      const vocesF = PEDIDOS_FISH.filter((p) => p.ruta === '/model');
+      const dichosF = PEDIDOS_FISH.filter((p) => p.ruta === '/v1/tts');
+      if (!vocesF.length || vocesF.some((p) => !p.key.includes(MARCA_DE_LLAVE) || p.query.self !== 'true')) disk.push(`Fish Audio: las voces no se pidieron con la llave de Providers, o se pidió la biblioteca (${JSON.stringify(vocesF.map((p) => p.query))})`);
+      if (!dichosF.length) disk.push('Fish Audio: «Say something» no le pidió audio');
+      else if (!dichosF.every((p) => p.metodo === 'POST' && p.modelo === 'drama-3' && p.cuerpo?.reference_id === 'smokezacfish00000000000000000000' && p.cuerpo?.format === 'pcm' && p.cuerpo?.sample_rate === 24000 && p.cuerpo?.language === 'es' && p.cuerpo?.text)) disk.push(`Fish Audio: el audio no se pidió con lo elegido: ${JSON.stringify(dichosF.map((p) => ({ modelo: p.modelo, cuerpo: p.cuerpo }))).slice(0, 400)}`);
       // …y lo que se le mandó a Scribe: el PCM de la frase tal cual, con el modelo, el idioma y los nombres
       const oidos = PEDIDOS_11.filter((p) => p.ruta === '/v1/speech-to-text');
       if (oidos.length !== 1) disk.push(`Scribe: se esperaba una frase transcripta y fueron ${oidos.length}`);

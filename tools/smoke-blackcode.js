@@ -4993,6 +4993,111 @@ else {
       data.elevenlabs = 'el motor se elige en Voice con un relevo en orden, la llave va en Providers, las voces salen de la cuenta y «Say something» suena por la misma interfaz';
     }
 
+    // Fish Audio: la tercera voz, también en la nube (Fran, 29/11/2026). Lo
+    // mismo que ElevenLabs: su caja se abre al elegirla (y se pliega la de
+    // Qwen), sin llave lo dice, la llave va en Providers, las voces son SOLO las
+    // propias (la que se está entrenando no aparece), el modelo arranca en S2.1
+    // Pro Free y «Say something» suena por la misma interfaz. Lo que viajó (el
+    // modelo en el encabezado, PCM a 24 kHz) lo mira el .mjs.
+    {
+      const caja = (m) => tarjetaV.querySelector('.dm-voz-motor[data-motor="' + m + '"]');
+      const dentro = (m) => caja(m).querySelector('.dm-voz-motor-in');
+      const llaveM = await import('/llave.js');
+      await go('ajustes', 'voice');
+      await settle();
+      if (!caja('fishaudio') || caja('fishaudio').hasAttribute('data-abierto') || !caja('fishaudio').inert || !(caja('fishaudio').getBoundingClientRect().height < 1)) fail('fishaudio: con Qwen3-TTS elegido, la caja de Fish Audio no está plegada');
+      if ((await estadoV()).habla.modeloFish !== 's2.1-pro-free' || (await estadoV()).habla.vozFish !== '') fail('fishaudio: de fábrica no arranca con S2.1 Pro Free y sin voz: ' + JSON.stringify((await estadoV()).habla));
+      campoV('voz-habla-motor').scrollIntoView({ block: 'center' });
+      await settle();
+      const cuadros = [];
+      campoV('voz-habla-motor').click();
+      await until(() => menus().length > 0, 2000);
+      {
+        const items = [...menus()[0].querySelectorAll('.rad-menu-item')].map((i) => i.textContent.trim());
+        if (items.join() !== 'Qwen3-TTS (this PC),ElevenLabs,Fish Audio') fail('fishaudio: los motores del select son «' + items.join() + '»');
+      }
+      const muestreo = (async () => {
+        const t0 = performance.now();
+        const fin = dur('fast') * 2 + dur('base') * 2 + 900;
+        while (performance.now() - t0 < fin) {
+          cuadros.push({ hq: caja('qwen').getBoundingClientRect().height, hf: caja('fishaudio').getBoundingClientRect().height, oq: Number(getComputedStyle(dentro('qwen')).opacity), of: Number(getComputedStyle(dentro('fishaudio')).opacity) });
+          await new Promise((r) => { const t = setTimeout(r, 50); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
+        }
+      })();
+      await pick('Fish Audio');
+      await muestreo;
+      await until(async () => (await estadoV()).habla.motor === 'fishaudio', 2000);
+      {
+        const ult = cuadros.at(-1);
+        if ((await estadoV()).habla.motor !== 'fishaudio' || tarjetaV.dataset.motor !== 'fishaudio') fail('fishaudio: elegirla en el select no cambió el motor');
+        if (!caja('fishaudio').hasAttribute('data-abierto') || caja('fishaudio').inert || !caja('qwen').inert || !caja('elevenlabs').inert || ult.hq > 1 || !(ult.hf > 40) || ult.of < 0.99) fail('fishaudio: al elegirla no quedó abierta su caja y plegadas las otras: ' + JSON.stringify(ult));
+        if (!cuadros.some((c) => c.hf > 2 && c.hf < ult.hf - 2)) fail('fishaudio: la caja se abrió de golpe (alturas: ' + cuadros.map((c) => Math.round(c.hf)).join(' ') + ')');
+        if (cuadros.some((c) => c.oq > 0.05 && c.of > 0.05)) fail('fishaudio: el relevo no va en orden: lo de las dos cajas se ve a la vez');
+      }
+      if (llaveM.de('fishaudio').estado !== 'falta' || !dice('voz-fishaudio').includes('No Fish Audio key') || !boton('voz-habla-probar').disabled || !dice('voz-habla').includes('No Fish Audio key')) fail('fishaudio: sin llave no lo dice o se puede probar: «' + dice('voz-fishaudio') + '» / «' + dice('voz-habla') + '»');
+      enIngles('en la caja de Fish Audio');
+      // La llave, en su tarjeta de Providers.
+      await go('ajustes', 'providers');
+      {
+        const t = view('ajustes').querySelector('[data-proveedor="fishaudio"]');
+        if (!t || !t.textContent.includes('Fish Audio key') || !t.textContent.includes('S2.1 Pro Free costs nothing')) fail('fishaudio: no hay tarjeta de su llave en Providers, o no dice qué cobra');
+        type(t.querySelector('[data-campo="llave"]'), 'fishaudio-humo-de-blackcode-no-es-una-llave-3333');
+        t.querySelector('[data-accion="guardar-llave"]').click();
+        await until(() => llaveM.de('fishaudio').estado === 'lista', 3000);
+        if (llaveM.de('fishaudio').estado !== 'lista') fail('fishaudio: la llave no se guardó');
+        enIngles('en la tarjeta de la llave de Fish Audio');
+      }
+      await go('ajustes', 'voice');
+      // Con la llave llegan las voces propias (la que se entrena, no).
+      await until(() => tarjetaV.dataset.vocesFish === '2', 6000);
+      await settle();
+      if (tarjetaV.dataset.vocesFish !== '2' || campoV('voz-habla-vozfish').disabled || !dice('voz-fishaudio').includes('2 voices')) fail('fishaudio: con la llave no trajo las dos voces de la cuenta: «' + dice('voz-fishaudio') + '» (' + tarjetaV.dataset.vocesFish + ')');
+      if (!boton('voz-habla-probar').disabled) fail('fishaudio: sin voz elegida igual se puede probar');
+      // el modelo: los tres, con S2.1 Pro Free elegido; se pasa a Drama 3
+      campoV('voz-habla-modelofish').click();
+      await until(() => menus().length > 0, 2000);
+      {
+        const items = [...menus()[0].querySelectorAll('.rad-menu-item')].map((i) => i.textContent.trim());
+        if (items.join() !== 'S2.1 Pro Free,S2.1 Pro,Drama 3') fail('fishaudio: los modelos del select son «' + items.join() + '»');
+        if (!shown(campoV('voz-habla-modelofish').querySelector('.rad-select-value')).includes('S2.1 Pro Free')) fail('fishaudio: no arranca con S2.1 Pro Free');
+      }
+      await pick('Drama 3');
+      await until(async () => (await estadoV()).habla.modeloFish === 'drama-3', 2000);
+      if ((await estadoV()).habla.modeloFish !== 'drama-3') fail('fishaudio: elegir Drama 3 no se guardó');
+      await settle();
+      campoV('voz-habla-vozfish').click();
+      await until(() => menus().length > 0, 2000);
+      {
+        const items = [...menus()[0].querySelectorAll('.rad-menu-item')].map((i) => i.textContent.trim());
+        if (items.join() !== 'Fran (smoke),Zac fish (smoke)') fail('fishaudio: las voces del select son «' + items.join() + '»');
+      }
+      await pick('Zac fish (smoke)');
+      await until(async () => (await estadoV()).habla.vozFish === 'smokezacfish00000000000000000000', 2000);
+      await settle();
+      if (!dice('voz-fishaudio').includes('It will speak as Zac fish (smoke)') || !dice('voz-fishaudio').includes('API balance') || boton('voz-habla-probar').disabled || !dice('voz-habla').includes('Ready to speak with Fish Audio')) fail('fishaudio: al elegir la voz no queda lista: «' + dice('voz-fishaudio') + '» / «' + dice('voz-habla') + '»');
+      enIngles('con la voz de Fish Audio elegida');
+      // «Say something» suena por la misma interfaz, y termina sin error.
+      const dichosQwen = (await sim({})).voz.dichos.length;
+      boton('voz-habla-probar').click();
+      await until(() => parlante.hablando(), 4000);
+      if (!parlante.hablando()) fail('fishaudio: «Say something» no sonó: ' + JSON.stringify(parlante.medidas()) + ' / ' + JSON.stringify((await estadoV()).habla));
+      await callado();
+      await settle();
+      {
+        const e = await estadoV();
+        if (e.habla.estado === 'error' || parlante.hablando()) fail('fishaudio: la prueba terminó con error: ' + e.habla.error);
+        if ((await sim({})).voz.dichos.length !== dichosQwen) fail('fishaudio: con Fish Audio elegida, igual habló el motor de Qwen');
+      }
+      // De vuelta a Qwen3-TTS (para lo que sigue y para la pasada 2).
+      campoV('voz-habla-motor').click();
+      await until(() => menus().length > 0, 2000);
+      await pick('Qwen3-TTS');
+      await until(async () => (await estadoV()).habla.motor === 'qwen', 2000);
+      await sleep(dur('fast') * 2 + dur('base') * 2 + 200);
+      if ((await estadoV()).habla.motor !== 'qwen' || !caja('qwen').hasAttribute('data-abierto') || !caja('fishaudio').inert || caja('fishaudio').getBoundingClientRect().height > 1) fail('fishaudio: al volver a Qwen3-TTS no se plegó la caja de Fish Audio');
+      data.fishaudio = 'tercer motor en Voice, llave en Providers, solo las voces propias, S2.1 Pro Free de fábrica, y el modelo elegido viaja en el encabezado';
+    }
+
     // Se apaga: suelta el modelo y deja de decir. Queda prendida para la pasada 2.
     await go('ajustes', 'voice');
     const apagadas0 = (await sim({})).voz.apagadas;
@@ -5393,7 +5498,7 @@ else {
       if (tabs.map((t) => t.textContent.trim()).join() !== 'General,Providers,Tools,Images,Integrations,Voice,About' || tabs.some((t) => !t.querySelector('svg') || t.getAttribute('role') !== 'tab')) fail('ajustes: las pestañas son «' + tabs.map((t) => t.textContent.trim()).join() + '»');
       // cada tarjeta, en su pestaña
       const donde = JSON.stringify(Object.fromEntries(paneles().map((p) => [p.dataset.tab, [...p.querySelectorAll('.dm-ajustes-pila > *')].map((t) => t.dataset.tarjeta ?? t.dataset.proveedor).join(' ')])));
-      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice elevenlabs', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil telegram', voice: 'voz', about: 'acerca' });
+      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice elevenlabs fishaudio', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil telegram', voice: 'voz', about: 'acerca' });
       if (donde !== va) fail('ajustes: las tarjetas quedaron repartidas así: ' + donde);
       await go('ajustes', 'general');
       await asentar();

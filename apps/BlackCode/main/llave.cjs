@@ -1,7 +1,7 @@
 'use strict';
 
-// Las llaves de las APIs: una por proveedor (Anthropic, Venice, la voz de
-// ElevenLabs y los buscadores).
+// Las llaves de las APIs: una por proveedor (Anthropic, Venice, las voces de
+// ElevenLabs y Fish Audio, y los buscadores).
 //
 // Se guardan cifradas con safeStorage y nunca en claro: lo que va al store es
 // el blob en base64, en un documento con _ (el renderer no puede leerlo ni
@@ -49,6 +49,13 @@ const PROVEEDORES = {
     doc: '_llave_elevenlabs',
     pista: (key) => `…${key.slice(-4)}`,
     comprobar: (key) => require('./elevenlabs.cjs').comprobar(key),
+  },
+  // La voz de Fish Audio, igual que la de ElevenLabs: se comprueba pidiendo la
+  // primera voz de la cuenta, que no gasta nada.
+  fishaudio: {
+    doc: '_llave_fishaudio',
+    pista: (key) => `…${key.slice(-4)}`,
+    comprobar: (key) => require('./fishaudio.cjs').comprobar(key),
   },
   // Los buscadores de web_search que piden llave. No son proveedores de
   // modelos: acá solo se guardan sus llaves, igual de cifradas. No se

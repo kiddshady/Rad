@@ -33,15 +33,16 @@ const ATAJO_MICRO = 'Control+Alt+Z';
 // La llave de la API de ESPHome: 32 bytes en base64.
 const esLlave = (t) => typeof t === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(t.trim()) && Buffer.from(t.trim(), 'base64').length === 32;
 
-// Con qué voz contesta: Qwen3-TTS en esta PC o ElevenLabs en la nube.
-const MOTORES = ['qwen', 'elevenlabs'];
+// Con qué voz contesta: Qwen3-TTS en esta PC, o ElevenLabs o Fish Audio en la nube.
+const MOTORES = ['qwen', 'elevenlabs', 'fishaudio'];
 const esIdVoz11 = (t) => typeof t === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(t);
 const esModelo11 = (t) => typeof t === 'string' && /^[a-z0-9_.-]{1,64}$/.test(t);
 
-function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveElevenlabs = () => null, alConversacion = () => {} }) {
+function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveElevenlabs = () => null, llaveFishaudio = () => null, alConversacion = () => {} }) {
   const electron = require('electron');
   const MODELOS_HABLA = require('./habla.cjs').MODELOS;
   const elevenlabs = require('./elevenlabs.cjs');
+  const fishaudio = require('./fishaudio.cjs');
   const MODELOS_SCRIBE = require('./scribe.cjs').MODELOS;
   const leer = () => { const d = rad.store.read(DOC); return d && typeof d === 'object' ? d : {}; };
   const config = () => {
@@ -75,6 +76,9 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
         motor: MOTORES.includes(d.habla?.motor) ? d.habla.motor : 'qwen',
         voz11: esIdVoz11(d.habla?.voz11) ? d.habla.voz11 : '',
         modelo11: esModelo11(d.habla?.modelo11) ? d.habla.modelo11 : elevenlabs.MODELO,
+        // con Fish Audio: una voz de la cuenta del usuario («Mis voces») y un modelo
+        vozFish: esIdVoz11(d.habla?.vozFish) ? d.habla.vozFish : '',
+        modeloFish: fishaudio.MODELOS.some((m) => m.id === d.habla?.modeloFish) ? d.habla.modeloFish : fishaudio.MODELO,
       },
     };
   };
@@ -144,18 +148,25 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     config: () => { const c = config(); return { voz: c.habla.voz11, modelo: c.habla.modelo11, idioma: c.idioma }; },
     ...paraElHabla,
   });
-  const motor = () => (config().habla.motor === 'elevenlabs' ? once : qwen);
-  // Lo que usa el resto de la app: el motor elegido. Callar y apagar van a los
-  // dos, por si se cambió de motor mientras hablaba.
+  // …o Fish Audio, igual: una voz de la cuenta del usuario, y en el humo un
+  // servidor de mentira (FISHAUDIO_BASE_URL).
+  const fish = fishaudio.crear({
+    llave: llaveFishaudio,
+    config: () => { const c = config(); return { voz: c.habla.vozFish, modelo: c.habla.modeloFish, idioma: c.idioma }; },
+    ...paraElHabla,
+  });
+  const motor = () => ({ elevenlabs: once, fishaudio: fish })[config().habla.motor] ?? qwen;
+  // Lo que usa el resto de la app: el motor elegido. Callar y apagar van a
+  // todos, por si se cambió de motor mientras hablaba.
   const habla = {
     calentar: () => motor().calentar(),
     decir: (texto) => motor().decir(texto),
-    callar: () => { const a = qwen.callar(); const b = once.callar(); return a || b; },
-    apagar: () => { qwen.apagar(); once.apagar(); },
+    callar: () => { const a = qwen.callar(); const b = once.callar(); const c = fish.callar(); return a || b || c; },
+    apagar: () => { qwen.apagar(); once.apagar(); fish.apagar(); },
     estado: () => motor().estado(),
   };
-  // Las voces de la cuenta de ElevenLabs y sus modelos: se piden al abrir
-  // Settings y cuando cambia la llave (no gastan créditos).
+  // Las voces de la cuenta de ElevenLabs y sus modelos (y abajo, las de Fish
+  // Audio): se piden al abrir Settings y cuando cambia la llave (no gastan créditos).
   let cat11 = { estado: 'off', voces: [], modelos: [], error: '' };
   let turnoCat = 0;
   async function traerCatalogo11({ forzar = false } = {}) {
@@ -172,6 +183,24 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     }
     avisar();
     return cat11;
+  }
+  // Lo mismo con Fish Audio: las voces de la cuenta (los modelos van escritos en fishaudio.cjs).
+  let catFish = { estado: 'off', voces: [], error: '' };
+  let turnoFish = 0;
+  async function traerCatalogoFish({ forzar = false } = {}) {
+    if (!llaveFishaudio()) { turnoFish++; catFish = { estado: 'sin-llave', voces: [], error: '' }; avisar(); return catFish; }
+    if (!forzar && (catFish.estado === 'listo' || catFish.estado === 'cargando')) return catFish;
+    const turno = ++turnoFish;
+    catFish = { ...catFish, estado: 'cargando', error: '' };
+    avisar();
+    try {
+      const r = await fishaudio.catalogo(llaveFishaudio());
+      if (turno === turnoFish) catFish = { estado: 'listo', voces: r.voces, error: '' };
+    } catch (err) {
+      if (turno === turnoFish) catFish = { estado: 'error', voces: [], error: String(err?.message ?? err).slice(0, 300) };
+    }
+    avisar();
+    return catFish;
   }
   // Callar: el motor deja de generar y la interfaz corta lo que suena.
   const callar = () => { const habia = habla.callar(); rad.send('voz:callar', {}); return habia; };
@@ -266,7 +295,7 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
 
   const vista = () => {
     const { hayLlave, ...c } = config();
-    return { ...c, hayLlave, cifrado: cifrar('x') !== null, eco: eco.estado(), whisper: escucha.estado(), scribe: scribe.estado(), modelosScribe: MODELOS_SCRIBE, habla: { ...c.habla, ...habla.estado() }, modelosHabla: MODELOS_HABLA, elevenlabs: cat11,
+    return { ...c, hayLlave, cifrado: cifrar('x') !== null, eco: eco.estado(), whisper: escucha.estado(), scribe: scribe.estado(), modelosScribe: MODELOS_SCRIBE, habla: { ...c.habla, ...habla.estado() }, modelosHabla: MODELOS_HABLA, elevenlabs: cat11, fishaudio: { ...catFish, modelos: fishaudio.MODELOS },
       conversacion: micro.estado(), palabraClave: palabra.estado(), atajo: { acelerador: ATAJO_MICRO, registrado: atajoTomado || Boolean(taller && conMicro()), fallo: atajoFallo },
       // (en el humo la interfaz no abre el micrófono de verdad: el audio lo pone el guion)
       capturar: !taller };
@@ -309,7 +338,7 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     if (c.habla && typeof c.habla === 'object') {
       const h = { ...(d.habla && typeof d.habla === 'object' ? d.habla : {}) };
       const estaba = h.activa === true;
-      const claveDe = (x) => [x.python ?? '', x.modelo ?? '', x.muestra ?? '', x.motor ?? '', x.voz11 ?? '', x.modelo11 ?? ''].join('|');
+      const claveDe = (x) => [x.python ?? '', x.modelo ?? '', x.muestra ?? '', x.motor ?? '', x.voz11 ?? '', x.modelo11 ?? '', x.vozFish ?? '', x.modeloFish ?? ''].join('|');
       const clave = claveDe(h);
       if (typeof c.habla.activa === 'boolean') h.activa = c.habla.activa;
       if (typeof c.habla.python === 'string') h.python = c.habla.python.trim().slice(0, 400);
@@ -318,6 +347,8 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
       if (MOTORES.includes(c.habla.motor)) h.motor = c.habla.motor;
       if (c.habla.voz11 === '' || esIdVoz11(c.habla.voz11)) h.voz11 = c.habla.voz11;
       if (esModelo11(c.habla.modelo11)) h.modelo11 = c.habla.modelo11;
+      if (c.habla.vozFish === '' || esIdVoz11(c.habla.vozFish)) h.vozFish = c.habla.vozFish;
+      if (fishaudio.MODELOS.some((m) => m.id === c.habla.modeloFish)) h.modeloFish = c.habla.modeloFish;
       d.habla = h;
       // apagarla, o cambiarle el motor, el Python, el modelo, la muestra o la
       // voz, suelta lo que tuviera: lo próximo que diga arranca con lo nuevo
@@ -390,6 +421,8 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   rad.handle('voz:probar-habla', () => (simulada ? simulada.probar() : require('./habla.cjs').probar({ python: config().habla.python })));
   // Las voces y los modelos de ElevenLabs (con `forzar`, se vuelven a pedir).
   rad.handle('voz:elevenlabs', (que) => traerCatalogo11({ forzar: que?.forzar === true }));
+  // …y las de Fish Audio.
+  rad.handle('voz:fishaudio', (que) => traerCatalogoFish({ forzar: que?.forzar === true }));
   // La muestra de la voz a clonar: un archivo de audio que elige el usuario.
   rad.handle('voz:elegir-muestra', async (_q, ctx) => {
     if (taller) return path.join(taller, 'voice-sample.wav'); // (en el humo no se abre un diálogo)
@@ -484,18 +517,20 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   electron.app.whenReady().then(() => { eco.arrancar(); aplicarMicro(); });
   // Cambió la llave de ElevenLabs: lo que se sabía de la cuenta ya no vale.
   const alCambiarLlave = () => { once.apagar(); scribe.apagar(); cat11 = { estado: 'off', voces: [], modelos: [], error: '' }; traerCatalogo11({ forzar: true }); };
+  // …y la de Fish Audio.
+  const alCambiarLlaveFish = () => { fish.apagar(); catFish = { estado: 'off', voces: [], error: '' }; traerCatalogoFish({ forzar: true }); };
   // Para el puente a Telegram: pasar a texto un audio (PCM de 16 kHz) con lo
   // mismo que el Echo (Whisper o Scribe), y grabar una respuesta con la voz elegida.
   const oir = (pcm) => pasarATexto(pcm);
   const grabar = (texto) => new Promise((resolve, reject) => {
     let turno = null;
     try { turno = motor().decir(texto); } catch (err) { reject(err); return; }
-    if (!turno) { reject(new Error(habla.estado().error || (config().habla.motor === 'elevenlabs' ? 'pick a voice in Settings › Voice' : 'set up the voice in Settings › Voice'))); return; }
+    if (!turno) { reject(new Error(habla.estado().error || (config().habla.motor !== 'qwen' ? 'pick a voice in Settings › Voice' : 'set up the voice in Settings › Voice'))); return; }
     // (un turno que tarda demasiado se da por perdido)
     const plazo = setTimeout(() => { if (grabando.delete(turno)) reject(new Error('the voice took too long')); }, 180000);
     grabando.set(turno, { partes: [], sr: 24000, resolve: (x) => { clearTimeout(plazo); resolve(x); }, reject: (err) => { clearTimeout(plazo); reject(err); } });
   });
-  return { eco, escucha, habla, vista, alCambiarLlave, hablaActiva: () => config().habla.activa, oir, grabar };
+  return { eco, escucha, habla, vista, alCambiarLlave, alCambiarLlaveFish, hablaActiva: () => config().habla.activa, oir, grabar };
 }
 
 module.exports = { wire, esLlave, DOC, VOICE_NOTE };

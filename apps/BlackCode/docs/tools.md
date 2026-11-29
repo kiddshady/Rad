@@ -919,6 +919,24 @@ el Echo oye la palabra clave. 4,6 GB de la placa; se suelta a los diez minutos.
 **Callar.** Decir la palabra clave calla al agente (el Echo avisa que la oyó,
 `voz.cjs` corta el motor y la interfaz). También «Stop» en Settings.
 
+**Las voces de la nube.** Además de Qwen3-TTS, «Voice engine» elige
+ElevenLabs (1.16.0, `main/elevenlabs.cjs`) o Fish Audio (1.28.0,
+`main/fishaudio.cjs`). Los dos tienen la forma de `habla.cjs` (calentar,
+decir, callar, apagar, estado) y entregan PCM de 16 bits a 24 kHz por tramos,
+así que `voz.cjs` los cambia sin que la interfaz se entere. Sus llaves van en
+Providers, cifradas (`_llave_elevenlabs`, `_llave_fishaudio`), y se
+comprueban pidiendo la primera voz de la cuenta, que no gasta. Las voces salen
+SOLO de la cuenta del usuario: la app no clona ni sube nada, y de Fish Audio
+no lista la biblioteca de la comunidad (`GET /model?self=true`; Fran,
+29/11/2026). Fish Audio es un `POST /v1/tts` en JSON con `format: 'pcm'`,
+`sample_rate: 24000` y `reference_id` (la voz); el modelo va en el encabezado
+`model`. Sus modelos van escritos en el código (Fish no tiene un pedido que
+los liste): S2.1 Pro Free (de fábrica, no cobra), S2.1 Pro y Drama 3. Su API
+cobra por el texto y aparte de los créditos de la web. En simulado ninguno sale
+a internet; el humo los prueba contra sus servidores de mentira
+(`ELEVENLABS_BASE_URL`, `FISHAUDIO_BASE_URL`) y `tools/test-blackcode-*.mjs`
+contra otro de 127.0.0.1.
+
 **El motor no lee stdin en un hilo.** En Windows, una lectura bloqueada en otro
 hilo dejaba colgada la carga del modelo. Mira si entró algo sin esperar
 (`PeekNamedPipe`) entre un tramo de audio y el siguiente.
