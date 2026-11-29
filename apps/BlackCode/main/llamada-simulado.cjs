@@ -57,16 +57,22 @@ function tono(ms = 120) {
  * @param {string} o.agente    el id del agente que conoce
  * @param {Function} o.endpoint () → { base, llave }: el custom LLM de BlackCode
  */
-function crear({ llave, agente, endpoint }) {
+function crear({ llave, agente, endpoint, cierreDoble = false }) {
   const firmas = new Set();
-  const e = { pedidosUrl: 0, conexiones: 0, abiertas: 0, extra: null, audioBytes: 0, cuadrosAudio: 0, pongs: 0, inicio: null, ultimo: null, charla: [], cerradas: [] };
+  const e = { agenteUrl: '', pedidosUrl: 0, conexiones: 0, abiertas: 0, extra: null, audioBytes: 0, cuadrosAudio: 0, pongs: 0, inicio: null, ultimo: null, charla: [], cerradas: [] };
   let sock = null;
   let serie = 0;
   let puerto = 0;
 
   const mandar = (obj) => { if (sock && !sock.destroyed) sock.write(cuadro(JSON.stringify(obj))); };
+  // (un cierre por conexión, como un servidor de verdad: si el que cerró fue
+  // este lado, al eco del cliente no se le contesta con otro cierre. Con ese
+  // cuadro de más, el WebSocket de Node no avisaba nunca que se había cerrado:
+  // costó una tarde en el humo, 29/11/2026)
   const cerrar = (codigo = 1000, motivo = '') => {
-    if (!sock || sock.destroyed) return;
+    // (`cierreDoble`: el defecto viejo, a propósito, para probar el vigía de llamada.cjs)
+    if (!sock || sock.destroyed || (sock._cerrando && !cierreDoble)) return;
+    sock._cerrando = true;
     const p = Buffer.alloc(2 + Buffer.byteLength(motivo));
     p.writeUInt16BE(codigo);
     p.write(motivo, 2);
@@ -80,6 +86,7 @@ function crear({ llave, agente, endpoint }) {
     const url = new URL(req.url, 'http://x');
     if (req.method === 'GET' && url.pathname === '/v1/convai/conversation/get-signed-url') {
       e.pedidosUrl++;
+      e.agenteUrl = url.searchParams.get('agent_id');
       // (una llave sin permiso para agentes: así contesta el de verdad, con el porqué adentro)
       if (req.headers['xi-api-key'] === 'sk_sin_permiso') { res.writeHead(403, { 'content-type': 'application/json' }); res.end('{"detail":{"status":"missing_permissions","message":"The API key you used is missing the permission convai_write to execute this operation."}}'); return; }
       if (req.headers['xi-api-key'] !== llave) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"detail":"invalid api key"}'); return; }
@@ -110,7 +117,7 @@ function crear({ llave, agente, endpoint }) {
       const { cuadros, resto: r } = leerCuadros(Buffer.concat([resto, d]));
       resto = r;
       for (const c of cuadros) {
-        if (c.opcode === 8) { if (sock === socket) cerrar(1000); continue; }
+        if (c.opcode === 8) { if (sock === socket) { if (socket._cerrando && !cierreDoble) socket.destroy(); else cerrar(1000); } continue; }
         if (c.opcode !== 1) continue;
         let m;
         try { m = JSON.parse(c.datos.toString('utf8')); } catch { continue; }

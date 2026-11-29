@@ -4,7 +4,7 @@
 // (Documents\BlackCode-mockups\voz-senales.html, 28/11/2026):
 //
 // - Un sonido, «Gotas»: dos notas que suben al abrirse la conversación («okay
-//   zac» o Ctrl+Alt+Z) y bajan al cerrarse (con «gracias, Zac», a los 30 s sin
+//   zac» o Ctrl+Alt+V) y bajan al cerrarse (con «gracias, Zac», a los 30 s sin
 //   hablar o con el atajo; el mismo para los tres). Cuando el micrófono se
 //   vuelve a abrir después de cada respuesta NO suena: en una charla larga
 //   molestaría. Tampoco suena al apagar la voz desde Settings. Los genera Web

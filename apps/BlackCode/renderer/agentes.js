@@ -118,7 +118,16 @@ export function abrirAgente(agente = null) {
     notaTools);
   ponerTools();
 
-  const form = h('form', 'dm-form', {}, campoNombre, h('div', 'dm-form-par', {}, campoProveedor, campoModelo), campoInstr, campoGlosario, campoTools);
+  // Su agente de ElevenLabs (su «celular»): sin él, no se lo puede llamar. La voz
+  // de la llamada es la de ese agente en ElevenLabs. Ver Settings › Calls.
+  const agenteEl = h('input', 'rad-input', { type: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: '80', placeholder: 'agent_…', 'data-campo': 'agente-el' });
+  agenteEl.value = datos.agenteElDe(agente);
+  const campoAgenteEl = h('label', 'rad-field', {},
+    h('span', 'rad-field-label', {}, 'ElevenLabs agent (calls)'),
+    agenteEl,
+    h('span', 'rad-field-hint', {}, 'Empty, this agent can’t take calls. Its voice is the one set for that agent in ElevenLabs.'));
+
+  const form = h('form', 'dm-form', {}, campoNombre, h('div', 'dm-form-par', {}, campoProveedor, campoModelo), campoInstr, campoGlosario, campoTools, campoAgenteEl);
   wireControls(form);
   form.addEventListener('submit', (e) => e.preventDefault());
 
@@ -134,7 +143,12 @@ export function abrirAgente(agente = null) {
       setFieldError(campoModelo, `There are no ${datos.nombreProveedor(actual)} models to choose from yet.`);
       return false;
     }
-    const valores = { nombre: nombre.value, proveedor: actual, modelo, instrucciones: instrucciones.value, tools: toolsElegidas(), glosario: glosario.checked };
+    if (agenteEl.value.trim() && !datos.esAgenteEl(agenteEl.value)) {
+      setFieldError(campoAgenteEl, 'That does not look like an ElevenLabs agent ID (it starts with agent_).');
+      agenteEl.focus();
+      return false;
+    }
+    const valores = { nombre: nombre.value, proveedor: actual, modelo, instrucciones: instrucciones.value, tools: toolsElegidas(), glosario: glosario.checked, agenteEl: agenteEl.value };
     if (agente) {
       datos.editarAgente(agente.id, valores);
       resultado = datos.agente(agente.id);
@@ -144,6 +158,7 @@ export function abrirAgente(agente = null) {
     return true;
   };
   nombre.addEventListener('input', () => { if (campoNombre.hasAttribute('data-invalid')) setFieldError(campoNombre, null); });
+  agenteEl.addEventListener('input', () => { if (campoAgenteEl.hasAttribute('data-invalid')) setFieldError(campoAgenteEl, null); });
 
   const modal = openModal({
     title: agente ? 'Edit agent' : 'New agent',

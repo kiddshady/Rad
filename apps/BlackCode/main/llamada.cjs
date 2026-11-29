@@ -30,6 +30,7 @@
 
 const API = 'https://api.elevenlabs.io';
 const PLAZO_MS = 15000;
+const VIGIA_MS = 3000; // lo que puede quedar «cerrándose» una conexión antes de darla por cerrada
 const FORMATOS = new Set(['pcm_8000', 'pcm_16000', 'pcm_22050', 'pcm_24000', 'pcm_44100', 'pcm_48000']);
 const srDe = (f) => (FORMATOS.has(f) ? Number(f.slice(4)) : 0);
 
@@ -77,6 +78,22 @@ function crear({ fetch: f = globalThis.fetch, WebSocket: WS = globalThis.WebSock
       const sock = new WS(url);
       ws = sock;
       const terminar = (resultado) => { resolve(resultado); };
+      // El vigía: si la conexión queda cerrándose o cerrada y el aviso de cierre
+      // no llega, la llamada termina igual (no se queda «on» para siempre). Pasó
+      // con un servidor que contestaba el cierre con otro cierre: el WebSocket
+      // de Node no avisaba nunca (29/11/2026).
+      let cerrandoDesde = 0;
+      const vigia = setInterval(() => {
+        if (mia !== serie || ws !== sock) { clearInterval(vigia); return; }
+        if (sock.readyState < 2) { cerrandoDesde = 0; return; }
+        cerrandoDesde ||= Date.now();
+        if (sock.readyState === 3 || Date.now() - cerrandoDesde >= VIGIA_MS) {
+          clearInterval(vigia);
+          // (sin código: «terminó» a secas, como un cierre sin estado)
+          sock.onclose?.({ code: 1005, reason: '' });
+        }
+      }, 250);
+      vigia.unref?.();
       sock.onopen = () => {
         if (mia !== serie) { try { sock.close(1000); } catch { /* idem */ } return; }
         abierto = true;
@@ -119,7 +136,12 @@ function crear({ fetch: f = globalThis.fetch, WebSocket: WS = globalThis.WebSock
         }
       };
       sock.onerror = () => {};
+      let cerrado = false;
       sock.onclose = (ev) => {
+        // (una vez: el vigía y el aviso de verdad pueden llegar los dos)
+        if (cerrado) return;
+        cerrado = true;
+        clearInterval(vigia);
         if (ws === sock) ws = null;
         if (mia !== serie) return;
         avisar('callar', {});

@@ -140,8 +140,9 @@ const TRAY_SIZES = [16, 20, 24, 32, 40, 48, 64];
 // (el metal de arriba hacia abajo, a lo alto del lienzo entero)
 const TRAY_CLARO = { tinta: gradientStops(METAL, [0, -0.5], [0, 0.5]), nucleo: liso('#ffffff') };
 const TRAY_OSCURO = { tinta: liso('#141414'), nucleo: liso('#141414') };
-// Mientras dura una conversación por el micrófono de la PC, el ícono lleva un
-// punto rojo de grabación abajo a la derecha (lo eligió Fran en su maqueta,
+// (Ya no se hornea: Fran sacó el punto rojo de la bandeja el 29/11/2026. Queda
+// el dibujo por si vuelve.) Mientras duraba una conversación por el micrófono
+// de la PC, el ícono llevaba un punto rojo de grabación abajo a la derecha (lo eligió Fran en su maqueta,
 // Documents\BlackCode-mockups\voz-senales.html, 28/11/2026). El dibujo va
 // entero; alrededor del punto, un aro transparente lo separa de la punta que
 // pisa, sobre la barra que sea. El rojo es el de peligro de la piel mono, uno
@@ -195,8 +196,6 @@ if (hoja > 0) {
   fs.writeFileSync(path.join(out, 'icon.ico'), encodeICO(ICO_SIZES.map((size) => ({ size, rgba: draw(size) }))));
   fs.writeFileSync(path.join(out, 'tray.ico'), encodeICO(TRAY_SIZES.map((size) => ({ size, rgba: drawTray(size, TRAY_CLARO) }))));
   fs.writeFileSync(path.join(out, 'tray-dark.ico'), encodeICO(TRAY_SIZES.map((size) => ({ size, rgba: drawTray(size, TRAY_OSCURO) }))));
-  fs.writeFileSync(path.join(out, 'tray-rec.ico'), encodeICO(TRAY_SIZES.map((size) => ({ size, rgba: drawTray(size, TRAY_CLARO_REC) }))));
-  fs.writeFileSync(path.join(out, 'tray-dark-rec.ico'), encodeICO(TRAY_SIZES.map((size) => ({ size, rgba: drawTray(size, TRAY_OSCURO_REC) }))));
   // La marca de la pantalla de inicio: el mismo dibujo sin baldosa de la
   // bandeja (el claro), grande. Se ve a 92 px; va a 368 para que quede nítida
   // con la pantalla al 200 % y más.
@@ -205,8 +204,6 @@ if (hoja > 0) {
   if (process.argv.includes('--sueltos')) {
     for (const size of [16, 24, 32, 48, 64, 256]) fs.writeFileSync(path.join(out, `icon-${size}.png`), encodePNG(size, draw(size)));
     for (const size of [16, 24, 32]) fs.writeFileSync(path.join(out, `tray-${size}.png`), encodePNG(size, drawTray(size, TRAY_CLARO)));
-    for (const size of [16, 24, 32]) fs.writeFileSync(path.join(out, `tray-rec-${size}.png`), encodePNG(size, drawTray(size, TRAY_CLARO_REC)));
-    for (const size of [16, 24, 32]) fs.writeFileSync(path.join(out, `tray-dark-rec-${size}.png`), encodePNG(size, drawTray(size, TRAY_OSCURO_REC)));
   }
-  console.log(`ícono: build/icon.png (1024) y build/icon.ico (${ICO_SIZES.join(', ')}), variante ${VARIANTE}; bandeja: build/tray.ico, tray-dark.ico y sus -rec (${TRAY_SIZES.join(', ')})`);
+  console.log(`ícono: build/icon.png (1024) y build/icon.ico (${ICO_SIZES.join(', ')}), variante ${VARIANTE}; bandeja: build/tray.ico y tray-dark.ico (${TRAY_SIZES.join(', ')})`);
 }

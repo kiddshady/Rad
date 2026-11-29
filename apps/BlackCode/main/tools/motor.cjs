@@ -78,9 +78,13 @@ function activeToolNames(run) {
   // lectura y sin la pantalla (Fran lo eligió el 29/11/2026: «Let phone act»
   // existe, apagado, para la etapa 3). Tampoco los servidores MCP: los que
   // preguntan antes de cada llamada no tendrían a quién.
+  // `hang_up` (colgar) existe SOLO en una llamada: la suma chat.cjs al armar la
+  // sesión, y en cualquier otra corrida se saca.
   if (run?.telefono) {
     names = names.filter((n) => n !== 'schedule' && n !== 'delegate' && n !== 'generate_image' && n !== 'canvas' && !n.startsWith('mcp_'));
-    if (!run.telefono.actuar) names = names.filter((n) => READ_ROUND_TOOLS.has(n) && n !== 'screen_capture');
+    if (!run.telefono.actuar) names = names.filter((n) => (READ_ROUND_TOOLS.has(n) && n !== 'screen_capture') || n === 'hang_up');
+  } else {
+    names = names.filter((n) => n !== 'hang_up');
   }
   if (run?.subagent) {
     names = names.filter((n) => n !== 'delegate' && n !== 'schedule' && n !== 'remember' && n !== 'create_skill'

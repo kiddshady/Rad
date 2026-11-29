@@ -66,8 +66,10 @@ function arrancar() {
 
   let pedidos = null;
   llave.wire(rad, { alCambiar: (proveedor) => pedidos?.alCambiarLlave(proveedor) });
-  // (una conversación por el micrófono de la PC abierta pone el punto rojo en la bandeja)
-  pedidos = chat.wire(rad, { llave, alConversacion: (si) => bandeja.grabando(si) });
+  // (la bandeja ya no cambia con el micrófono ni con una llamada: el punto rojo
+  // se sacó el 29/11/2026 a pedido de Fran, «no se ve y ni siquiera llama la
+  // atención»; el ícono es siempre el mismo)
+  pedidos = chat.wire(rad, { llave });
   // (solo en el humo, donde la bandeja no se crea: qué ícono tendría)
   if (process.env.RAD_SMOKE) rad.handle('bandeja:icono', () => path.basename(bandeja.icono()));
   // El puente al celular (BlackCode Mobile): apagado de fábrica, se prende en

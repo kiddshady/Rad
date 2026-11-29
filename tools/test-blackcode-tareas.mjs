@@ -348,19 +348,15 @@ ok('cada cuánto, en palabras', T.describir({ kind: 'daily', a: '09:00' }) === '
   salida = '    SystemUsesLightTheme    REG_DWORD    0x1';
   ok('con la barra clara va el dibujo oscuro, y se avisa', await b.mirar() === true && path.basename(b.icono()) === 'tray-dark.ico' && cambios === 1);
   ok('…y vuelve cuando vuelve', (salida = 'x', await b.mirar() === true && path.basename(b.icono()) === 'tray.ico' && cambios === 2));
-  // la conversación por el micrófono de la PC pone el punto rojo, sobre la barra que sea
-  ok('abierta la conversación, el punto rojo, y se avisa', b.grabando(true) === true && path.basename(b.icono()) === 'tray-rec.ico' && cambios === 3);
-  ok('…otra vez abierta no cambia nada', b.grabando(true) === false && cambios === 3);
-  salida = '    SystemUsesLightTheme    REG_DWORD    0x1';
-  ok('…con la barra clara, el oscuro con el punto', await b.mirar() === true && path.basename(b.icono()) === 'tray-dark-rec.ico');
-  ok('…y al cerrarse vuelve al de siempre', b.grabando(false) === true && path.basename(b.icono()) === 'tray-dark.ico' && b.grabando(undefined) === false);
+  // (el punto rojo de grabación se sacó el 29/11/2026, pedido de Fran: el ícono es siempre el mismo)
+  ok('la bandeja ya no tiene punto rojo', !('grabando' in b) && !b.icono().includes('-rec'));
   // los archivos del ícono: existen, son .ico, y viajan en el paquete
   const build = path.join(APP, 'build');
   const ico = (f) => { const buf = fs.readFileSync(path.join(build, f)); return { tipo: buf.readUInt16LE(2), n: buf.readUInt16LE(4), primero: buf[6] }; };
-  ok('los cuatro íconos de bandeja están horneados, con sus tamaños', ['tray.ico', 'tray-dark.ico', 'tray-rec.ico', 'tray-dark-rec.ico'].every((f) => ico(f).tipo === 1 && ico(f).n === 7 && ico(f).primero === 16));
-  ok('…y no son el mismo archivo', new Set(['tray.ico', 'tray-dark.ico', 'tray-rec.ico', 'tray-dark-rec.ico'].map((f) => fs.readFileSync(path.join(build, f)).toString('base64'))).size === 4);
+  ok('los dos íconos de bandeja están horneados, con sus tamaños', ['tray.ico', 'tray-dark.ico'].every((f) => ico(f).tipo === 1 && ico(f).n === 7 && ico(f).primero === 16));
+  ok('…y no son el mismo archivo', new Set(['tray.ico', 'tray-dark.ico'].map((f) => fs.readFileSync(path.join(build, f)).toString('base64'))).size === 2);
   const pkg = JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8'));
-  ok('…y viajan en la app empaquetada', ['tray.ico', 'tray-dark.ico', 'tray-rec.ico', 'tray-dark-rec.ico'].every((f) => pkg.build.files.includes(`build/${f}`)));
+  ok('…y viajan en la app empaquetada, sin los del punto rojo', ['tray.ico', 'tray-dark.ico'].every((f) => pkg.build.files.includes(`build/${f}`)) && !pkg.build.files.some((f) => f.includes('-rec')));
   // (desde la 1.3.0 el de la bandeja es el dibujo ENTERO del ícono común —contorno, rayos, agentes y núcleo—, sin la baldosa)
   {
     const horno = fs.readFileSync(path.join(APP, 'scripts', 'icon.mjs'), 'utf8');

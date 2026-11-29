@@ -42,8 +42,9 @@
 //     frena si todavía no corrió ninguna tool).
 //   - Colgar es una tool que tiene que pedir el «modelo»: con `end_call`
 //     prendido en el agente, ElevenLabs la manda en `tools`. BlackCode la pide
-//     cuando oye la frase de cierre («gracias, Zac», la misma de la webcam) y
-//     cuando la sesión no es conocida.
+//     cuando el agente usó su tool `hang_up` en el turno (lo decide él: en una
+//     llamada no hay frase de cierre ni palabra clave, pedido de Fran del
+//     29/11/2026) y cuando la sesión no es conocida.
 //
 // Lo que guarda: `_telefono`, un documento reservado (la interfaz no lo lee):
 // { activo, llave (cifrada) }. Apagado de fábrica.
@@ -54,7 +55,6 @@
 
 const http = require('node:http');
 const crypto = require('node:crypto');
-const { esCierre } = require('./micro.cjs');
 
 const DOC = '_telefono';
 const PUERTO = 3840;
@@ -68,10 +68,9 @@ const TURNO_TOPE_MS = 10 * 60e3; // un turno que nunca terminó se cierra solo
 // Lo que se dice. ElevenLabs lo lee en voz alta con la voz del agente, que
 // habla en castellano: por eso no va en inglés como la interfaz.
 const NO_ATIENDE = 'Esta línea no atiende.';
-const DESPEDIDA = 'De nada. Hablamos.';
 const NO_PUDE = 'No pude contestarte eso.';
 // Lo que se le dice al agente en un turno que vino de la llamada.
-const PHONE_NOTE = '[Voice call] The user is talking to you out loud in a live voice call: what they said was transcribed automatically (it may have small mistakes), and everything you write is read aloud by a text-to-speech voice as it arrives. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it: no markdown, no lists, no code, no URLs, no emoji; write numbers, units and abbreviations the way they are said. In this call your tools can only read: you cannot change files, run commands or act on the PC. If the user asks for that, tell them it has to be done from BlackCode on the PC. Before a tool that may take a while, say a few words, so the call is not silent.';
+const PHONE_NOTE = '[Voice call] The user is talking to you out loud in a live voice call: what they said was transcribed automatically (it may have small mistakes), and everything you write is read aloud by a text-to-speech voice as it arrives. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it: no markdown, no lists, no code, no URLs, no emoji; write numbers, units and abbreviations the way they are said. In this call your tools can only read: you cannot change files, run commands or act on the PC. If the user asks for that, tell them it has to be done from BlackCode on the PC. Before a tool that may take a while, say a few words, so the call is not silent. When the user says goodbye or the conversation is over, call hang_up and say a short goodbye.';
 
 /** Compara dos secretos en tiempo constante (también si miden distinto). */
 function igual(a, b) {
@@ -244,8 +243,6 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, host = '127.0
     for (const t of s.turnos.values()) if (t.n < n && !t.fin) cortar(t);
     const t = nuevoTurno(s, conversacion, n, texto);
     colgarDe(t, req, res);
-    // la frase de cierre no le llega al agente: se despide y cuelga
-    if (esCierre(texto)) { decir1(t, DESPEDIDA); terminar(t, { colgar: true }); return; }
     try { alTurno({ id: t.id, conversacion, agente: s.agente, texto, n }); } catch (err) { console.warn('[telefono]', err?.message ?? err); decir1(t, NO_PUDE); terminar(t, {}); }
   }
 
@@ -315,9 +312,8 @@ const AGENTE_EL = /^agent_[A-Za-z0-9]{8,64}$/;
  *                 ElevenLabs y Tailscale son de mentira
  * @param o.voz    lo que devuelve voz.wire: durante una llamada, el Echo y la webcam no mandan frases
  * @param o.llaveElevenlabs () → la llave de ElevenLabs de Settings › Providers
- * @param o.alConversacion  (si) el punto rojo de la bandeja
  */
-function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenlabs = () => null, alConversacion = () => {}, electron = require('electron') }) {
+function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenlabs = () => null, electron = require('electron') }) {
   const leer = () => { const d = rad.store.read(DOC); return d && typeof d === 'object' ? d : {}; };
   const escribir = (d) => rad.store.write(DOC, d);
   const laLlave = () => { const d = leer(); return typeof d.llave === 'string' && d.llave ? descifrar(d.llave) : null; };
@@ -343,13 +339,15 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   if (taller) {
     elFalso = require('./llamada-simulado.cjs').crear({
       llave: LLAVE_EL_FALSA,
-      agente: () => String(leer().agenteEl ?? ''),
+      // (acepta el agente de ElevenLabs con el que se está llamando)
+      agente: () => ultimoAgenteEl,
       endpoint: () => ({ base: `http://127.0.0.1:${tel.estado().puerto}`, llave: laLlave() }),
     });
   }
   const listoEl = elFalso ? elFalso.escuchar().then((b) => { baseEl = b; }) : Promise.resolve();
 
   // ---------- La llamada ----------
+  let ultimoAgenteEl = '';
   let sesion = null; // { conversacion, clave } de la llamada en curso
   const ll = require('./llamada.cjs').crear({
     base: () => baseEl,
@@ -366,7 +364,6 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   function terminarLlamada() {
     if (sesion) { tel.cerrarSesion(sesion.conversacion); sesion = null; }
     voz?.enLlamada?.(false);
-    try { alConversacion(false); } catch { /* idem */ }
   }
   const vistaLlamada = () => { const s = ll.estado(); return { fase: s.fase, error: s.error, conversacion: s.conversacion }; };
 
@@ -459,16 +456,23 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   rad.handle('telefono:mirar-funnel', async () => { await mirarFunnel(); return vista(); });
 
   // ---------- La llamada ----------
-  rad.handle('llamada:empezar', async () => {
+  // Se llama al agente ACTIVO (el elegido en el chat), con SU agente de
+  // ElevenLabs (Fran, 29/11/2026): lo manda la interfaz, que es la dueña de los
+  // agentes. El que no tiene uno no llega acá: la interfaz dice que no se lo
+  // puede llamar.
+  rad.handle('llamada:empezar', async (pedido) => {
     const d = leer();
-    if (!(d.activo === true && tel.estado().escuchando)) return { ok: false, error: 'Turn on Voice call in Settings › Integrations first.' };
+    if (!(d.activo === true && tel.estado().escuchando)) return { ok: false, error: 'Turn on calls in Settings › Calls first.' };
+    const agente = typeof pedido?.agente === 'string' ? pedido.agente.slice(0, 80) : '';
+    const agenteEl = typeof pedido?.agenteEl === 'string' ? pedido.agenteEl.trim() : '';
+    if (!AGENTE_EL.test(agenteEl)) return { ok: false, error: 'That agent can’t take calls: it has no ElevenLabs agent.' };
     await listoEl;
     terminarLlamada();
     const id = `bc-${nuevaClave().slice(0, 16)}`;
-    sesion = tel.abrirSesion({ conversacion: id, agente: agenteDeVoz() });
+    sesion = tel.abrirSesion({ conversacion: id, agente });
     voz?.enLlamada?.(true);
-    try { alConversacion(true); } catch { /* idem */ }
-    const r = await ll.empezar({ agente: String(d.agenteEl ?? ''), sesion: sesion.conversacion, clave: sesion.clave });
+    ultimoAgenteEl = agenteEl;
+    const r = await ll.empezar({ agente: agenteEl, sesion: sesion.conversacion, clave: sesion.clave });
     if (!r.ok) terminarLlamada();
     rad.send('llamada:evento', vistaLlamada());
     return { ...r, ...vistaLlamada() };
@@ -476,6 +480,21 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   rad.handle('llamada:audio', (pcm) => ll.audio(Buffer.from(pcm instanceof Uint8Array ? pcm : new Uint8Array(pcm ?? []))));
   rad.handle('llamada:colgar', () => { ll.colgar(); terminarLlamada(); rad.send('llamada:evento', vistaLlamada()); return true; });
   rad.handle('llamada:estado', vistaLlamada);
+
+  // Ctrl+Alt+C, desde cualquier lado: llama al agente activo si no hay llamada,
+  // corta si la hay (elegido por Fran el 29/11/2026; Ctrl+Alt+B es mostrar la
+  // app y Ctrl+Alt+V la voz). El micrófono lo abre la interfaz, así que el
+  // atajo solo le avisa. En el humo no se registra: el guion lo dispara por
+  // `llamada:atajo`.
+  const ATAJO = 'Control+Alt+C';
+  let atajoTomado = false;
+  const alAtajo = () => rad.send('llamada:atajo', {});
+  if (taller) rad.handle('llamada:atajo', () => { alAtajo(); return true; });
+  electron.app.whenReady().then(() => {
+    if (taller) return;
+    try { atajoTomado = electron.globalShortcut.register(ATAJO, alAtajo) === true; } catch { atajoTomado = false; }
+  });
+  electron.app.on('will-quit', () => { if (atajoTomado) { try { electron.globalShortcut.unregister(ATAJO); } catch { /* ya */ } } });
 
   // En el humo: lo que en la vida real hacen ElevenLabs y Tailscale, y un
   // ElevenLabs de mentira que le pide respuestas al endpoint de verdad, por HTTP.
@@ -515,4 +534,4 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   return { tel, vista, agenteDeVoz };
 }
 
-module.exports = { crear, wire, igual, PHONE_NOTE, NO_ATIENDE, DESPEDIDA, NO_PUDE, DOC, PUERTO, RESPIRO_MS };
+module.exports = { crear, wire, igual, PHONE_NOTE, NO_ATIENDE, NO_PUDE, DOC, PUERTO, RESPIRO_MS };

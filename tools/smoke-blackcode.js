@@ -4614,7 +4614,8 @@ else {
       const filaV = rows().find((r) => r.dataset.radKey === chatV.id);
       const comunesF = rows().filter((r) => !r.closest('[data-grupo="canales"]'));
       await settle();
-      if (!filaV || filaV.closest('[data-grupo]') !== grupo || grupo.hasAttribute('data-vacio') || grupo.inert || !(grupo.offsetHeight > 40)) fail('canales: el chat de voz no está en el grupo Channels (' + grupo.offsetHeight + ' px)');
+      // (adentro de Channels, en su subgrupo Voice: 29/11/2026)
+      if (!filaV || filaV.closest('[data-grupo="canales"]') !== grupo || filaV.closest('[data-grupo]')?.dataset.grupo !== 'canal-voz' || grupo.hasAttribute('data-vacio') || grupo.inert || !(grupo.offsetHeight > 40)) fail('canales: el chat de voz no está en Channels › Voice (' + grupo.offsetHeight + ' px)');
       if (cabeza.textContent.trim() !== 'Channels' || cabeza.querySelectorAll('svg').length !== 2 || !grupo.querySelector('[data-accion="canales-borrar"] svg') || /\d/.test(grupo.querySelector('.dm-canales-fila').textContent)) fail('canales: la cabeza del grupo no es flecha, ícono y nombre, con su tacho y sin contador: «' + grupo.querySelector('.dm-canales-fila').textContent + '»');
       // El tacho se ve con el puntero encima o con el foco de TECLADO adentro; el
       // foco que deja un clic (en la cabeza, o en el tacho al volver del confirm)
@@ -5198,7 +5199,7 @@ else {
       // (el micrófono de verdad no se toca en el humo)
       if (microM.estadoMicro().estado !== 'off' || e.capturar !== false) fail('micro: en el humo se abrió el micrófono de verdad: ' + JSON.stringify(microM.estadoMicro()));
       if (!dice('voz-micro').includes('Waiting for “okay zac”')) fail('micro: la tarjeta no dice que espera la palabra: «' + dice('voz-micro') + '»');
-      if (!campoV('voz-micro') || !shown(tarjetaV.querySelector('[data-estado="voz-micro-nota"]')).includes('Ctrl+Alt+Z')) fail('micro: falta el select del micrófono, o la nota no dice el atajo');
+      if (!campoV('voz-micro') || !shown(tarjetaV.querySelector('[data-estado="voz-micro-nota"]')).includes('Ctrl+Alt+V')) fail('micro: falta el select del micrófono, o la nota no dice el atajo (Ctrl+Alt+V)');
     }
     enIngles('en la tarjeta Voice con el micrófono');
     // El modelo de la palabra: un .json.
@@ -5241,7 +5242,8 @@ else {
       // los cuatro textos ocupan la misma celda: la pastilla no cambia de ancho en el relevo
       const textos = [...el.querySelectorAll('.dm-isla-texto')];
       if (textos.length !== 4 || textos.filter((t) => op(t) > 0.5).length !== 1 || new Set(textos.map((t) => Math.round(t.getBoundingClientRect().left))).size !== 1) fail('micro: los textos de la isla no están en la misma celda o se ve más de uno');
-      if (!/-rec\.ico$/.test(await window.rad.invoke('bandeja:icono'))) fail('micro: abierta la conversación, la bandeja no tiene el punto rojo: ' + (await window.rad.invoke('bandeja:icono')));
+      // (la bandeja no cambia con el micrófono: el punto rojo se sacó el 29/11/2026, pedido de Fran)
+      if (/-rec/.test(await window.rad.invoke('bandeja:icono'))) fail('micro: abierta la conversación, la bandeja cambió de ícono: ' + (await window.rad.invoke('bandeja:icono')));
     }
     // Una frase: va al chat de voz sin la palabra clave, y la respuesta se dice.
     const dichosAntes = (await sim({})).voz.dichos.length;
@@ -5503,10 +5505,10 @@ else {
       if (Math.abs(caja.height - Math.min(innerHeight * 0.86, 880)) > 1.5) fail('ajustes: el modal mide ' + r2(caja.height) + ' px de alto (va el 86 % de la ventana, hasta 880)');
       // las siete pestañas, en orden, cada una con su ícono propio
       const tabs = [...m.querySelectorAll('.dm-ajustes-tab')];
-      if (tabs.map((t) => t.textContent.trim()).join() !== 'General,Providers,Tools,Images,Integrations,Voice,About' || tabs.some((t) => !t.querySelector('svg') || t.getAttribute('role') !== 'tab')) fail('ajustes: las pestañas son «' + tabs.map((t) => t.textContent.trim()).join() + '»');
+      if (tabs.map((t) => t.textContent.trim()).join() !== 'General,Providers,Tools,Images,Integrations,Voice,Calls,About' || tabs.some((t) => !t.querySelector('svg') || t.getAttribute('role') !== 'tab')) fail('ajustes: las pestañas son «' + tabs.map((t) => t.textContent.trim()).join() + '»');
       // cada tarjeta, en su pestaña
       const donde = JSON.stringify(Object.fromEntries(paneles().map((p) => [p.dataset.tab, [...p.querySelectorAll('.dm-ajustes-pila > *')].map((t) => t.dataset.tarjeta ?? t.dataset.proveedor).join(' ')])));
-      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice elevenlabs fishaudio', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil telegram llamada', voice: 'voz', about: 'acerca' });
+      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice elevenlabs fishaudio', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil telegram', voice: 'voz', calls: 'llamada', about: 'acerca' });
       if (donde !== va) fail('ajustes: las tarjetas quedaron repartidas así: ' + donde);
       await go('ajustes', 'general');
       await asentar();
@@ -5577,8 +5579,8 @@ else {
       // la pestaña ya dice «Voice» y «About»: su única tarjeta no lo repite; las demás sí llevan su nombre
       await go('ajustes', 'voice');
       await asentar();
-      if (getComputedStyle(panel('voice').querySelector('.dm-tarjeta > .dm-tarjeta-nombre')).display !== 'none' || getComputedStyle(panel('about').querySelector('.dm-tarjeta > .dm-tarjeta-nombre')).display !== 'none') fail('ajustes: la tarjeta de Voice o de About repite el nombre de su pestaña');
-      if ([...m.querySelectorAll('.dm-ajustes-panel:not([data-tab="voice"]):not([data-tab="about"]) .dm-tarjeta > .dm-tarjeta-nombre')].some((n) => getComputedStyle(n).display === 'none')) fail('ajustes: una tarjeta de las otras pestañas perdió su nombre');
+      if (['voice', 'calls', 'about'].some((t) => getComputedStyle(panel(t).querySelector('.dm-tarjeta > .dm-tarjeta-nombre')).display !== 'none')) fail('ajustes: la tarjeta de Voice, Calls o About repite el nombre de su pestaña');
+      if ([...m.querySelectorAll('.dm-ajustes-panel:not([data-tab="voice"]):not([data-tab="calls"]):not([data-tab="about"]) .dm-tarjeta > .dm-tarjeta-nombre')].some((n) => getComputedStyle(n).display === 'none')) fail('ajustes: una tarjeta de las otras pestañas perdió su nombre');
       enIngles('con Settings abierto');
       // el teclado: flechas, Home y End recorren las pestañas (y las muestran)
       boton('voice').focus();
@@ -5594,7 +5596,7 @@ else {
       key(document.activeElement, 'Home');
       await asentar();
       const t4 = m.dataset.tab + '/' + document.activeElement?.dataset?.tab;
-      if ([t1, t2, t3, t4].join() !== 'about/about,general/general,about/about,general/general') fail('ajustes: las flechas recorren las pestañas así: ' + [t1, t2, t3, t4].join());
+      if ([t1, t2, t3, t4].join() !== 'calls/calls,about/about,calls/calls,general/general') fail('ajustes: las flechas recorren las pestañas así: ' + [t1, t2, t3, t4].join());
       if (tabs.filter((t) => t.getAttribute('tabindex') === '0').map((t) => t.dataset.tab).join() !== 'general') fail('ajustes: el Tab entra a la lista de pestañas por más de una, o por otra que la que se ve');
       // Un aviso con Settings abierto (el de «Check for updates», el de una llave guardada): va por encima del modal,
       // se ve y se puede tocar. Quedaba debajo del velo.
@@ -6780,13 +6782,15 @@ await go('ajustes', 'about');
     charla.push(pide, r.texto);
   }
 
-  // «Gracias, Zac» no le llega al agente: se despide y cuelga.
+  // Colgar lo decide el agente con su tool hang_up (en una llamada no hay frase de cierre): ElevenLabs recibe end_call.
   {
-    const antes = (await hiloF(chatF?.id)).length;
-    const r = await pedirF({ conversacion: ses.conversacion, clave: ses.clave, charla: [...charla, 'Gracias, Zac.'] });
-    await sleep(300);
-    if (r.texto !== 'De nada. Hablamos.' || r.toolCalls[0]?.name !== 'end_call' || r.fin !== 'tool_calls') fail('telefono: la frase de cierre no se despidió y colgó: ' + JSON.stringify(r));
-    if ((await hiloF(chatF?.id)).length !== antes) fail('telefono: la frase de cierre le llegó al agente');
+    const pide = 'TOOLS: [{"name":"hang_up","args":{}}]';
+    const r = await pedirF({ conversacion: ses.conversacion, clave: ses.clave, charla: [...charla, pide] });
+    await quietoF(chatF?.id);
+    const fila = (await hiloF(chatF?.id)).filter((m) => m.rol === 'tool').at(-1);
+    if (fila?.tool !== 'hang_up' || fila.estado !== 'ok') fail('telefono: el agente no pudo usar hang_up en la llamada: ' + JSON.stringify(fila));
+    if (r.toolCalls[0]?.name !== 'end_call' || r.fin !== 'tool_calls') fail('telefono: con hang_up no se le pidió end_call a ElevenLabs: ' + JSON.stringify(r).slice(0, 300));
+    charla.push(pide, r.texto);
   }
 
   // Le hablan encima (el pedido se corta): el turno se frena.
@@ -6837,13 +6841,14 @@ await go('ajustes', 'about');
 // </telefono>
 
 // <llamada>
-// La llamada de voz desde BlackCode (etapa 2 de zac-telefono.md): la tarjeta
-// «Voice call» de Settings › Integrations (el id del agente, la llave que se
-// copia sin pasar por la interfaz, Funnel con un Tailscale de mentira) y una
-// llamada entera contra un ElevenLabs de mentira (`llamada:simular`): el
-// botón de la cabecera la abre, el micrófono viaja, ElevenLabs «oye», le pide
-// la respuesta al endpoint de BlackCode y la «dice» (suena en habla.js), y con
-// «gracias, Zac» corta. Mientras dura, la bandeja lleva el punto rojo.
+// La llamada de voz desde BlackCode: la pestaña «Calls» de Settings (la llave
+// que se copia sin pasar por la interfaz, Funnel con un Tailscale de mentira),
+// el agente de ElevenLabs de cada agente (el que no tiene «no tiene celular»), y
+// una llamada entera al agente ACTIVO contra un ElevenLabs de mentira
+// (`llamada:simular`): el botón o Ctrl+Alt+C la abren, la pastilla de la
+// titlebar la muestra, la voz queda en pausa, el micrófono viaja, ElevenLabs
+// «oye», le pide la respuesta al endpoint y la «dice», y el agente cuelga con
+// hang_up. La bandeja no cambia nunca.
 {
   const datosL = await import('/datos.js');
   const habla = await import('/habla.js');
@@ -6852,37 +6857,36 @@ await go('ajustes', 'about');
   const simL = (q = {}) => window.rad.invoke('llamada:simular', q);
   const estadoL = () => window.rad.invoke('telefono:estado');
   const avisos = () => [...document.querySelectorAll('.rad-toast')].filter((n) => !n.hasAttribute('data-rad-leaving')).map((n) => n.textContent);
-  const agenteL = datosL.agenteDeVoz() ?? datosL.listaAgentes()[0];
+  // (al agente de la voz, que tiene tools: el activo del humo usa un modelo sin
+  // tools, y sin tools no hay hang_up. Al final vuelve el que estaba.)
+  const agenteAntesL = datosL.agenteActual()?.id;
+  datosL.elegirAgente((datosL.agenteDeVoz() ?? datosL.listaAgentes()[0]).id);
+  const agenteL = datosL.agenteActual();
   const llamadasL = () => datosL.chatsDe(agenteL.id).filter((c) => c.canal === 'telefono');
+  const AGENTE_EL = 'agent_smoke0123456789';
+  const NO_PUEDE = agenteL.nombre + ' can\u2019t take calls';
+  // (de arranque, el agente activo no tiene agente de ElevenLabs)
+  datosL.ponerAgenteEl(agenteL.id, '');
 
-  await go('ajustes', 'integrations');
+  await go('ajustes', 'calls');
   const tarjetaL = view('ajustes').querySelector('[data-tarjeta="llamada"]');
   const campoL = (c) => tarjetaL?.querySelector('[data-campo="' + c + '"]');
   const diceL = (cual) => shown(tarjetaL?.querySelector('[data-estado="' + cual + '"] .rad-swap'));
   const botonL = (accion) => tarjetaL?.querySelector('[data-accion="' + accion + '"]');
-  if (!tarjetaL) fail('llamada: no está la tarjeta Voice call en Settings › Integrations');
+  if (!tarjetaL || tarjetaL.closest('[data-tab]')?.dataset.tab !== 'calls') fail('llamada: la tarjeta no está en su pestaña Calls');
   else {
     tarjetaL.scrollIntoView({ block: 'center' });
     await settle();
     // (el endpoint quedó prendido del bloque anterior)
     if (!campoL('llamada').checked || !diceL('llamada').startsWith('Listening on this PC only')) fail('llamada: la tarjeta no muestra el endpoint escuchando: «' + diceL('llamada') + '»');
     if (campoL('llamada-funnel').checked || !diceL('llamada-funnel').startsWith('Off') || !botonL('llamada-copiar-url').disabled) fail('llamada: Funnel no viene apagado: «' + diceL('llamada-funnel') + '»');
-    // El id del agente: uno que no lo es da su error; uno bueno se guarda.
-    type(campoL('llamada-agente'), 'hola');
-    campoL('llamada-agente').dispatchEvent(new Event('change', { bubbles: true }));
-    await until(() => campoL('llamada-agente').closest('.rad-field').hasAttribute('data-invalid'), 3000);
-    if (!campoL('llamada-agente').closest('.rad-field').textContent.includes('does not look like an ElevenLabs agent ID') || (await estadoL()).agenteEl) fail('llamada: un id que no es de agente se guardó o no dio su error');
-    type(campoL('llamada-agente'), 'agent_smoke0123456789');
-    campoL('llamada-agente').dispatchEvent(new Event('change', { bubbles: true }));
-    await until(async () => (await estadoL()).agenteEl === 'agent_smoke0123456789', 3000);
-    await settle();
-    if (campoL('llamada-agente').closest('.rad-field').hasAttribute('data-invalid')) fail('llamada: el id bueno dejó el error puesto');
+    if (campoL('llamada-agente')) fail('llamada: el id del agente de ElevenLabs sigue en Settings (va en el formulario de cada agente)');
     // La llave se copia desde el proceso principal: nunca pasa por la interfaz.
     const laLlave = await simT({ que: 'llave' });
     botonL('llamada-copiar').click();
     await sleep(200);
     if ((await simT({ que: 'copiada' })) !== laLlave || document.body.innerHTML.includes(laLlave) || JSON.stringify(await estadoL()).includes(laLlave)) fail('llamada: «Copy key» no copió la llave, o la llave llegó a la interfaz');
-    // Funnel: si el tailnet no lo permite, lo dice; con permiso, comparte SOLO /eleven, y se apaga.
+    // Funnel: si el tailnet no lo permite, lo dice con el link; con permiso, comparte SOLO /eleven, y se apaga.
     await simT({ que: 'tailscale', permitido: false });
     campoL('llamada-funnel').click();
     await until(() => diceL('llamada-funnel').startsWith('Funnel is not enabled in your tailnet yet. Open https://login.tailscale.com/f/funnel') && !campoL('llamada-funnel').disabled, 4000);
@@ -6899,69 +6903,108 @@ await go('ajustes', 'about');
     await sleep(200);
     if ((await simT({ que: 'copiada' })) !== 'https://umbrocore-x.tailnet-smoke.ts.net/eleven/v1') fail('llamada: «Copy address» no copió la dirección');
     campoL('llamada-funnel').click();
-    await until(() => diceL('llamada-funnel').startsWith('Off'), 4000);
+    await until(() => diceL('llamada-funnel').startsWith('Off') && !campoL('llamada-funnel').disabled, 4000);
     if (!(await simT({ que: 'tailscale' })).corridas.includes('funnel --yes --set-path /eleven off') || (await estadoL()).funnel.activo) fail('llamada: apagar Funnel no sacó la ruta');
-    enIngles('en la tarjeta Voice call');
+    enIngles('en la pestaña Calls');
   }
 
-  // La llamada: el botón de la cabecera del chat.
+  // El botón de la cabecera del chat, con un agente sin celular: apagado, y avisa en vez de llamar.
   await go('chat');
   const boton = chatView.querySelector('.dm-conv-cabeza [data-accion="llamada"]');
-  if (!boton || boton.getAttribute('aria-pressed') !== 'false' || boton.dataset.radTip !== 'Call ' + agenteL.nombre || !boton.querySelector('svg')) fail('llamada: no está el botón de llamar en la cabecera del chat: ' + boton?.dataset.radTip);
+  if (!boton) fail('llamada: no está el botón de llamar en la cabecera del chat');
   else {
+    await settle();
+    if (!boton.hasAttribute('data-sin-celular') || !boton.dataset.radTip.startsWith(NO_PUEDE) || parseFloat(getComputedStyle(boton).opacity) > 0.6) fail('llamada: el botón de un agente sin agente de ElevenLabs no se ve apagado: ' + boton.dataset.radTip);
+    boton.click();
+    await until(() => avisos().some((t) => t.startsWith(NO_PUEDE + ' right now')), 3000);
+    if (!avisos().some((t) => t.startsWith(NO_PUEDE + ' right now')) || estadoLlamada().fase !== 'off' || (await simL()).pedidosUrl !== 0) fail('llamada: un agente sin celular no avisó, o se intentó llamar: ' + JSON.stringify(avisos()));
+    // (lo mismo con el atajo)
+    await window.rad.invoke('llamada:atajo');
+    await sleep(300);
+    if (estadoLlamada().fase !== 'off' || (await simL()).pedidosUrl !== 0) fail('llamada: Ctrl+Alt+C llamó a un agente sin celular');
+
+    // Con su agente de ElevenLabs, el botón se prende y llama al agente activo.
+    datosL.ponerAgenteEl(agenteL.id, AGENTE_EL);
+    await settle();
+    if (boton.hasAttribute('data-sin-celular') || boton.dataset.radTip !== 'Call ' + agenteL.nombre || boton.dataset.radTipKey !== 'Ctrl+Alt+C') fail('llamada: con su agente de ElevenLabs el botón no dice «Call»: ' + boton.dataset.radTip);
     const chatAntesL = datosL.chatActual()?.id;
     boton.click();
     await until(() => estadoLlamada().fase === 'on', 5000);
+    await settle();
     if (estadoLlamada().fase !== 'on' || boton.getAttribute('aria-pressed') !== 'true' || boton.dataset.radTip !== 'End call') fail('llamada: el botón no abrió la llamada: ' + JSON.stringify(estadoLlamada()));
+    // la pastilla de la titlebar: con el agente, el tiempo y el botón para cortar
+    const p = estadoLlamada().pastilla;
+    const pEl = document.querySelector('.dm-llamada');
+    if (!p?.visible || p.nombre !== agenteL.nombre || !/^\d\d:\d\d$/.test(p.reloj) || !pEl?.querySelector('[data-accion="llamada-cortar"] svg') || document.querySelector('.dm-isla[data-visible]')) fail('llamada: la pastilla no está a la vista con el agente y el tiempo (o se prendió la isla de la voz): ' + JSON.stringify(p));
+    const caja = pEl?.getBoundingClientRect();
+    const tb = document.querySelector('.rad-titlebar')?.getBoundingClientRect();
+    if (!caja || !tb || caja.top < tb.top || caja.bottom > tb.bottom || Math.abs((caja.left + caja.right) / 2 - (tb.left + tb.right) / 2) > 2) fail('llamada: la pastilla no está en el medio de la titlebar');
     const f = await simL();
-    if (!/^bc-/.test(f.extra?.conversation_id ?? '') || !(f.extra?.session_key?.length >= 30) || f.pongs !== 1) fail('llamada: ElevenLabs no recibió la sesión en el cuerpo extra, o no se le contestó el ping: ' + JSON.stringify({ extra: f.extra, pongs: f.pongs }));
-    if (!/-rec\.ico$/.test(await window.rad.invoke('bandeja:icono'))) fail('llamada: durante la llamada la bandeja no tiene el punto rojo');
+    if (!/^bc-/.test(f.extra?.conversation_id ?? '') || !(f.extra?.session_key?.length >= 30) || f.pongs !== 1 || f.agenteUrl !== AGENTE_EL) fail('llamada: ElevenLabs no recibió el agente del agente activo, la sesión en el cuerpo extra o el pong: ' + JSON.stringify({ extra: f.extra, pongs: f.pongs, agente: f.agenteUrl }));
+    if (/-rec/.test(await window.rad.invoke('bandeja:icono'))) fail('llamada: durante la llamada la bandeja cambió de ícono');
+    // llamada y voz nunca a la vez: mientras dura, la voz está en pausa
+    if ((await window.rad.invoke('voz:estado')).enLlamada !== true) fail('llamada: durante la llamada la voz no quedó en pausa');
     // el micrófono viaja de a 100 ms
     await window.rad.invoke('llamada:audio', new Uint8Array(3200));
     await window.rad.invoke('llamada:audio', new Uint8Array(3200));
     if (!await until(async () => (await simL()).audioBytes === 6400, 2000)) fail('llamada: el micrófono no llegó a ElevenLabs');
-    // ElevenLabs «oye», le pide la respuesta a BlackCode y la «dice»
+    // ElevenLabs «oye», le pide la respuesta a BlackCode y la «dice»: la pastilla muestra que habla
     const antes = habla.medidas().cursor;
-    const r = await simL({ que: 'decir', texto: 'Hola Zac, me escuchas?' });
+    const r = await simL({ que: 'decir', texto: 'Hola, me escuchas?' });
+    if (!await until(() => estadoLlamada().pastilla?.hablando === true, 2000)) fail('llamada: mientras habla el agente, la pastilla no lo muestra');
     const chatL = llamadasL()[0];
-    if (!chatL || llamadasL().length !== 1) fail('llamada: lo dicho no abrió el chat de la llamada');
+    if (!chatL || llamadasL().length !== 1) fail('llamada: lo dicho no abrió el chat de la llamada del agente activo');
     else {
       await sleep(150);
       await until(() => !datosL.respondiendo(chatL.id), 20000);
       const hilo = (await datosL.hilo(chatL.id)).get().mensajes;
       const suyo = hilo.find((m) => m.rol === 'assistant');
-      if (hilo.find((m) => m.rol === 'user')?.texto !== 'Hola Zac, me escuchas?' || !r.texto || r.texto !== suyo?.texto) fail('llamada: la respuesta que «dijo» ElevenLabs no es la del chat: ' + JSON.stringify({ dijo: r.texto?.slice(0, 80), chat: suyo?.texto?.slice(0, 80) }));
+      if (hilo.find((m) => m.rol === 'user')?.texto !== 'Hola, me escuchas?' || !r.texto || r.texto !== suyo?.texto) fail('llamada: la respuesta que «dijo» ElevenLabs no es la del chat: ' + JSON.stringify({ dijo: r.texto?.slice(0, 80), chat: suyo?.texto?.slice(0, 80) }));
     }
     if (!(habla.medidas().cursor > antes)) fail('llamada: la voz de ElevenLabs no se reprodujo');
     if (datosL.chatActual()?.id !== chatAntesL) fail('llamada: lo dicho en la llamada cambió el chat que se ve');
-    // «Gracias, Zac»: BlackCode pide colgar y ElevenLabs corta
-    await simL({ que: 'decir', texto: 'Gracias, Zac.' });
-    await until(() => estadoLlamada().fase === 'off', 4000);
+    // En la lista: Channels › Calls.
     await settle();
-    if (estadoLlamada().fase !== 'off' || boton.getAttribute('aria-pressed') !== 'false' || estadoLlamada().mic) fail('llamada: con «gracias, Zac» no cortó: ' + JSON.stringify(estadoLlamada()));
-    if (!avisos().some((t) => t.includes('Call ended.'))) fail('llamada: al cortar no avisó: ' + JSON.stringify(avisos()));
-    if ((await window.rad.invoke('bandeja:icono')).includes('-rec')) fail('llamada: después de la llamada la bandeja sigue con el punto rojo');
-    if ((await estadoL()).sesiones !== 0) fail('llamada: después de cortar quedó la sesión abierta');
-    // y desde el botón: llama y corta
-    boton.click();
-    await until(() => estadoLlamada().fase === 'on', 5000);
-    boton.click();
+    if (!rows().some((rw) => rw.closest('[data-grupo="canal-llamadas"]') && rw.closest('[data-grupo="canales"]'))) fail('llamada: el chat de la llamada no está en el subgrupo Calls de Channels');
+    // El agente cuelga con su tool hang_up: BlackCode pide end_call y ElevenLabs corta
+    const rColgar = await simL({ que: 'decir', texto: 'TOOLS: [{"name":"hang_up","args":{}}]' });
     await until(() => estadoLlamada().fase === 'off', 4000);
-    if (!await until(async () => (await simL()).abiertas === 0, 3000) || (await simL()).conexiones !== 2) fail('llamada: el botón no cortó la segunda llamada');
+    await sleep(dur('base') + 200);
+    if (estadoLlamada().fase !== 'off' || boton.getAttribute('aria-pressed') !== 'false' || estadoLlamada().mic) fail('llamada: con hang_up no cortó: ' + JSON.stringify(estadoLlamada()) + ' / ElevenLabs recibió: ' + JSON.stringify(rColgar).slice(0, 400) + ' / filas: ' + JSON.stringify((await datosL.hilo(llamadasL()[0]?.id)).get().mensajes.filter((m) => m.rol === 'tool').map((m) => [m.tool, m.estado])) + ' / main: ' + JSON.stringify((await estadoL()).llamada) + ' / falso: ' + JSON.stringify((({ conexiones, abiertas, cerradas, pedidosUrl }) => ({ conexiones, abiertas, cerradas, pedidosUrl }))(await simL())));
+    if (estadoLlamada().pastilla || document.querySelector('.dm-llamada')) fail('llamada: al cortar, la pastilla no se fue');
+    if (!avisos().some((t) => t.includes('Call ended.'))) fail('llamada: al cortar no avisó: ' + JSON.stringify(avisos()));
+    if ((await window.rad.invoke('voz:estado')).enLlamada !== false) fail('llamada: después de cortar, la voz no volvió');
+    if ((await estadoL()).sesiones !== 0) fail('llamada: después de cortar quedó la sesión abierta');
+    // Ctrl+Alt+C llama y corta
+    await window.rad.invoke('llamada:atajo');
+    await until(() => estadoLlamada().fase === 'on', 5000);
+    if (estadoLlamada().fase !== 'on') fail('llamada: Ctrl+Alt+C no llamó');
+    await window.rad.invoke('llamada:atajo');
+    await until(() => estadoLlamada().fase === 'off', 4000);
+    if (!await until(async () => (await simL()).abiertas === 0, 3000) || (await simL()).conexiones !== 2) fail('llamada: Ctrl+Alt+C no cortó la segunda llamada');
+    // y el botón rojo de la pastilla corta también
+    boton.click();
+    await until(() => estadoLlamada().pastilla?.visible === true && estadoLlamada().fase === 'on', 5000);
+    document.querySelector('.dm-llamada [data-accion="llamada-cortar"]')?.click();
+    await until(() => estadoLlamada().fase === 'off', 4000);
+    if (estadoLlamada().fase !== 'off' || !await until(async () => (await simL()).abiertas === 0, 3000)) fail('llamada: el botón rojo de la pastilla no cortó');
     enIngles('en el chat, con la llamada cortada');
   }
   // Sin el endpoint prendido, el botón lo dice y no llama.
   {
+    const conexiones = (await simL()).conexiones;
     await simT({ que: 'apagar' });
     boton?.click();
-    await until(() => avisos().some((t) => t.includes('Turn on Voice call in Settings')), 4000);
-    if (!avisos().some((t) => t.includes('Turn on Voice call in Settings')) || estadoLlamada().fase === 'on' || (await simL()).conexiones !== 2) fail('llamada: con el endpoint apagado el botón no lo dijo, o llamó igual');
+    await until(() => avisos().some((t) => t.includes('Turn on calls in Settings')), 4000);
+    if (!avisos().some((t) => t.includes('Turn on calls in Settings')) || estadoLlamada().fase === 'on' || (await simL()).conexiones !== conexiones) fail('llamada: con el endpoint apagado el botón no lo dijo, o llamó igual');
     // (vuelve a quedar prendido para la pasada 2, con su llave)
     await window.rad.invoke('telefono:guardar', { activo: true });
   }
   for (const c of llamadasL()) await datosL.borrarChat(c.id);
+  datosL.ponerAgenteEl(agenteL.id, '');
+  if (agenteAntesL) datosL.elegirAgente(agenteAntesL);
   await settle();
-  data.llamada = 'tarjeta (id del agente, la llave sin pasar por la interfaz, Funnel solo /eleven con y sin permiso), botón, sesión en el cuerpo extra, micrófono, respuesta del endpoint dicha y reproducida, «gracias, Zac» corta, punto rojo en la bandeja, sin endpoint no llama';
+  data.llamada = 'pestaña Calls (llave sin pasar por la interfaz, Funnel solo /eleven con y sin permiso), agente sin celular apagado y avisa, el agente activo con su agente de ElevenLabs, pastilla en la titlebar, voz en pausa, micrófono, respuesta dicha y reproducida, Channels › Calls, hang_up corta, Ctrl+Alt+C, el botón rojo, sin endpoint no llama';
 }
 // </llamada>
 

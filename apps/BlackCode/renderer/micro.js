@@ -110,7 +110,8 @@ async function abrir(id) {
 
 function aplicar() {
   const v = datos.voz();
-  const quiere = v.activa === true && v.fuente === 'micro' && v.capturar !== false;
+  // (durante una llamada de voz el micrófono es de la llamada: este se cierra y vuelve al cortar)
+  const quiere = v.activa === true && v.fuente === 'micro' && v.capturar !== false && v.enLlamada !== true;
   const id = v.micro?.id ?? '';
   if (!quiere) { cerrar(); return; }
   if (actual && actual.id === id) return;

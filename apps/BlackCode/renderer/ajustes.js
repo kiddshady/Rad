@@ -781,8 +781,6 @@ function tarjetaLlamada() {
   const activa = h('input', '', { type: 'checkbox', role: 'switch', 'data-campo': 'llamada' });
   const texto = h('span', 'dm-estado-texto rad-swap');
   const estado = h('p', 'dm-estado', { role: 'status', 'data-estado': 'llamada' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), texto);
-  const campo = h('input', 'rad-input', { type: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: '80', placeholder: 'agent_…', 'data-campo': 'llamada-agente' });
-  const caja = h('label', 'rad-field', {}, h('span', 'rad-field-label', {}, 'ElevenLabs agent ID'), campo, h('span', 'rad-field-hint', {}, 'In ElevenLabs, on the agent’s page. Calls use your ElevenLabs key from Providers.'));
   const funnel = h('input', '', { type: 'checkbox', role: 'switch', 'data-campo': 'llamada-funnel' });
   const textoF = h('span', 'dm-estado-texto rad-swap');
   const estadoF = h('p', 'dm-estado', { role: 'status', 'data-estado': 'llamada-funnel' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), textoF);
@@ -790,15 +788,15 @@ function tarjetaLlamada() {
   const copiarUrl = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-copiar-url' }, 'Copy address');
   const nueva = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-nueva' }, 'New key');
   const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'llamada' },
-    h('h2', 'dm-tarjeta-nombre', {}, 'Voice call'),
-    h('p', 'dm-tarjeta-instr', {}, 'Talk out loud with the agent chosen in Voice, through an ElevenLabs agent: ElevenLabs hears you and speaks, and the answers come from here, with the agent’s memory and chats. In a call its tools can only read. The call button is in the chat header.'),
+    h('h2', 'dm-tarjeta-nombre', {}, 'Calls'),
+    h('p', 'dm-tarjeta-instr', {}, 'Talk out loud with an agent through its own ElevenLabs agent (set it in the agent’s form): ElevenLabs hears you and speaks, and the answers come from here, with the agent’s memory and chats. In a call its tools can only read. Calls and Voice never run together: during a call the Atom Echo and the microphone are paused.'),
     h('label', 'rad-switch', {}, activa, h('span', 'rad-switch-track'), 'Answer ElevenLabs on this PC'),
     estado,
-    caja,
     h('label', 'rad-switch', {}, funnel, h('span', 'rad-switch-track'), 'Share it through Tailscale Funnel'),
     estadoF,
-    h('p', 'dm-tarjeta-instr', {}, 'In ElevenLabs, set the agent’s LLM to Custom LLM, paste the address as its URL and the key as a secret, and turn on the custom LLM extra body.'),
-    h('div', 'dm-voz-whisper', {}, copiar, copiarUrl, nueva));
+    h('p', 'dm-tarjeta-instr', {}, 'In ElevenLabs, set each agent’s LLM to Custom LLM, paste the address as its URL and the key as a secret, and turn on the custom LLM extra body. Calls use your ElevenLabs key from Providers.'),
+    h('div', 'dm-voz-whisper', {}, copiar, copiarUrl, nueva),
+    h('p', 'dm-tarjeta-instr', {}, 'Start or end a call with the button in the chat header, or with Ctrl+Alt+C from anywhere. It calls the agent you have open.'));
   wireControls(tarjeta);
 
   let v = null;
@@ -813,7 +811,6 @@ function tarjetaLlamada() {
     else if (v.activo) dice = 'Starting…';
     estado.dataset.tono = tono;
     swapText(texto, dice);
-    if (document.activeElement !== campo) campo.value = v.agenteEl ?? '';
     funnel.checked = v.funnel?.quiere === true;
     let tonoF = 'idle';
     let diceF = 'Off: nothing on this PC is reachable from the internet.';
@@ -836,11 +833,6 @@ function tarjetaLlamada() {
     const r = await pedir('telefono:guardar', { activo: activa.checked });
     if (!r?.ok && r?.error) toast({ text: r.error, kind: 'danger' });
   });
-  const guardarAgente = async () => {
-    const r = await pedir('telefono:guardar', { agenteEl: campo.value });
-    setFieldError(caja, r?.ok === false ? r.error : null);
-  };
-  campo.addEventListener('change', guardarAgente);
   funnel.addEventListener('change', async () => {
     // (Tailscale tarda unos segundos: mientras, lo dice)
     estadoF.dataset.tono = 'idle';
@@ -1095,7 +1087,9 @@ function tarjetaVoz() {
     actua.checked = v.actua;
     if (document.activeElement !== host) host.value = v.host;
     if (document.activeElement !== python) python.value = v.python;
-    const d = describirEco(v);
+    // (durante una llamada la voz está en pausa: llamada y voz nunca a la vez)
+    const PAUSA = { tono: 'warning', texto: 'Paused during a call. It comes back when the call ends.' };
+    const d = v.enLlamada && v.activa ? PAUSA : describirEco(v);
     estado.dataset.tono = d.tono;
     swapText(texto, d.texto);
     swapText(ultima, describirUltima(v));
@@ -1132,7 +1126,7 @@ function tarjetaVoz() {
     cajaEco.inert = conMic;
     cajaMicro.inert = !conMic;
     const mic = estadoMicro();
-    const dm = describirMicro(v, mic);
+    const dm = v.enLlamada && v.activa ? PAUSA : describirMicro(v, mic);
     estadoMic.dataset.tono = dm.tono;
     swapText(textoMic, dm.texto);
     const um = describirUltimaMicro(v);
@@ -1140,7 +1134,7 @@ function tarjetaVoz() {
     ultimaMic.toggleAttribute('data-vacia', !um);
     swapText(modeloPalabra, v.palabra || 'None chosen');
     const at = v.atajo ?? {};
-    swapText(notaMic, `Say the wake word${at.fallo ? '' : ` or press ${(at.acelerador ?? 'Control+Alt+Z').replace('Control', 'Ctrl')}`} to start a conversation: after each answer it listens again, without the wake word. Say “gracias, Zac”, stay quiet for 30 seconds${at.fallo ? '' : ', or press the shortcut again'} to end it.${at.fallo ? ` The shortcut ${(at.acelerador ?? '').replace('Control', 'Ctrl')} is taken by another program, so only the wake word starts it.` : ''}`);
+    swapText(notaMic, `Say the wake word${at.fallo ? '' : ` or press ${(at.acelerador ?? 'Control+Alt+V').replace('Control', 'Ctrl')}`} to start a conversation: after each answer it listens again, without the wake word. Say “gracias, Zac”, stay quiet for 30 seconds${at.fallo ? '' : ', or press the shortcut again'} to end it.${at.fallo ? ` The shortcut ${(at.acelerador ?? '').replace('Control', 'Ctrl')} is taken by another program, so only the wake word starts it.` : ''}`);
     if (selMic && selMic.value !== (v.micro?.id ?? '')) armarMicros();
     tarjeta.dataset.fuente = conMic ? 'micro' : 'eco';
     tarjeta.dataset.micro = mic.estado;
@@ -1868,6 +1862,8 @@ export const PESTANAS = [
   { id: 'images', nombre: 'Images', icono: 'varita' },
   { id: 'integrations', nombre: 'Integrations', icono: 'enchufe' },
   { id: 'voice', nombre: 'Voice', icono: 'onda' },
+  // (las llamadas, separadas de la voz: Fran lo pidió el 29/11/2026 y la eligió en su maqueta)
+  { id: 'calls', nombre: 'Calls', icono: 'llamada' },
   { id: 'about', nombre: 'About', icono: 'info' },
 ];
 const esPestana = (id) => PESTANAS.some((p) => p.id === id);
@@ -1887,8 +1883,9 @@ function armar() {
     providers: PROVEEDORES.map((p) => tarjetaLlave(p)),
     tools: [tarjetaTools(), tarjetaBusqueda(), tarjetaSubagentes()],
     images: [tarjetaImagenes()],
-    integrations: [tarjetaMcp(), tarjetaMovil(), tarjetaTelegram(), tarjetaLlamada()],
+    integrations: [tarjetaMcp(), tarjetaMovil(), tarjetaTelegram()],
     voice: [laVoz],
+    calls: [tarjetaLlamada()],
     about: [tarjetaAcerca()],
   };
 

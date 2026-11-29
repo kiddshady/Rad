@@ -134,7 +134,7 @@ function limpiar(pedido) {
   };
 }
 
-function wire(rad, { llave, alConversacion }) {
+function wire(rad, { llave }) {
   const activos = new Map(); // id del pedido -> AbortController
 
   // ---------- Las tools ----------
@@ -349,7 +349,7 @@ function wire(rad, { llave, alConversacion }) {
   // guion los maneja por `voz:simular`.
   const ecoDeMentira = taller ? require('./eco-simulado.cjs').paraElHumo() : null;
   // (la respuesta hablada puede ir con ElevenLabs o Fish Audio: sus llaves son las de Settings › Providers)
-  const voz = require('./voz.cjs').wire(rad, { taller, cifrar, descifrar, agentes: losAgentes, simulada: ecoDeMentira, llaveElevenlabs: () => llave.leer(rad.store, 'elevenlabs'), llaveFishaudio: () => llave.leer(rad.store, 'fishaudio'), alConversacion });
+  const voz = require('./voz.cjs').wire(rad, { taller, cifrar, descifrar, agentes: losAgentes, simulada: ecoDeMentira, llaveElevenlabs: () => llave.leer(rad.store, 'elevenlabs'), llaveFishaudio: () => llave.leer(rad.store, 'fishaudio') });
   // ---------- Telegram ----------
   // Hablarle a un agente desde Telegram, con un bot propio: este proceso lee
   // los mensajes del bot y le pasa a la interfaz los del dueño, como la voz.
@@ -361,8 +361,8 @@ function wire(rad, { llave, alConversacion }) {
   // solo en 127.0.0.1, apagado de fábrica. Ver main/telefono.cjs. En el humo el
   // puerto lo elige el sistema y un ElevenLabs de mentira le pide respuestas
   // por `telefono:simular`.
-  // (durante una llamada el Echo y la webcam no mandan frases, y la bandeja lleva el punto rojo)
-  require('./telefono.cjs').wire(rad, { cifrar, descifrar, taller, voz, llaveElevenlabs: () => llave.leer(rad.store, 'elevenlabs'), alConversacion });
+  // (durante una llamada la voz entera queda en pausa: ver voz.enLlamada)
+  require('./telefono.cjs').wire(rad, { cifrar, descifrar, taller, voz, llaveElevenlabs: () => llave.leer(rad.store, 'elevenlabs') });
   if (taller) rad.handle('voz:simular', (que) => ({ ...ecoDeMentira.simular(que && typeof que === 'object' ? que : {}), llaveDeMentira: ecoDeMentira.llave }));
   // generate_image: la llave de Venice (la misma de los agentes de Venice), lo
   // que el usuario eligió en Settings (el modelo y el filtro de contenido
@@ -790,7 +790,7 @@ function wire(rad, { llave, alConversacion }) {
       });
     }
     let sesion = null;
-    if (pedido.tools.length && elModelo?.tools !== false) {
+    if ((pedido.tools.length || pedido.telefono) && elModelo?.tools !== false) {
       sesion = herramientas.crearSesion({
         reqId: pedido.id,
         convoId: pedido.chat,
@@ -801,7 +801,8 @@ function wire(rad, { llave, alConversacion }) {
         // igual y el proveedor rebotaría el pedido entero. Los de Anthropic ven
         // todos; uno de Venice, solo si Venice lo declara (ante la duda, no:
         // no ofrecerla a uno que ve solo le quita una tool)
-        tools: pedido.proveedor === 'anthropic' || elModelo?.vision === true ? pedido.tools : pedido.tools.filter((n) => n !== 'screen_capture'),
+        // (en una llamada se suma hang_up, la de colgar: no está en ningún grupo)
+        tools: [...(pedido.proveedor === 'anthropic' || elModelo?.vision === true ? pedido.tools : pedido.tools.filter((n) => n !== 'screen_capture')), ...(pedido.telefono ? ['hang_up'] : [])],
         // (un turno de una llamada de voz: solo las tools de lectura, ver motor.cjs)
         ...(pedido.telefono ? { telefono: { actuar: false } } : {}),
         // (las tools de un servidor MCP con «preguntar» piden permiso también en automático)

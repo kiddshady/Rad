@@ -130,6 +130,7 @@
   .dm-ajustes-guardado { display: none; }
   /* (la pestaña ya dice «Voice» y «About»: su única tarjeta no lo repite) */
   .dm-ajustes-panel[data-tab='voice'] .dm-tarjeta > .dm-tarjeta-nombre:first-child,
+  .dm-ajustes-panel[data-tab='calls'] .dm-tarjeta > .dm-tarjeta-nombre:first-child,
   .dm-ajustes-panel[data-tab='about'] .dm-tarjeta > .dm-tarjeta-nombre:first-child { display: none; }
 
   .dm-tarjeta {
@@ -1042,6 +1043,10 @@
   .dm-grupo-rotulo .dm-canales-cabeza { font-size: var(--rad-text-s); font-weight: var(--rad-weight-regular); color: var(--rad-text-3); padding-inline-start: var(--rad-space-2); transition: color var(--rad-dur-fast) var(--rad-ease-out); }
   .dm-grupo-rotulo .dm-canales-fila:hover .dm-canales-cabeza { color: var(--rad-text-1); }
   .dm-canales-in.dm-grupo-llano { padding-inline-start: 0; }
+  /* (los subgrupos de Channels: Voice, Telegram y Calls. Pegados uno al otro,
+     sin el aire de un grupo grande, y su rótulo con el ícono del tipo) */
+  .dm-canales.dm-subcanal { margin-top: 0; }
+  .dm-subcanal .dm-grupo-rotulo .dm-canales-cabeza { padding-inline-start: 0; }
   .dm-canales-todo { min-height: 0; overflow: clip; overflow-clip-margin: padding-box var(--dm-aro); display: flex; flex-direction: column; gap: 2px; }
   .dm-canales-fila {
     flex: none;
@@ -1518,6 +1523,84 @@
   .dm-conv-llamada { flex: none; align-self: center; margin-left: auto; }
   .dm-conv-llamada + .dm-nav-boton { margin-left: 0; }
   .dm-conv-llamada[aria-pressed='true'] { color: var(--rad-text-1); background: var(--rad-tint-press); }
+  /* (un agente sin agente de ElevenLabs no se puede llamar: el botón se ve
+     apagado, pero se toca igual y avisa en vez de llamar) */
+  .dm-conv-llamada { transition: opacity var(--rad-dur-base) var(--rad-ease-in-out), color var(--rad-dur-fast) var(--rad-ease-out), background-color var(--rad-dur-fast) var(--rad-ease-out); }
+  .dm-conv-llamada[data-sin-celular] { opacity: 0.4; }
+
+  /* ---------- La pastilla de la llamada ----------
+     Mientras hay una llamada de voz (llamada.js): en el medio de la titlebar,
+     como la isla de la voz, pero propia (la eligió Fran en
+     Documents\BlackCode-mockups\llamada-ui.html, 29/11/2026). Barritas que se
+     mueven cuando habla el agente, su nombre, el tiempo y el botón rojo para
+     cortar. Debajo de todo lo demás de la capa de overlays (z -1); solo el
+     botón se toca, el resto deja pasar el arrastre de la titlebar. */
+  .dm-llamada {
+    position: absolute;
+    top: calc(var(--rad-space-3) / 2);
+    left: 50%;
+    z-index: -1;
+    display: flex;
+    align-items: center;
+    gap: var(--rad-space-2);
+    height: calc(var(--rad-titlebar-height) - var(--rad-space-3));
+    padding-inline: var(--rad-space-3) calc(var(--rad-space-1) + var(--rad-line-width));
+    border-radius: var(--rad-radius-pill);
+    background-color: var(--rad-surface-0);
+    background-image: linear-gradient(var(--rad-surface-3), var(--rad-surface-3));
+    box-shadow: var(--rad-shadow-1), inset 0 0 0 var(--rad-line-width) var(--rad-line-strong);
+    color: var(--rad-text-1);
+    font-size: var(--rad-text-s);
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, calc(var(--rad-space-1) * -1)) scale(0.96);
+    transition: opacity var(--rad-dur-base) var(--rad-ease-in), transform var(--rad-dur-base) var(--rad-ease-in);
+  }
+  .dm-llamada[data-visible] {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+    transition: opacity var(--rad-dur-base) var(--rad-ease-out), transform var(--rad-dur-base) var(--rad-ease-out);
+  }
+  .dm-llamada-ondas { display: flex; align-items: center; gap: 2px; height: 14px; }
+  /* cada barra mide entera y se achica con scaleY; quietas y bajas mientras no
+     habla el agente, se mueven cuando habla (el latido va en la barra, y lo que
+     se prende es la pastilla: ver la trampa del punto que late) */
+  .dm-llamada-ondas i {
+    width: 2px;
+    height: 14px;
+    border-radius: var(--rad-radius-pill);
+    background: currentColor;
+    opacity: 0.5;
+    transform: scaleY(0.25);
+    transition: opacity var(--rad-dur-base) var(--rad-ease-in-out), transform var(--rad-dur-base) var(--rad-ease-in-out);
+  }
+  .dm-llamada[data-hablando] .dm-llamada-ondas i { opacity: 1; animation: dm-llamada-hablar calc(var(--rad-dur-slow) * 2.5) var(--rad-ease-in-out) infinite alternate; }
+  .dm-llamada[data-hablando] .dm-llamada-ondas i:nth-child(2) { animation-delay: calc(var(--rad-dur-slow) * -0.8); }
+  .dm-llamada[data-hablando] .dm-llamada-ondas i:nth-child(3) { animation-delay: calc(var(--rad-dur-slow) * -1.6); }
+  .dm-llamada[data-hablando] .dm-llamada-ondas i:nth-child(4) { animation-delay: calc(var(--rad-dur-slow) * -0.4); }
+  @keyframes dm-llamada-hablar { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+  .dm-llamada-reloj { color: var(--rad-text-2); font-family: var(--rad-font-mono); font-size: var(--rad-text-xs); font-variant-numeric: tabular-nums; }
+  .dm-llamada-cortar {
+    appearance: none;
+    border: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    width: calc(var(--rad-titlebar-height) - var(--rad-space-3) - var(--rad-space-1) * 2);
+    aspect-ratio: 1;
+    border-radius: var(--rad-radius-pill);
+    background: var(--skin-danger-fill, var(--rad-danger));
+    /* (letra clara sobre el rojo hondo, como el botón destructivo de la piel) */
+    color: var(--rad-text-1);
+    cursor: pointer;
+    pointer-events: auto;
+    -webkit-app-region: no-drag;
+    transition: filter var(--rad-dur-fast) var(--rad-ease-out), box-shadow var(--rad-dur-fast) var(--rad-ease-out);
+  }
+  .dm-llamada-cortar:hover { filter: brightness(1.15); }
+  .dm-llamada-cortar:focus-visible { outline: none; box-shadow: 0 0 0 calc(var(--rad-line-width) * 2) var(--rad-focus); }
+  .dm-llamada-cortar svg { width: 15px; height: 15px; }
 
   /* ---------- La terminal ---------- */
   /* El mismo panel que el canvas, en el mismo hueco: lo que cambia es lo de

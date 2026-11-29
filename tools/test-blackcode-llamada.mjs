@@ -114,13 +114,14 @@ const ses = ep.abrirSesion({ conversacion: 'bc-llamada-1', agente: 'zac' });
   await el.simular({ que: 'ping', id: 42 });
   ok('otro ping, otro pong', await hasta(async () => (await el.estado()).pongs === 2, 2000));
 }
-// «Gracias, Zac»: BlackCode pide end_call y ElevenLabs corta
+// Colgar lo decide el agente (acá, uno que cuelga al oír «gracias»): BlackCode pide end_call y ElevenLabs corta
 {
+  contestar = async (t) => { await pausa(20); if (/gracias/i.test(t.texto)) { ep.tramo(t.id, 'Chau.'); ep.fin(t.id, { colgar: true }); } else { ep.tramo(t.id, 'Sigo.'); ep.fin(t.id); } };
   const r = await el.simular({ que: 'decir', texto: 'Gracias, Zac' });
-  ok('cierre: el endpoint pidió colgar', (r.toolCalls ?? []).some((t) => t.name === 'end_call'), JSON.stringify(r));
-  ok('cierre: la llamada terminó sin error', await hasta(() => ll.estado().fase === 'off', 2000) && !ll.estado().error, JSON.stringify(ll.estado()));
-  ok('cierre: no le llegó al agente', turnos.length === 2);
-  ok('cierre: el micrófono ya no viaja', ll.audio(Buffer.alloc(3200)) === false);
+  ok('colgar: le llegó al agente (no hay frase de cierre)', turnos.length === 3 && turnos.at(-1).texto === 'Gracias, Zac', JSON.stringify(turnos.at(-1)));
+  ok('colgar: el endpoint pidió end_call', (r.toolCalls ?? []).some((t) => t.name === 'end_call'), JSON.stringify(r));
+  ok('colgar: la llamada terminó sin error', await hasta(() => ll.estado().fase === 'off', 2000) && !ll.estado().error, JSON.stringify(ll.estado()));
+  ok('colgar: el micrófono ya no viaja', ll.audio(Buffer.alloc(3200)) === false);
 }
 // Si ElevenLabs corta con un error, lo dice
 {
@@ -138,6 +139,20 @@ const ses = ep.abrirSesion({ conversacion: 'bc-llamada-1', agente: 'zac' });
   ll.colgar();
   ok('colgar: queda apagada', ll.estado().fase === 'off' && !ll.estado().error);
   ok('colgar: ElevenLabs ve la conexión cerrada', await hasta(async () => (await el.estado()).abiertas === 0, 2000));
+}
+// Un servidor que contesta el cierre con otro cierre (el defecto que tenía el de
+// mentira): la llamada termina igual, sin error, aunque el aviso no llegue (el vigía).
+{
+  const el2 = falso.crear({ llave: LLAVE_EL, agente: AGENTE, endpoint: () => ({ base: `http://127.0.0.1:${puerto}`, llave: LLAVE_EP }), cierreDoble: true });
+  const base2 = await el2.escuchar();
+  const ll2 = llamada.crear({ base: base2, llave: () => LLAVE_EL });
+  const s4 = ep.abrirSesion({ conversacion: 'bc-llamada-4' });
+  await ll2.empezar({ agente: AGENTE, sesion: s4.conversacion, clave: s4.clave });
+  ok('cierre doble: la llamada arranca', ll2.estado().fase === 'on');
+  contestar = async (t) => { await pausa(20); ep.tramo(t.id, 'Chau.'); ep.fin(t.id, { colgar: true }); };
+  await el2.simular({ que: 'decir', texto: 'chau' });
+  ok('cierre doble: igual termina, sin error', await hasta(() => ll2.estado().fase === 'off', 6000) && !ll2.estado().error, JSON.stringify(ll2.estado()));
+  await el2.parar();
 }
 
 // ---------- Funnel: el link para habilitarlo ----------

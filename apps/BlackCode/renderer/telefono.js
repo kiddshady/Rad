@@ -46,13 +46,14 @@ async function atender() {
   if (cola.length) atender();
 }
 
-/** ¿Ya corrió alguna tool en el turno que está en curso en ese chat? */
-async function corrioTool(chatId) {
+/** Las filas de tools del turno que está en curso (o que acaba de terminar) en ese chat. */
+async function toolsDelTurno(chatId) {
   const lista = (await datos.hilo(chatId)).get().mensajes;
   let i = lista.length - 1;
   while (i >= 0 && lista[i].rol !== 'user') i--;
-  return lista.slice(i + 1).some((m) => m.rol === 'tool');
+  return lista.slice(i + 1).filter((m) => m.rol === 'tool');
 }
+const corrioTool = async (chatId) => (await toolsDelTurno(chatId)).length > 0;
 
 export function montarTelefono() {
   window.rad.on('telefono:turno', (t) => {
@@ -86,14 +87,16 @@ export function montarTelefono() {
     tramo(e.turno, nuevo);
   });
   // Terminó un turno: si era de la llamada, la respuesta se cierra; y si había otro esperando, sale.
-  datos.on('turno', (t) => {
+  datos.on('turno', async (t) => {
     const e = enCurso.get(t.chat);
     if (e) {
       enCurso.delete(t.chat);
       porTurno.delete(e.turno);
+      // ¿el agente decidió colgar? (su tool hang_up: en una llamada no hay frase de cierre)
+      const colgar = t.estado === 'ok' && (await toolsDelTurno(t.chat).catch(() => [])).some((f) => f.tool === 'hang_up' && f.estado === 'ok');
       // (un error o una respuesta vacía no deja la llamada en silencio)
       const callado = !e.dijo;
-      fin(e.turno, t.estado === 'error' || (callado && t.estado !== 'frenado') ? { texto: NO_PUDE } : {});
+      fin(e.turno, { ...(t.estado === 'error' || (callado && t.estado !== 'frenado' && !colgar) ? { texto: NO_PUDE } : {}), colgar });
     }
     atender();
   });

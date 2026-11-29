@@ -119,8 +119,8 @@ export function montarChat(el, { router }) {
   // Arriba de todo, los chats fijados, en su grupo «Pinned»; los demás quedan
   // debajo, con el rótulo «Recent». Los dos se pliegan. Sin ninguno fijado no
   // hay ni grupo ni rótulos: la lista es la de siempre.
-  const hacerGrupo = (nombre, accion) => {
-    const cabeza = h('button', 'dm-canales-cabeza', { type: 'button', 'aria-expanded': 'true', 'data-accion': accion }, icono('chevron', 'dm-canales-chev'), h('span', 'dm-canales-nombre', {}, nombre));
+  const hacerGrupo = (nombre, accion, suIcono = null) => {
+    const cabeza = h('button', 'dm-canales-cabeza', { type: 'button', 'aria-expanded': 'true', 'data-accion': accion }, icono('chevron', 'dm-canales-chev'), ...(suIcono ? [icono(suIcono)] : []), h('span', 'dm-canales-nombre', {}, nombre));
     const suLista = h('div', 'dm-chats-lista', { role: 'list' });
     const caja = h('div', 'dm-canales-caja', { 'data-abierto': '' }, h('div', 'dm-canales-in dm-grupo-llano', {}, suLista));
     const rotulo = h('div', 'dm-grupo-rotulo', {}, h('div', 'dm-grupo-rotulo-in', {}, h('div', 'dm-canales-fila', {}, cabeza)));
@@ -135,11 +135,24 @@ export function montarChat(el, { router }) {
   rec.rotulo.inert = true;
   const recientes = h('section', 'dm-grupo', { 'data-grupo': 'recientes', 'aria-label': 'Chats' }, rec.rotulo, rec.caja);
   const comunes = rec.lista;
-  const delCanal = h('div', 'dm-chats-lista', { role: 'list' });
-  const canalesCabeza = h('button', 'dm-canales-cabeza', { type: 'button', 'aria-expanded': 'true', 'data-accion': 'canales', 'data-rad-tip': 'What came in from the Atom Echo and Telegram, and the answers' },
+  // Adentro de Channels, un subgrupo por tipo (Fran lo eligió en su maqueta
+  // llamada-ui.html, 29/11/2026: «jerarquiza al mismo nivel channels con
+  // recent»): lo dicho al Atom Echo o a la webcam, lo de Telegram y las
+  // llamadas. Cada uno se pliega, y no ocupa lugar mientras está vacío.
+  const SUBCANALES = [
+    { id: 'voz', nombre: 'Voice', icono: 'canal', es: (c) => c.voz === true },
+    { id: 'telegram', nombre: 'Telegram', icono: 'avion', es: (c) => c.canal === 'telegram' },
+    { id: 'llamadas', nombre: 'Calls', icono: 'llamada', es: (c) => c.canal === 'telefono' },
+  ].map((t) => {
+    const g = hacerGrupo(t.nombre, `canal-${t.id}`, t.icono);
+    const seccion = h('section', 'dm-canales dm-subcanal', { 'data-grupo': `canal-${t.id}`, 'data-vacio': '', 'aria-label': t.nombre }, h('div', 'dm-canales-todo', {}, g.rotulo, g.caja));
+    seccion.inert = true;
+    return { ...t, ...g, seccion };
+  });
+  const canalesCabeza = h('button', 'dm-canales-cabeza', { type: 'button', 'aria-expanded': 'true', 'data-accion': 'canales', 'data-rad-tip': 'What came in from the Atom Echo, Telegram and calls, and the answers' },
     icono('chevron', 'dm-canales-chev'), icono('canal'), h('span', 'dm-canales-nombre', {}, 'Channels'));
   const canalesBorrar = h('button', 'rad-iconbutton dm-canales-borrar', { type: 'button', 'aria-label': 'Delete all channel chats', 'data-rad-tip': 'Delete all', 'data-accion': 'canales-borrar' }, icono('tacho'));
-  const canalesCaja = h('div', 'dm-canales-caja', { 'data-abierto': '' }, h('div', 'dm-canales-in', {}, delCanal));
+  const canalesCaja = h('div', 'dm-canales-caja', { 'data-abierto': '' }, h('div', 'dm-canales-in', {}, ...SUBCANALES.map((t) => t.seccion)));
   const canales = h('section', 'dm-canales', { 'data-grupo': 'canales', 'data-vacio': '', 'aria-label': 'Channels' }, h('div', 'dm-canales-todo', {}, h('div', 'dm-canales-fila', {}, canalesCabeza, canalesBorrar), canalesCaja));
   canales.inert = true;
   lista.append(fijados, recientes, canales);
@@ -453,7 +466,16 @@ export function montarChat(el, { router }) {
     rec.cabeza.setAttribute('aria-expanded', String(recientesAbiertos));
     rec.caja.toggleAttribute('data-abierto', recientesAbiertos);
     rec.caja.inert = !recientesAbiertos;
-    reconcile(delCanal, deCanal, { key: (c) => c.id, create: fila, update: ponerFila });
+    for (const t of SUBCANALES) {
+      const suyos2 = deCanal.filter(t.es);
+      reconcile(t.lista, suyos2, { key: (c) => c.id, create: fila, update: ponerFila });
+      t.seccion.toggleAttribute('data-vacio', !suyos2.length);
+      t.seccion.inert = !suyos2.length;
+      const abiertoSub = Boolean(busqueda) || datos.grupoAbierto(`canal-${t.id}`);
+      t.cabeza.setAttribute('aria-expanded', String(abiertoSub));
+      t.caja.toggleAttribute('data-abierto', abiertoSub);
+      t.caja.inert = !abiertoSub;
+    }
     canales.toggleAttribute('data-vacio', !deCanal.length);
     canales.inert = !deCanal.length;
     const abierto = Boolean(busqueda) || datos.canalesAbiertos();

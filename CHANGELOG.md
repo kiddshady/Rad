@@ -1,5 +1,45 @@
 # Changelog
 
+## BlackCode 1.30.0 (2026-11-29): las llamadas, separadas de la voz
+
+Lo que pidió Fran después de probar la llamada («hay que encontrar una forma de
+separar BIEN las funciones de los mensajes de voz de lo que son las llamadas»).
+Lo visual lo eligió en `Documents\BlackCode-mockups\llamada-ui.html`.
+
+- **Llamada y voz nunca a la vez.** Al empezar una llamada, la voz entera queda
+  en pausa: el Echo se desconecta, el micrófono de la PC y su palabra clave se
+  cierran (`voz.enLlamada`), y vuelven solos al cortar. Voice lo dice: «Paused
+  during a call».
+- **En la llamada no hay palabra clave ni frase de cierre.** «Gracias, Zac» le
+  llega al agente como cualquier cosa; cortar lo decide él con la tool nueva
+  `hang_up` (solo existe en un turno de una llamada, no está en ningún grupo), y
+  BlackCode le pide a ElevenLabs su `end_call` al terminar el turno.
+- **Se llama al agente activo,** con su propio agente de ElevenLabs: un campo
+  nuevo en el formulario de cada agente («ElevenLabs agent (calls)»). El que no
+  tiene uno no se puede llamar: el botón se ve apagado, su tooltip lo dice y al
+  tocarlo avisa («… can’t take calls right now»). El id que se guardaba en
+  Settings pasa solo al agente de la voz.
+- **Ctrl+Alt+C** llama y corta desde cualquier lado. **La voz pasa a Ctrl+Alt+V**
+  (era Ctrl+Alt+Z).
+- **La pastilla de la llamada** en el medio de la titlebar, propia (la isla es
+  de la voz): barritas que se mueven cuando habla el agente, su nombre, el
+  tiempo y un botón rojo para cortar.
+- **Settings › Calls,** su propia pestaña, separada de Voice e Integrations.
+- **Channels con subgrupos** Voice, Telegram y Calls, plegables, cada uno con su
+  ícono.
+- **La bandeja ya no cambia nunca:** se sacó el punto rojo (también el de la
+  webcam), sus íconos y su cableado.
+- **La conexión no se queda «on» si el aviso de cierre no llega:** un vigía la
+  da por cerrada si queda cerrándose más de 3 s. Salió de un defecto del
+  ElevenLabs de mentira (contestaba el cierre con otro cierre, y el WebSocket de
+  Node no avisaba nunca); el de mentira quedó arreglado y el defecto se puede
+  prender a propósito (`cierreDoble`) para probar el vigía.
+- Pruebas: los tests de la llamada y del endpoint al día (42 y 45), el de la
+  bandeja sin punto rojo, y el bloque `<llamada>` del humo reescrito (la pestaña,
+  el agente sin celular, el activo con el suyo, la pastilla, la voz en pausa,
+  Channels › Calls, hang_up, Ctrl+Alt+C y el botón rojo). El vigía se probó en
+  la app con el cierre doble prendido.
+
 ## BlackCode 1.29.1 (2026-11-29)
 
 Lo que salió de que Fran probara la 1.29.0:

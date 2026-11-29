@@ -28,8 +28,9 @@ const IDIOMAS = ['es', 'en', 'auto'];
 const FUENTES = ['eco', 'micro'];
 // Con qué se pasa a texto lo que se dijo: Whisper en esta PC o ElevenLabs Scribe en la nube.
 const OIDOS = ['whisper', 'scribe'];
-// El atajo del micrófono de la PC: abre la conversación o la cierra (Ctrl+Alt+B ya es mostrar/esconder la app).
-const ATAJO_MICRO = 'Control+Alt+Z';
+// El atajo del micrófono de la PC: abre la conversación o la cierra (Ctrl+Alt+B ya es mostrar/esconder la app,
+// y Ctrl+Alt+C la llamada). Era Ctrl+Alt+Z; Fran lo pasó a la V de voice el 29/11/2026.
+const ATAJO_MICRO = 'Control+Alt+V';
 // La llave de la API de ESPHome: 32 bytes en base64.
 const esLlave = (t) => typeof t === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(t.trim()) && Buffer.from(t.trim(), 'base64').length === 32;
 
@@ -38,7 +39,7 @@ const MOTORES = ['qwen', 'elevenlabs', 'fishaudio'];
 const esIdVoz11 = (t) => typeof t === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(t);
 const esModelo11 = (t) => typeof t === 'string' && /^[a-z0-9_.-]{1,64}$/.test(t);
 
-function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveElevenlabs = () => null, llaveFishaudio = () => null, alConversacion = () => {} }) {
+function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveElevenlabs = () => null, llaveFishaudio = () => null }) {
   const electron = require('electron');
   const MODELOS_HABLA = require('./habla.cjs').MODELOS;
   const elevenlabs = require('./elevenlabs.cjs');
@@ -90,8 +91,12 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   // con la descarga a los cinco minutos la primera orden después de un rato
   // esperaba unos 10 s de más (medido el 27/11/2026).
   // (con el micrófono de la PC, mientras esté prendido: es lo mismo, una orden puede llegar en cualquier momento)
-  const conMicro = () => config().activa && config().fuente === 'micro';
-  const conectado = () => conMicro() || (config().activa && config().fuente === 'eco' && eco.estado().conexion === 'connected');
+  // ¿Hay una llamada de voz en curso (main/telefono.cjs)? Llamada y voz nunca a
+  // la vez (Fran, 29/11/2026: «es claramente un caos»): mientras dura, el Echo se
+  // desconecta y el micrófono de la PC se cierra, y vuelven solos al cortar.
+  let enLlamada = false;
+  const conMicro = () => !enLlamada && config().activa && config().fuente === 'micro';
+  const conectado = () => conMicro() || (!enLlamada && config().activa && config().fuente === 'eco' && eco.estado().conexion === 'connected');
   const escucha = simulada?.escucha ?? require('./escucha.cjs').crear({
     python: () => config().python || 'python',
     script,
@@ -216,15 +221,12 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   const calentarOido = () => oido().calentar();
   let cuenta = 0;
   let estabaConectado = false;
-  // ¿Hay una llamada de voz en curso (main/telefono.cjs)? Mientras dura, lo que
-  // oyen el Echo y la webcam no se le manda al agente: es la misma charla.
-  let enLlamada = false;
   const eco = require('./eco.cjs').crear({
     // (antes de conectar, el cifrado que Electron no trae: ver chacha.cjs)
     cargar: simulada ? async () => simulada.lib : async () => { await require('./chacha.cjs').instalar(); return import('esphome-client'); },
     // (`ilegible`: hay una llave guardada pero Windows ya no la descifra —pasa si se borran los datos de la app a medias—)
     // (con el micrófono de la PC elegido, el Echo queda desconectado)
-    config: () => { const c = config(); const llave = laLlave(); return { activa: c.activa && c.fuente === 'eco', host: c.host, puerto: c.puerto, llave, ilegible: c.hayLlave && !llave }; },
+    config: () => { const c = config(); const llave = laLlave(); return { activa: !enLlamada && c.activa && c.fuente === 'eco', host: c.host, puerto: c.puerto, llave, ilegible: c.hayLlave && !llave }; },
     // el Echo oyó la palabra clave: si el agente estaba hablando, se calla (es la forma de interrumpirlo)
     // …y si va a contestar en voz alta, el modelo de voz empieza a cargar ya:
     // en frío tarda unos quince segundos, y este es el aviso más temprano que hay
@@ -275,7 +277,7 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
       rad.send('voz:frase', { n: ++cuenta, texto: f.texto, agente: c.agente, actua: c.actua, tardo: f.ms, conversacion: true });
     },
     // (abierta o cerrada la conversación, también lo sabe la bandeja: el punto rojo, main.cjs)
-    alCambiar: (e) => { avisar(); try { alConversacion(e?.conversacion === true); } catch { /* la bandeja no frena esto */ } },
+    alCambiar: () => { avisar(); },
   });
   // El atajo es global, como Ctrl+Alt+B: anda con la app en la bandeja. En el
   // humo no se registra (no se le roba el atajo a Fran mientras usa la PC).
@@ -305,6 +307,8 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     return { ...c, hayLlave, cifrado: cifrar('x') !== null, eco: eco.estado(), whisper: escucha.estado(), scribe: scribe.estado(), modelosScribe: MODELOS_SCRIBE, habla: { ...c.habla, ...habla.estado() }, modelosHabla: MODELOS_HABLA, elevenlabs: cat11, fishaudio: { ...catFish, modelos: fishaudio.MODELOS },
       conversacion: micro.estado(), palabraClave: palabra.estado(), atajo: { acelerador: ATAJO_MICRO, registrado: atajoTomado || Boolean(taller && conMicro()), fallo: atajoFallo },
       // (en el humo la interfaz no abre el micrófono de verdad: el audio lo pone el guion)
+      // (una llamada en curso: la voz está en pausa hasta que se corte)
+      enLlamada,
       capturar: !taller };
   };
   avisar = () => rad.send('voz:evento', vista());
@@ -539,7 +543,18 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   });
   return { eco, escucha, habla, vista, alCambiarLlave, alCambiarLlaveFish, hablaActiva: () => config().habla.activa, oir, grabar,
     // (al empezar una llamada, lo que estaba diciendo la voz de siempre se calla)
-    enLlamada: (si) => { enLlamada = si === true; if (enLlamada) { try { callar(); } catch { /* idem */ } } } };
+    // Empieza o termina una llamada: la voz se apaga entera mientras dura (el
+    // Echo se desconecta, el micrófono de la PC y su palabra clave se cierran) y
+    // vuelve como estaba al cortar.
+    enLlamada: (si) => {
+      const antes = enLlamada;
+      enLlamada = si === true;
+      if (antes === enLlamada) return;
+      if (enLlamada) { try { callar(); } catch { /* idem */ } }
+      try { eco.arrancar(); } catch { /* idem */ }
+      try { aplicarMicro(); } catch { /* idem */ }
+      avisar();
+    } };
 }
 
 module.exports = { wire, esLlave, DOC, VOICE_NOTE };

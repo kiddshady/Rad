@@ -26,6 +26,7 @@ const navegador = require('./navegador.cjs');
 const notas = require('./notas.cjs');
 const delegar = require('./delegar.cjs');
 const memoria = require('./memoria.cjs');
+const llamada = require('./llamada.cjs');
 const chats = require('./chats.cjs');
 const skills = require('./skills.cjs');
 const imagenes = require('./imagenes.cjs');
@@ -109,7 +110,7 @@ function iniciar({ carpeta = null, trash = null, shell = null, capturador = null
   if (listo) return;
   motor.registrar({
     ...archivos.runners, ...comandos.runners, ...trabajos.runners, ...busqueda.runners,
-    ...codigo.runners, ...datos.runners, ...web.runners, ...abrir.runners, ...captura.runners, ...lienzo.runners, ...navegador.runners, ...notas.runners, ...delegar.runners, ...memoria.runners, ...chats.runners, ...imagenes.runners, ...skills.runners, ...agenda.runners,
+    ...codigo.runners, ...datos.runners, ...web.runners, ...abrir.runners, ...captura.runners, ...lienzo.runners, ...navegador.runners, ...notas.runners, ...delegar.runners, ...memoria.runners, ...llamada.runners, ...chats.runners, ...imagenes.runners, ...skills.runners, ...agenda.runners,
   });
   listo = true;
 }

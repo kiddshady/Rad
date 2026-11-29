@@ -393,17 +393,38 @@ export const listaAgentes = () => agentes.get().lista;
 export const agente = (id) => listaAgentes().find((a) => a.id === id) ?? null;
 export const agenteActual = () => agente(ui.get().agente) ?? listaAgentes()[0];
 
-export function crearAgente({ nombre, proveedor: prov, modelo, instrucciones, tools = [], glosario = true }) {
-  const nuevo = { id: nuevoId(), nombre: nombre.trim(), proveedor: prov, modelo, instrucciones: instrucciones.trim(), tools: [...tools], glosario: glosario !== false, creado: Date.now() };
+// El agente de ElevenLabs de un agente: «su celular» para las llamadas de voz
+// (Fran, 29/11/2026: «el agente que le falte algo relacionado a su unión con un
+// agente de llamada… es como si no tuviera celular: no se lo puede llamar»).
+const AGENTE_EL = /^agent_[A-Za-z0-9]{8,64}$/;
+export const esAgenteEl = (t) => typeof t === 'string' && AGENTE_EL.test(t.trim());
+/** El agente de ElevenLabs de ese agente, o '' si no tiene (no se lo puede llamar). */
+export const agenteElDe = (a) => (esAgenteEl(a?.agenteEl) ? a.agenteEl.trim() : '');
+
+export function crearAgente({ nombre, proveedor: prov, modelo, instrucciones, tools = [], glosario = true, agenteEl = '' }) {
+  const nuevo = { id: nuevoId(), nombre: nombre.trim(), proveedor: prov, modelo, instrucciones: instrucciones.trim(), tools: [...tools], glosario: glosario !== false, ...(esAgenteEl(agenteEl) ? { agenteEl: agenteEl.trim() } : {}), creado: Date.now() };
   agentes.update((v) => { v.lista.push(nuevo); return v; });
   avisar('agentes');
   return nuevo;
 }
 
-export function editarAgente(id, { nombre, proveedor: prov, modelo, instrucciones, tools, glosario }) {
+export function editarAgente(id, { nombre, proveedor: prov, modelo, instrucciones, tools, glosario, agenteEl }) {
   agentes.update((v) => {
     const a = v.lista.find((x) => x.id === id);
-    if (a) Object.assign(a, { nombre: nombre.trim(), proveedor: prov, modelo, instrucciones: instrucciones.trim(), ...(tools ? { tools: [...tools] } : {}), ...(typeof glosario === 'boolean' ? { glosario } : {}) });
+    if (a) {
+      Object.assign(a, { nombre: nombre.trim(), proveedor: prov, modelo, instrucciones: instrucciones.trim(), ...(tools ? { tools: [...tools] } : {}), ...(typeof glosario === 'boolean' ? { glosario } : {}) });
+      // ('' lo saca: el agente se queda sin celular)
+      if (typeof agenteEl === 'string') { if (esAgenteEl(agenteEl)) a.agenteEl = agenteEl.trim(); else delete a.agenteEl; }
+    }
+    return v;
+  });
+  avisar('agentes');
+}
+/** Le pone (o le saca, con '') su agente de ElevenLabs a un agente. */
+export function ponerAgenteEl(id, agenteEl) {
+  agentes.update((v) => {
+    const a = v.lista.find((x) => x.id === id);
+    if (a) { if (esAgenteEl(agenteEl)) a.agenteEl = agenteEl.trim(); else delete a.agenteEl; }
     return v;
   });
   avisar('agentes');

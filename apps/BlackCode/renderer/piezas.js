@@ -100,6 +100,8 @@ export const ICONOS = {
   avion: svg('<path d="M13.75 2.25 2.25 6.9l4.6 1.95 1.95 4.9z"/><path d="M13.75 2.25 6.85 8.85"/>'),
   // (lo dicho en una llamada de voz: el tubo de un teléfono)
   llamada: svg('<path d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3a7.2 7.2 0 0 1-3.3-3.3l1.3-1.3z"/>'),
+  // (cortar la llamada: el tubo boca abajo, el de la maqueta llamada-ui.html)
+  colgar: svg('<path d="M2.2 9.6c3.4-3.1 8.2-3.1 11.6 0l-1.4 1.8-2.4-.9v-1.5c-1.3-.5-2.7-.5-4 0v1.5l-2.4.9z"/>'),
   externo: svg('<path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/>'),
   candado: svg('<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>'),
   // la terminal: una ventana con su prompt

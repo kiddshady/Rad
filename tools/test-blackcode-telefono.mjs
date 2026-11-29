@@ -115,14 +115,17 @@ ok('abrir una sesión da su clave', s.conversacion === 'conv_1' && typeof s.clav
   ok('reintento tardío: lo mismo, sin otro turno', r3.texto === 'Me fijo y listo.' && turnos.length === antes + 1);
 }
 
-// La frase de cierre: no le llega al agente; se despide y pide colgar
+// En una llamada no hay frase de cierre (pedido de Fran, 29/11/2026): «gracias,
+// Zac» le llega al agente como cualquier cosa, y el que cuelga es él (acá, un
+// agente que cuelga al oír «gracias»).
 {
   const antes = turnos.length;
+  contestar = async (t) => { await pausa(20); if (/gracias/i.test(t.texto)) { srv.tramo(t.id, 'Chau, hablamos.'); srv.fin(t.id, { colgar: true }); } else { srv.tramo(t.id, 'Sigo.'); srv.fin(t.id); } };
   const r = await p({ conversacion: 'conv_1', clave: s.clave, charla: ['a', 'x', 'b', 'x', 'c', 'x', 'd', 'x', 'Gracias, Zac.'] });
-  ok('cierre: no hay turno para el agente', turnos.length === antes);
-  ok('cierre: se despide y pide colgar', r.texto === telefono.DESPEDIDA && r.toolCalls[0]?.name === 'end_call' && typeof r.toolCalls[0]?.args?.reason === 'string' && r.fin === 'tool_calls', JSON.stringify(r));
-  const r2 = await p({ conversacion: 'conv_1', clave: s.clave, charla: ['a', 'x', 'b', 'x', 'c', 'x', 'd', 'x', 'e', 'x', 'gracias zac por todo'] });
-  ok('una frase que solo empieza igual sí le llega', turnos.length === antes + 1 && turnos.at(-1).texto === 'gracias zac por todo' && !r2.toolCalls.length, JSON.stringify(r2));
+  ok('sin frase de cierre: «gracias, Zac» le llega al agente', turnos.length === antes + 1 && turnos.at(-1).texto === 'Gracias, Zac.', JSON.stringify(turnos.at(-1)));
+  ok('el agente decide colgar: se despide y pide end_call', r.texto === 'Chau, hablamos.' && r.toolCalls[0]?.name === 'end_call' && typeof r.toolCalls[0]?.args?.reason === 'string' && r.fin === 'tool_calls', JSON.stringify(r));
+  const r2 = await p({ conversacion: 'conv_1', clave: s.clave, charla: ['a', 'x', 'b', 'x', 'c', 'x', 'd', 'x', 'e', 'x', 'y otra cosa'] });
+  ok('si no decide colgar, sigue', r2.texto === 'Sigo.' && !r2.toolCalls.length && r2.fin === 'stop', JSON.stringify(r2));
 }
 
 // Un corte del otro lado: se avisa después del respiro, si no vuelve el reintento

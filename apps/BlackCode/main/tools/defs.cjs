@@ -491,6 +491,12 @@ const TOOL_DEFS = [{
     },
   },
 }, {
+  // Colgar una llamada de voz (main/tools/llamada.cjs). Solo existe en un turno
+  // de una llamada (motor.cjs): no va en ningún grupo, nadie la prende.
+  name: 'hang_up',
+  description: 'End the voice call you are in. Call it when the user says goodbye or thanks you to close, or the conversation is clearly over; then say a short goodbye in the same reply. Only available during a call.',
+  parameters: { type: 'object', properties: {} },
+}, {
   // Los chats de antes (main/tools/chats.cjs): de NeonCode, que lo trajo de
   // Umbra. Cada agente busca y lee SOLO en sus propios chats.
   name: 'chat_search',

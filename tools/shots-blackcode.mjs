@@ -333,21 +333,30 @@ const SCENES = {
   // La llamada de voz: la tarjeta de Settings con todo prendido, y el botón de la cabecera en plena llamada.
   'llamada-ajustes': `
     await window.rad.invoke('telefono:simular', { que: 'prender' });
-    await window.rad.invoke('telefono:guardar', { agenteEl: 'agent_4701m8jvmaqtfbqaqdhv0frvqjq9' });
     await window.rad.invoke('telefono:funnel', true);
     await go('ajustes');
-    await pestana('integrations');
-    view('ajustes').querySelector('[data-tarjeta="llamada"]').scrollIntoView({ block: 'center' });
+    await pestana('calls');
     await sleep(1200);`,
   'llamada-boton': `
     await window.rad.invoke('telefono:simular', { que: 'prender' });
-    await window.rad.invoke('telefono:guardar', { agenteEl: 'agent_4701m8jvmaqtfbqaqdhv0frvqjq9' });
+    datos.ponerAgenteEl(oraculo.id, 'agent_4701m8jvmaqtfbqaqdhv0frvqjq9');
     const c = await charla(oraculo, 'Talking out loud', 'Hello');
     await quietos();
     datos.elegirChat(c.id);
     await sleep(600);
     document.querySelector('.dm-conv-cabeza [data-accion="llamada"]').click();
-    await sleep(1500);`,
+    await sleep(1200);
+    await window.rad.invoke('llamada:simular', { que: 'decir', texto: 'Hola, me escuchas?' });
+    await sleep(900);`,
+  // un agente sin agente de ElevenLabs: el botón apagado, con su tooltip
+  'llamada-sin-celular': `
+    const c = await charla(oraculo, 'No phone here', 'Hello');
+    await quietos();
+    datos.elegirChat(c.id);
+    await sleep(600);
+    const b = document.querySelector('.dm-conv-cabeza [data-accion="llamada"]');
+    b.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    await sleep(900);`,
   // La tarjeta de Settings: con qué modelo corren.
   'subagentes-ajustes': `
     datos.ponerSubagentes({ proveedor: 'anthropic', modelo: 'claude-haiku-5-5' });

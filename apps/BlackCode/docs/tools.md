@@ -962,10 +962,15 @@ existe para «Let phone act» (etapa 3), apagado.
 **El turno lleva `PHONE_NOTE`**: lo que escriba se dice mientras llega, en
 pocas frases y sin markdown, y sabe que sus tools solo leen.
 
-**Lo que se le pide a ElevenLabs y lo que no:** la frase de cierre («gracias,
-Zac») no le llega al agente: BlackCode se despide y pide la tool `end_call`
-de ElevenLabs. Esa tool es de ElevenLabs, no de BlackCode: no está en
-`defs.cjs`.
+**Colgar lo decide el agente** (1.30.0, pedido de Fran: en una llamada no hay
+frase de cierre ni palabra clave). En un turno de una llamada, y SOLO ahí,
+`chat.cjs` le suma la tool `hang_up` (`main/tools/llamada.cjs`; no está en
+ningún grupo y `motor.cjs` la saca de cualquier otra corrida). Si el agente la
+usó, al terminar el turno `renderer/telefono.js` le pide a ElevenLabs su
+`end_call`, que es una tool de ElevenLabs y no de BlackCode.
+
+**Llamada y voz nunca a la vez:** mientras dura una llamada, `voz.enLlamada`
+desconecta el Echo y cierra el micrófono de la PC y su palabra clave.
 
 ## La hora de cada mensaje
 
