@@ -412,8 +412,8 @@ export function montarChat(el, { router }) {
     nodo.toggleAttribute('data-respondiendo', datos.respondiendo(c.id));
     nodo.toggleAttribute('data-voz', datos.deCanal(c));
     const fecha = nodo.querySelector('.dm-fila-fecha');
-    // (uno de Telegram dice que lo es: los de voz y los de Telegram comparten el grupo)
-    if (fecha) swapText(fecha, c.canal === 'telegram' ? `Telegram · ${cuando(c.tocado)}` : cuando(c.tocado));
+    // (uno de Telegram o de una llamada dice que lo es: comparten el grupo con los de voz)
+    if (fecha) swapText(fecha, c.canal === 'telegram' ? `Telegram · ${cuando(c.tocado)}` : c.canal === 'telefono' ? `Call · ${cuando(c.tocado)}` : cuando(c.tocado));
     // (seleccionando, el botón de acciones se esconde: tampoco se llega con Tab)
     nodo.querySelector('.dm-fila-mas').inert = seleccionando && !datos.deCanal(c);
     const marcado = seleccionando && elegidos.has(c.id);
@@ -605,6 +605,8 @@ export function montarChat(el, { router }) {
       if (m.voz) meta.append(h('span', 'dm-msg-voz', {}, icono('canal'), 'Said to the Atom Echo'));
       // (de Telegram: escrito, o un audio que pasó por Whisper)
       else if (m.canal === 'telegram') meta.append(h('span', 'dm-msg-voz', {}, icono('avion'), m.audio ? 'Voice message on Telegram' : 'Sent from Telegram'));
+      // (de una llamada de voz: es lo que entendió ElevenLabs)
+      else if (m.canal === 'telefono') meta.append(h('span', 'dm-msg-voz', {}, icono('llamada'), 'Said on a call'));
       meta.append(h('span', 'dm-msg-hora'));
       nodo.append(meta);
     }
@@ -630,7 +632,7 @@ export function montarChat(el, { router }) {
       if (cuerpo.textContent !== m.texto) cuerpo.textContent = m.texto;
       // (un mensaje de antes de que se guardara la hora, y que tampoco se dijo: sin renglón)
       const hay = ponerHora(nodo.querySelector('.dm-msg-hora'), m.t);
-      nodo.querySelector('.dm-msg-meta').toggleAttribute('data-vacia', !hay && !m.voz && m.canal !== 'telegram');
+      nodo.querySelector('.dm-msg-meta').toggleAttribute('data-vacia', !hay && !m.voz && m.canal !== 'telegram' && m.canal !== 'telefono');
       return;
     }
     pintar(cuerpo, m.texto);

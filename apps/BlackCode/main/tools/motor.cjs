@@ -72,6 +72,16 @@ function activeToolNames(run) {
     names = names.filter((n) => n !== 'schedule' && n !== 'delegate' && n !== 'generate_image' && n !== 'canvas');
     if (!run.tarea.actuar) names = names.filter((n) => READ_ROUND_TOOLS.has(n) && n !== 'screen_capture');
   }
+  // Un turno de una LLAMADA de voz (main/telefono.cjs): el usuario está
+  // hablando, pero no hay pantalla para la tarjeta de permiso. Lo mismo que una
+  // tarea: lo que no puede correr solo no está. De fábrica, solo las de
+  // lectura y sin la pantalla (Fran lo eligió el 29/11/2026: «Let phone act»
+  // existe, apagado, para la etapa 3). Tampoco los servidores MCP: los que
+  // preguntan antes de cada llamada no tendrían a quién.
+  if (run?.telefono) {
+    names = names.filter((n) => n !== 'schedule' && n !== 'delegate' && n !== 'generate_image' && n !== 'canvas' && !n.startsWith('mcp_'));
+    if (!run.telefono.actuar) names = names.filter((n) => READ_ROUND_TOOLS.has(n) && n !== 'screen_capture');
+  }
   if (run?.subagent) {
     names = names.filter((n) => n !== 'delegate' && n !== 'schedule' && n !== 'remember' && n !== 'create_skill'
       // (ni genera imágenes: gasta plata del usuario, y la pide quien habla con él)

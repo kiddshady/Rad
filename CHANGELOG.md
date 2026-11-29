@@ -1,5 +1,48 @@
 # Changelog
 
+## BlackCode, sin publicar: la llamada de voz con ElevenLabs, etapa 1 (2026-11-29)
+
+El cerebro de Zac para un agente de voz de ElevenLabs Agents (pedido de Fran,
+que probó los agentes de Fish y de ElevenLabs y se quedó con ElevenLabs). El
+diseño, con las decisiones de Fran, está en
+`Documents\BlackCode-mockups\zac-telefono.md`. Esta es la etapa 1: local y
+sin internet. No hay nada a la vista en Settings todavía (eso es la etapa 2,
+con el botón «Talk to Zac» y Funnel), así que no se publica sola.
+
+- **`main/telefono.cjs`: el endpoint de «custom LLM».** Habla el formato de
+  OpenAI Chat Completions por SSE, como pide ElevenLabs. Escucha SOLO en
+  127.0.0.1:3840 (nunca en el puerto del celu) y viene apagado (`_telefono`,
+  documento reservado). Atiende `/eleven/v1/chat/completions` y
+  `/eleven/chat/completions` (la doc no aclara si ElevenLabs le agrega la ruta);
+  lo demás da 404.
+- **Cada pedido necesita dos cosas:** la llave fija (Bearer, comparada en
+  tiempo constante, guardada cifrada) y una sesión que abrió BlackCode, con su
+  clave de un solo uso en `elevenlabs_extra_body` (el pedido de ElevenLabs no
+  trae el id de la conversación por su cuenta). Sin las dos, dice «Esta línea
+  no atiende» y cuelga, sin correr nada.
+- **De lo que manda ElevenLabs se toma solo lo último que se dijo.** El turno
+  lo arma BlackCode con el chat guardado, en un chat por llamada en Channels
+  (`canal: 'telefono'`, «Call · …» en la lista, «Said on a call» en el
+  mensaje, con un ícono nuevo de teléfono: decisión mía). El agente es el de
+  Settings › Voice, y el turno lleva una nota de llamada (`PHONE_NOTE`).
+- **Solo lectura:** un turno de la llamada corre en automático con las tools
+  de lectura y sin la pantalla, como una tarea sin «Let it act» (`run.telefono`
+  en `motor.cjs`); tampoco agenda, delega, genera imágenes ni usa MCP.
+- **La respuesta vuelve de a tramos** mientras el agente escribe
+  (`renderer/telefono.js` manda lo nuevo de cada mensaje).
+- **Un reintento no corre dos veces** (ElevenLabs hace al menos tres): la
+  clave es la conversación más cuántos mensajes del usuario trae; el segundo
+  pedido recibe lo mismo que el primero.
+- **«Gracias, Zac» no le llega al agente:** se despide y pide `end_call`, la
+  tool de colgar que ElevenLabs espera que pida el «modelo».
+- **Un corte del otro lado** (le hablaron encima) se avisa después de 1,5 s
+  si no vuelve el reintento, o en el acto si llega lo siguiente; la interfaz
+  frena el turno si todavía no corrió ninguna tool.
+- Pruebas: `tools/test-blackcode-telefono.mjs` (45, contra un ElevenLabs de
+  mentira, `main/telefono-simulado.cjs`; probadas al revés rompiendo la
+  deduplicación, la clave de la sesión y el respiro) y un bloque nuevo del
+  humo (`<telefono>`), más su comprobación en la pasada 2.
+
 ## BlackCode 1.28.0 (2026-11-29)
 
 Fish Audio como tercera voz de las respuestas habladas (pedido de Fran:

@@ -155,9 +155,21 @@ export function chatDeVoz(agenteId, ahora = Date.now()) {
   return nuevo;
 }
 /** ¿Es un chat de canal? Lo que entra solo, sin tipearlo en la PC: lo dicho al
- *  Atom Echo (`voz`) y lo que llega de Telegram (`canal: 'telegram'`). Van en
- *  el grupo Channels. */
-export const deCanal = (c) => c?.voz === true || c?.canal === 'telegram';
+ *  Atom Echo (`voz`), lo que llega de Telegram (`canal: 'telegram'`) y lo
+ *  dicho en una llamada de voz (`canal: 'telefono'`). Van en el grupo Channels. */
+export const deCanal = (c) => c?.voz === true || c?.canal === 'telegram' || c?.canal === 'telefono';
+/** El chat de una llamada de voz: uno por llamada (lo eligió Fran), atado al
+ *  id de la conversación de ElevenLabs. Lo crea si hace falta, sin cambiar lo
+ *  que hay en pantalla. */
+export function chatDeLlamada(agenteId, conversacion, { ahora = Date.now() } = {}) {
+  const id = String(conversacion ?? '');
+  const vigente = chats.get().lista.find((c) => c.canal === 'telefono' && c.conversacion === id && c.agente === agenteId);
+  if (vigente) return vigente;
+  const chatNuevo = { id: nuevoId(), agente: agenteId, titulo: TITULO_NUEVO, auto: true, canal: 'telefono', conversacion: id, cuenta: 0, creado: ahora, tocado: ahora, carpeta: carpetaInicio() };
+  chats.update((v) => { v.lista.push(chatNuevo); return v; });
+  avisar('chats');
+  return chatNuevo;
+}
 /** El chat de Telegram de ese agente: el último que se abrió para Telegram,
  *  que sigue hasta que llega un /new (`nuevo`). Lo crea si hace falta, sin
  *  cambiar lo que hay en pantalla. */
@@ -658,7 +670,7 @@ export const modeloVe = (prov, id) => prov === 'anthropic' || modelosDe(prov).fi
 /** Manda un mensaje y abre la respuesta. Devuelve si lo mandó. `adjuntos`
  *  es { imagenes: [dataUrl], archivos: [{ name, size, content }] }: con
  *  adjuntos, el texto puede faltar. */
-export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = false, modo = null, telegram = null } = {}) {
+export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = false, modo = null, telegram = null, telefono = false } = {}) {
   const limpio = texto.trim();
   const imagenes = Array.isArray(adjuntos?.imagenes) ? adjuntos.imagenes : [];
   const archivos = Array.isArray(adjuntos?.archivos) ? adjuntos.archivos : [];
@@ -679,7 +691,9 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
   // (`t`: cuándo se mandó. Se guarda con el mensaje: no cambia al reabrir el chat)
   const mio = { id: nuevoId(), rol: 'user', texto: limpio, t: Date.now(), ...(imagenes.length ? { imagenes } : {}), ...(archivos.length ? { archivos } : {}), ...(dicho ? { voz: true } : {}),
     // (`canal`: llegó de Telegram; `audio`, como un audio que pasó por Whisper)
-    ...(telegram ? { canal: 'telegram', ...(telegram.audio ? { audio: true } : {}) } : {}) };
+    ...(telegram ? { canal: 'telegram', ...(telegram.audio ? { audio: true } : {}) } : {}),
+    // (`canal: 'telefono'`: se dijo en una llamada de voz; es lo que entendió ElevenLabs)
+    ...(telefono ? { canal: 'telefono' } : {}) };
   const suyo ={ id: nuevoId(), rol: 'assistant', texto: '', estado: 'escribiendo', modelo: a.modelo };
   const historial = [...valor.mensajes.filter(viaja), mio].map(alViaje);
   // Las tools del agente, si su modelo las acepta.
@@ -700,7 +714,7 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
   if (primero && titulosConModelo()) nombrar(chatId, { texto: limpio, archivos: archivos.map((f) => f.name), imagenes: imagenes.length });
 
   const pedido = nuevoId();
-  respuestas.set(chatId, { pedido, mensaje: suyo, doc, pensando: false, guardado: Date.now(), voz: dicho === true, telegram: Boolean(telegram) });
+  respuestas.set(chatId, { pedido, mensaje: suyo, doc, pensando: false, guardado: Date.now(), voz: dicho === true, telegram: Boolean(telegram), telefono: telefono === true });
   enviando.delete(chatId);
   porPedido.set(pedido, chatId);
   avisar('chats');
@@ -723,6 +737,8 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
       voz: dicho === true,
       // vino de Telegram ('voz': era un audio y se contesta con otro)
       telegram: telegram ? (telegram.hablar ? 'voz' : 'texto') : '',
+      // vino de una llamada de voz: lo que escriba se dice mientras llega, y sus tools solo leen
+      telefono: telefono === true,
     });
   } catch {
     terminar(chatId, 'error', 'The request could not be sent.');
@@ -855,5 +871,5 @@ function terminar(chatId, estado, nota, ev = null) {
   avisar('respuesta', { chat: chatId });
   if (habiaTarjeta) avisar('confirmar', { chat: chatId });
   // (terminó un turno: lo usa la voz, para avisar y para mandar la frase que quedó esperando)
-  avisar('turno', { chat: chatId, estado, voz: r.voz === true, telegram: r.telegram === true, texto: r.mensaje.texto, nota: nota ?? '' });
+  avisar('turno', { chat: chatId, estado, voz: r.voz === true, telegram: r.telegram === true, telefono: r.telefono === true, texto: r.mensaje.texto, nota: nota ?? '' });
 }

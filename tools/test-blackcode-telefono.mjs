@@ -1,0 +1,207 @@
+// Test del endpoint de la llamada de voz de BlackCode (main/telefono.cjs): el
+// servidor del custom LLM de ElevenLabs contra el ElevenLabs de mentira
+// (main/telefono-simulado.cjs). Con node pelado: el servidor escucha en
+// 127.0.0.1 en un puerto que elige el sistema, y nada sale a internet.
+// Uso: node tools/test-blackcode-telefono.mjs
+
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const APP = path.join(ROOT, 'apps', 'BlackCode');
+const telefono = require(path.join(APP, 'main', 'telefono.cjs'));
+const { pedir } = require(path.join(APP, 'main', 'telefono-simulado.cjs'));
+
+const failures = [];
+let hechas = 0;
+const ok = (nombre, cond, extra = '') => { hechas++; if (!cond) failures.push(`${nombre}${extra ? `  → ${extra}` : ''}`); };
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+async function hasta(cond, ms = 4000) { const t = Date.now(); while (Date.now() - t < ms) { if (await cond()) return true; await pausa(10); } return Boolean(await cond()); }
+
+// ---------- La comparación de secretos ----------
+ok('igual: la misma llave', telefono.igual('abc123', 'abc123'));
+ok('igual: otra llave', !telefono.igual('abc123', 'abc124'));
+ok('igual: largos distintos no tiran', !telefono.igual('abc', 'abcdef'));
+ok('igual: vacías no valen', !telefono.igual('', '') && !telefono.igual(undefined, 'x'));
+
+// ---------- El servidor ----------
+const LLAVE = 'llave-de-prueba-0123456789-abcdefghijklmnop';
+let llave = LLAVE;
+const turnos = [];
+const cortados = [];
+// el «agente»: contesta en tramos, como una respuesta que llega de a poco
+let contestar = async (t) => { for (const x of ['Hola, ', 'acá ', 'Zac.']) { await pausa(30); srv.tramo(t.id, x); } srv.fin(t.id); };
+const srv = telefono.crear({
+  config: () => ({ llave, puerto: 0 }),
+  alTurno: (t) => { turnos.push(t); contestar(t); },
+  alCortado: (t) => cortados.push(t.id),
+  respiroMs: 200,
+});
+const { puerto } = await srv.escuchar();
+ok('escucha en un puerto', puerto > 0 && srv.estado().escuchando, JSON.stringify(srv.estado()));
+const base = `http://127.0.0.1:${puerto}`;
+const p = (o) => pedir({ base, llave: LLAVE, ...o });
+
+// Lo que no se atiende
+{
+  const r = await p({ ruta: '/otra/cosa', charla: ['hola'] });
+  ok('una ruta que no es la del custom LLM da 404', r.status === 404, JSON.stringify(r));
+  const g = await fetch(`${base}/eleven/v1/chat/completions`);
+  ok('un GET da 404', g.status === 404);
+  const r2 = await p({ llave: 'otra', charla: ['hola'] });
+  ok('una llave equivocada da 401', r2.status === 401 && !turnos.length, JSON.stringify(r2));
+  const r3 = await pedir({ base, charla: ['hola'] });
+  ok('sin llave da 401', r3.status === 401);
+  const r4 = await p({ stream: false, charla: ['hola'] });
+  ok('un pedido sin streaming da 400', r4.status === 400, JSON.stringify(r4));
+  const grande = await fetch(`${base}/eleven/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${LLAVE}`, 'content-type': 'application/json' }, body: JSON.stringify({ stream: true, messages: [{ role: 'user', content: 'x'.repeat(600 * 1024) }] }) }).catch(() => ({ status: 'cortado' }));
+  ok('un cuerpo de más de 512 KB no se atiende', grande.status === 413 || grande.status === 'cortado', String(grande.status));
+  const roto = await fetch(`${base}/eleven/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${LLAVE}` }, body: '{no es json' });
+  ok('un cuerpo que no es JSON da 400', roto.status === 400);
+}
+
+// Una sesión que BlackCode no abrió: frase fija, cuelga, y no corre nada
+{
+  const r = await p({ conversacion: 'conv_x', clave: 'cualquiera', charla: ['hola'] });
+  ok('sin sesión: dice que no atiende', r.status === 200 && r.texto === telefono.NO_ATIENDE && r.done, JSON.stringify(r));
+  ok('sin sesión: pide colgar', r.toolCalls.length === 1 && r.toolCalls[0].name === 'end_call' && r.fin === 'tool_calls', JSON.stringify(r.toolCalls));
+  ok('sin sesión: no llega ningún turno', turnos.length === 0);
+  const r2 = await p({ sinExtra: true, charla: ['hola'] });
+  ok('sin el cuerpo extra: tampoco', r2.texto === telefono.NO_ATIENDE && turnos.length === 0);
+  const r3 = await p({ conversacion: 'conv_x', clave: 'cualquiera', charla: ['hola'], conTools: false });
+  ok('sin la tool de colgar ofrecida, no la pide', r3.texto === telefono.NO_ATIENDE && r3.toolCalls.length === 0 && r3.fin === 'stop', JSON.stringify(r3));
+}
+
+// Una sesión de verdad
+const s = srv.abrirSesion({ conversacion: 'conv_1', agente: 'zac' });
+ok('abrir una sesión da su clave', s.conversacion === 'conv_1' && typeof s.clave === 'string' && s.clave.length >= 30);
+{
+  const mala = await p({ conversacion: 'conv_1', clave: s.clave.slice(0, -1) + 'x', charla: ['hola'] });
+  ok('con la clave de la sesión equivocada no atiende', mala.texto === telefono.NO_ATIENDE && turnos.length === 0);
+  const otra = srv.abrirSesion({ conversacion: 'conv_2' });
+  const cruzada = await p({ conversacion: 'conv_1', clave: otra.clave, charla: ['hola'] });
+  ok('la clave de otra sesión no sirve', cruzada.texto === telefono.NO_ATIENDE && turnos.length === 0);
+  srv.cerrarSesion('conv_2');
+}
+{
+  const r = await p({ conversacion: 'conv_1', clave: s.clave, charla: ['Hola Zac, ¿qué onda?'] });
+  ok('el turno llega con lo último que se dijo', turnos.length === 1 && turnos[0].texto === 'Hola Zac, ¿qué onda?' && turnos[0].conversacion === 'conv_1' && turnos[0].agente === 'zac' && turnos[0].n === 1, JSON.stringify(turnos));
+  ok('la respuesta vuelve entera, de a tramos, y termina', r.status === 200 && r.texto === 'Hola, acá Zac.' && r.fin === 'stop' && r.done && !r.toolCalls.length, JSON.stringify(r));
+}
+// La ruta sin /v1 también
+{
+  const r = await p({ ruta: '/eleven/chat/completions', conversacion: 'conv_1', clave: s.clave, charla: ['uno', 'Hola, acá Zac.', 'dos'] });
+  ok('sin /v1 en la ruta, también atiende', r.texto === 'Hola, acá Zac.' && turnos.length === 2 && turnos[1].texto === 'dos' && turnos[1].n === 2, JSON.stringify(r));
+}
+// Un mensaje en partes (la otra forma del formato de OpenAI)
+{
+  const r = await fetch(`${base}/eleven/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${LLAVE}` }, body: JSON.stringify({ stream: true, messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }, { role: 'assistant', content: 'd' }, { role: 'user', content: [{ type: 'text', text: 'en ' }, { type: 'text', text: 'partes' }] }], elevenlabs_extra_body: { conversation_id: 'conv_1', session_key: s.clave } }) });
+  await r.text();
+  ok('un mensaje en partes se junta', turnos.at(-1)?.texto === 'en partes' && turnos.at(-1)?.n === 3, JSON.stringify(turnos.at(-1)));
+}
+
+// Un reintento del mismo turno no corre dos veces: el segundo se cuelga del primero
+{
+  const antes = turnos.length;
+  contestar = async (t) => { for (const x of ['Me ', 'fijo ', 'y ', 'listo.']) { await pausa(80); srv.tramo(t.id, x); } srv.fin(t.id); };
+  const charla = ['a', 'x', 'b', 'x', 'c', 'x', 'otra vez'];
+  const [r1, r2] = await Promise.all([p({ conversacion: 'conv_1', clave: s.clave, charla }), pausa(120).then(() => p({ conversacion: 'conv_1', clave: s.clave, charla }))]);
+  ok('reintento: un solo turno', turnos.length === antes + 1, `${turnos.length - antes} turnos`);
+  ok('reintento: los dos reciben la respuesta entera', r1.texto === 'Me fijo y listo.' && r2.texto === 'Me fijo y listo.' && r1.done && r2.done, JSON.stringify([r1.texto, r2.texto]));
+  // y uno que llega cuando el turno ya terminó recibe lo mismo, sin correr nada
+  const r3 = await p({ conversacion: 'conv_1', clave: s.clave, charla });
+  ok('reintento tardío: lo mismo, sin otro turno', r3.texto === 'Me fijo y listo.' && turnos.length === antes + 1);
+}
+
+// La frase de cierre: no le llega al agente; se despide y pide colgar
+{
+  const antes = turnos.length;
+  const r = await p({ conversacion: 'conv_1', clave: s.clave, charla: ['a', 'x', 'b', 'x', 'c', 'x', 'd', 'x', 'Gracias, Zac.'] });
+  ok('cierre: no hay turno para el agente', turnos.length === antes);
+  ok('cierre: se despide y pide colgar', r.texto === telefono.DESPEDIDA && r.toolCalls[0]?.name === 'end_call' && typeof r.toolCalls[0]?.args?.reason === 'string' && r.fin === 'tool_calls', JSON.stringify(r));
+  const r2 = await p({ conversacion: 'conv_1', clave: s.clave, charla: ['a', 'x', 'b', 'x', 'c', 'x', 'd', 'x', 'e', 'x', 'gracias zac por todo'] });
+  ok('una frase que solo empieza igual sí le llega', turnos.length === antes + 1 && turnos.at(-1).texto === 'gracias zac por todo' && !r2.toolCalls.length, JSON.stringify(r2));
+}
+
+// Un corte del otro lado: se avisa después del respiro, si no vuelve el reintento
+{
+  contestar = async () => {}; // (un turno que tarda: no contesta solo)
+  const charla = (n) => Array.from({ length: n * 2 - 1 }, (_, i) => (i % 2 ? 'x' : `m${i}`));
+  const r = await p({ conversacion: 'conv_1', clave: s.clave, charla: charla(7), cortarMs: 150 });
+  const t = turnos.at(-1);
+  ok('corte: el pedido quedó cortado', r.cortado === true, JSON.stringify(r));
+  await pausa(80); // (el servidor ya se enteró del corte; el respiro es de 200 ms)
+  ok('corte: no se avisa antes del respiro', !cortados.includes(t.id));
+  ok('corte: se avisa después', await hasta(() => cortados.includes(t.id), 2000), JSON.stringify(cortados));
+  // …pero si vuelve el reintento dentro del respiro, no se cortó nada
+  const r2 = p({ conversacion: 'conv_1', clave: s.clave, charla: charla(8), cortarMs: 100 });
+  await r2;
+  const t2 = turnos.at(-1);
+  await pausa(80); // (el reintento llega dentro del respiro, no en el mismo instante)
+  const r3 = p({ conversacion: 'conv_1', clave: s.clave, charla: charla(8) });
+  await pausa(400);
+  ok('corte con reintento a tiempo: no se avisa', !cortados.includes(t2.id), JSON.stringify(cortados));
+  srv.tramo(t2.id, 'Ya está.');
+  srv.fin(t2.id);
+  const fin3 = await r3;
+  ok('corte con reintento a tiempo: el reintento recibe la respuesta', fin3.texto === 'Ya está.' && fin3.done, JSON.stringify(fin3));
+  // el turno siguiente corta en el acto al anterior que seguía
+  const r4 = p({ conversacion: 'conv_1', clave: s.clave, charla: charla(9) });
+  await hasta(() => turnos.at(-1).n === 9);
+  const t4 = turnos.at(-1);
+  const r5 = p({ conversacion: 'conv_1', clave: s.clave, charla: charla(10) });
+  ok('el turno siguiente corta al anterior en el acto', await hasta(() => cortados.includes(t4.id), 150), JSON.stringify(cortados));
+  await hasta(() => turnos.at(-1).n === 10);
+  srv.fin(t4.id);
+  srv.fin(turnos.at(-1).id, { texto: 'Chau.' });
+  await Promise.all([r4, r5]);
+  ok('fin con texto: el texto sale antes del fin', (await r5).texto === 'Chau.');
+}
+
+// Colgar desde el turno (lo decide el agente)
+{
+  contestar = async (t) => { srv.tramo(t.id, 'Listo, corto.'); srv.fin(t.id, { colgar: true }); };
+  const r = await p({ conversacion: 'conv_1', clave: s.clave, charla: Array.from({ length: 21 }, (_, i) => (i % 2 ? 'x' : `m${i}`)) });
+  ok('el turno puede pedir colgar', r.texto === 'Listo, corto.' && r.toolCalls[0]?.name === 'end_call' && r.fin === 'tool_calls', JSON.stringify(r));
+  ok('un tramo o un fin de un turno que no existe no hace nada', srv.tramo('t999', 'x') === false && srv.fin('t999') === false);
+}
+
+// Cerrar la sesión: lo que siga ya no se atiende
+{
+  ok('cerrar la sesión', srv.cerrarSesion('conv_1') === true && srv.estado().sesiones === 0);
+  const r = await p({ conversacion: 'conv_1', clave: s.clave, charla: ['hola'] });
+  ok('con la sesión cerrada no atiende', r.texto === telefono.NO_ATIENDE);
+}
+
+// Sin llave configurada: no atiende a nadie
+{
+  llave = null;
+  const r = await p({ charla: ['hola'] });
+  ok('sin llave configurada da 503', r.status === 503, JSON.stringify(r));
+  llave = LLAVE;
+}
+
+await srv.parar();
+ok('parar suelta el puerto', !srv.estado().escuchando);
+const despues = await p({ charla: ['hola'] });
+ok('parado no atiende', despues.status === 0 && Boolean(despues.error), JSON.stringify(despues));
+
+// El puerto ocupado: dice cuál, sin tirar
+{
+  const a = telefono.crear({ config: () => ({ llave: LLAVE, puerto: 0 }) });
+  const { puerto: pa } = await a.escuchar();
+  const b = telefono.crear({ config: () => ({ llave: LLAVE, puerto: pa }) });
+  const rb = await b.escuchar();
+  ok('puerto ocupado: lo dice', rb.puerto === 0 && /already in use/.test(rb.error ?? ''), JSON.stringify(rb));
+  await a.parar();
+}
+
+if (failures.length) {
+  console.error(`test-blackcode-telefono: ${failures.length} de ${hechas} fallaron:`);
+  for (const f of failures) console.error(`  - ${f}`);
+  process.exit(1);
+}
+console.log(`test-blackcode-telefono: ${hechas} pruebas en verde`);
+process.exit(0);

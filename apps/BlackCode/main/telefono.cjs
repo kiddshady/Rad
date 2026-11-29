@@ -1,0 +1,369 @@
+'use strict';
+// Zac por voz con ElevenLabs Agents: el endpoint de «custom LLM».
+//
+// Lo pidió Fran el 29/11/2026, después de probar un agente de ElevenLabs con
+// la voz de Zac («me gusta más el agente de elevenlabs»). El diseño entero, con
+// sus fuentes y las decisiones de Fran, está en
+// Documents\BlackCode-mockups\zac-telefono.md. En una línea: ElevenLabs pone el
+// oído, la boca y los turnos; BlackCode pone el cerebro. Por cada cosa que se
+// dice en la llamada, ElevenLabs le pide a este endpoint una respuesta en el
+// formato de OpenAI Chat Completions; BlackCode corre un turno del Zac de
+// verdad (sus instrucciones, su memoria, sus tools, sus chats) y le devuelve el
+// texto de a poco, por SSE, para que ElevenLabs lo diga con la voz de Zac.
+//
+// Esta es la etapa 1 del doc: local y sin internet. El servidor escucha SOLO en
+// 127.0.0.1 y en su propio puerto (nunca el del celu, que edita notas y
+// agentes); a ElevenLabs le va a llegar por Tailscale Funnel en la etapa 2.
+//
+// Cómo se autentica cada pedido (los pedidos del custom LLM no vienen firmados):
+//   1. La llave fija: un secreto largo que genera BlackCode y se carga en
+//      ElevenLabs como `custom_llm.api_key`. Llega como `Authorization: Bearer`
+//      (a confirmar con el ElevenLabs de verdad). Se compara en tiempo constante.
+//   2. La sesión: cada pedido trae en `elevenlabs_extra_body` el id de una
+//      conversación que BlackCode abrió (etapa 2: el token WebRTC trae el
+//      `conversation_id` antes de la llamada) y la clave de un solo uso que
+//      BlackCode le dio a esa sesión. El pedido de ElevenLabs NO trae el id de
+//      la conversación por su cuenta: por eso lo pone BlackCode en el cuerpo
+//      extra al arrancar la sesión del SDK.
+//   Sin las dos cosas, el pedido recibe una frase fija y no corre nada.
+//
+// Lo demás que resuelve:
+//   - De lo que manda ElevenLabs se toma solo el último mensaje del usuario: el
+//     prompt del agente y la historia se ignoran (el pedido al modelo lo arma
+//     BlackCode con el chat guardado).
+//   - Un reintento no corre dos veces: ElevenLabs hace «al menos 3 intentos».
+//     La clave del turno es la conversación más cuántos mensajes del usuario
+//     trae el pedido; si ese turno ya existe, el pedido nuevo se cuelga de él
+//     (recibe lo que ya salió y lo que siga).
+//   - Un corte del otro lado (le hablaron encima) se avisa después de un
+//     respiro: si en ese respiro llega el reintento del mismo turno, no se
+//     cortó nada. Si llega el turno siguiente, el anterior se da por cortado
+//     en el acto. Qué hacer con un turno cortado lo decide la interfaz (lo
+//     frena si todavía no corrió ninguna tool).
+//   - Colgar es una tool que tiene que pedir el «modelo»: con `end_call`
+//     prendido en el agente, ElevenLabs la manda en `tools`. BlackCode la pide
+//     cuando oye la frase de cierre («gracias, Zac», la misma de la webcam) y
+//     cuando la sesión no es conocida.
+//
+// Lo que guarda: `_telefono`, un documento reservado (la interfaz no lo lee):
+// { activo, llave (cifrada) }. Apagado de fábrica.
+//
+// `crear` es el servidor, sin Electron (tools/test-blackcode-telefono.mjs lo
+// prueba con node pelado contra main/telefono-simulado.cjs). `wire` lo une con
+// la app.
+
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { esCierre } = require('./micro.cjs');
+
+const DOC = '_telefono';
+const PUERTO = 3840;
+// (la doc de ElevenLabs no aclara si le agrega /chat/completions a la URL que
+// se carga o la usa tal cual: se atienden las dos formas)
+const RUTAS = new Set(['/eleven/v1/chat/completions', '/eleven/chat/completions']);
+const CUERPO_MAX = 512 * 1024;
+const SESION_MS = 2 * 3600e3;    // una sesión que nadie cerró se olvida a las 2 h
+const RESPIRO_MS = 1500;         // lo que se espera un reintento antes de dar un turno por cortado
+const TURNO_TOPE_MS = 10 * 60e3; // un turno que nunca terminó se cierra solo
+// Lo que se dice. ElevenLabs lo lee en voz alta con la voz del agente, que
+// habla en castellano: por eso no va en inglés como la interfaz.
+const NO_ATIENDE = 'Esta línea no atiende.';
+const DESPEDIDA = 'De nada. Hablamos.';
+const NO_PUDE = 'No pude contestarte eso.';
+// Lo que se le dice al agente en un turno que vino de la llamada.
+const PHONE_NOTE = '[Voice call] The user is talking to you out loud in a live voice call: what they said was transcribed automatically (it may have small mistakes), and everything you write is read aloud by a text-to-speech voice as it arrives. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it: no markdown, no lists, no code, no URLs, no emoji; write numbers, units and abbreviations the way they are said. In this call your tools can only read: you cannot change files, run commands or act on the PC. If the user asks for that, tell them it has to be done from BlackCode on the PC. Before a tool that may take a while, say a few words, so the call is not silent.';
+
+/** Compara dos secretos en tiempo constante (también si miden distinto). */
+function igual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const h = (x) => crypto.createHash('sha256').update(x).digest();
+  return crypto.timingSafeEqual(h(a), h(b));
+}
+const nuevaClave = () => crypto.randomBytes(24).toString('base64url');
+/** El texto de un mensaje de OpenAI: un string, o una lista de partes. */
+function textoDe(m) {
+  if (typeof m?.content === 'string') return m.content;
+  if (Array.isArray(m?.content)) return m.content.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('');
+  return '';
+}
+/** ¿El pedido ofrece la tool de colgar? */
+const ofreceColgar = (tools) => Array.isArray(tools) && tools.some((t) => (t?.function?.name ?? t?.name) === 'end_call');
+
+/**
+ * El servidor del custom LLM.
+ * @param {object} o
+ * @param {Function} o.config   () → { llave: string | null, puerto: number }
+ * @param {Function} o.alTurno  ({ id, conversacion, agente, texto, n }) un turno nuevo para el agente
+ * @param {Function} o.alCortado ({ id }) del otro lado dejaron de escuchar un turno que no terminó
+ */
+function crear({ config, alTurno = () => {}, alCortado = () => {}, host = '127.0.0.1', respiroMs = RESPIRO_MS, ahora = Date.now } = {}) {
+  const sesiones = new Map(); // conversación → { clave, agente, nace, turnos: Map(n → turno) }
+  const porId = new Map();    // id del turno → turno
+  const e = { escuchando: false, puerto: 0, error: '', pedidos: 0, rechazados: 0, turnos: 0 };
+  let servidor = null;
+  let serie = 0;
+
+  // ---------- Las sesiones ----------
+  /** Abre una sesión (la llamada que BlackCode va a arrancar). → { conversacion, clave } */
+  function abrirSesion({ conversacion, agente = '' } = {}) {
+    const id = String(conversacion ?? '').trim();
+    if (!id || id.length > 200) throw new Error('[telefono] la sesión necesita el id de la conversación');
+    const s = { clave: nuevaClave(), agente: String(agente ?? ''), nace: ahora(), turnos: new Map() };
+    sesiones.set(id, s);
+    return { conversacion: id, clave: s.clave };
+  }
+  function cerrarSesion(conversacion) {
+    const s = sesiones.get(String(conversacion ?? ''));
+    if (!s) return false;
+    sesiones.delete(String(conversacion));
+    // (lo que quedaba corriendo ya no lo escucha nadie)
+    for (const t of s.turnos.values()) if (!t.fin) { cortar(t); terminar(t, {}); }
+    return true;
+  }
+  const vigente = (conversacion) => {
+    const s = sesiones.get(conversacion);
+    if (s && ahora() - s.nace > SESION_MS) { cerrarSesion(conversacion); return null; }
+    return s ?? null;
+  };
+
+  // ---------- SSE en el formato de OpenAI ----------
+  const trozo = (res, delta, finish = null) => {
+    if (res.writableEnded) return;
+    res.write(`data: ${JSON.stringify({ id: res._idChunk, object: 'chat.completion.chunk', created: Math.floor(ahora() / 1000), model: 'blackcode', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+  };
+  function decir(res, texto) {
+    if (!texto) return;
+    trozo(res, res._dijo ? { content: texto } : { role: 'assistant', content: texto });
+    res._dijo = true;
+  }
+  function cerrarRespuesta(res, { colgar = false } = {}) {
+    if (res.writableEnded) return;
+    if (colgar && res._colgable) {
+      // (lo pide el «modelo», en el formato de OpenAI: ElevenLabs corre la tool y cuelga)
+      trozo(res, { ...(res._dijo ? {} : { role: 'assistant' }), tool_calls: [{ index: 0, id: `call_${nuevaClave().slice(0, 12)}`, type: 'function', function: { name: 'end_call', arguments: JSON.stringify({ reason: 'The user said goodbye.' }) } }] });
+      trozo(res, {}, 'tool_calls');
+    } else {
+      trozo(res, {}, 'stop');
+    }
+    res.end('data: [DONE]\n\n');
+  }
+  const abrirSSE = (res, cuerpo) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    res._idChunk = `chatcmpl-${nuevaClave().slice(0, 16)}`;
+    res._colgable = ofreceColgar(cuerpo?.tools);
+    res.flushHeaders?.();
+  };
+  const json = (res, codigo, cuerpo) => {
+    res.writeHead(codigo, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(cuerpo));
+  };
+
+  // ---------- Los turnos ----------
+  function nuevoTurno(s, conversacion, n, texto) {
+    const t = { id: `t${++serie}-${nuevaClave().slice(0, 6)}`, conversacion, n, texto, tramos: [], fin: null, oyentes: new Set(), cortado: false, reloj: null, respiro: null };
+    s.turnos.set(n, t);
+    porId.set(t.id, t);
+    t.reloj = setTimeout(() => { if (!t.fin) { decir1(t, NO_PUDE); terminar(t, {}); } }, TURNO_TOPE_MS);
+    t.reloj.unref?.();
+    e.turnos++;
+    return t;
+  }
+  const decir1 = (t, texto) => { t.tramos.push(texto); for (const res of t.oyentes) decir(res, texto); };
+  function terminar(t, { colgar = false } = {}) {
+    if (t.fin) return;
+    t.fin = { colgar: colgar === true };
+    clearTimeout(t.reloj);
+    clearTimeout(t.respiro);
+    for (const res of t.oyentes) cerrarRespuesta(res, t.fin);
+    t.oyentes.clear();
+    // (se olvida al rato: un reintento tardío todavía lo encuentra)
+    setTimeout(() => porId.delete(t.id), 60e3).unref?.();
+  }
+  function cortar(t) {
+    clearTimeout(t.respiro);
+    if (t.fin || t.cortado) return;
+    t.cortado = true;
+    try { alCortado({ id: t.id }); } catch { /* idem */ }
+  }
+  /** Un pedido escucha un turno: recibe lo que ya salió y lo que siga. */
+  function colgarDe(t, req, res) {
+    for (const x of t.tramos) decir(res, x);
+    if (t.fin) { cerrarRespuesta(res, t.fin); return; }
+    clearTimeout(t.respiro);
+    t.oyentes.add(res);
+    res.on('close', () => {
+      if (!t.oyentes.delete(res) || t.fin || t.oyentes.size) return;
+      // nadie más lo escucha: ¿un corte, o el reintento viene en camino?
+      t.respiro = setTimeout(() => { if (!t.oyentes.size) cortar(t); }, respiroMs);
+      t.respiro.unref?.();
+    });
+  }
+
+  // ---------- El pedido ----------
+  async function atender(req, res) {
+    e.pedidos++;
+    const url = new URL(req.url ?? '/', 'http://x');
+    if (req.method !== 'POST' || !RUTAS.has(url.pathname)) { json(res, 404, { error: { message: 'Not found.' } }); return; }
+    const llave = config().llave;
+    if (!llave) { json(res, 503, { error: { message: 'This endpoint is not set up.' } }); return; }
+    const bearer = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization ?? ''))?.[1]?.trim() ?? '';
+    if (!igual(bearer, llave)) { e.rechazados++; json(res, 401, { error: { message: 'Wrong key.' } }); return; }
+    // el cuerpo, con tope
+    let crudo = '';
+    let largo = 0;
+    try {
+      for await (const parte of req) {
+        largo += parte.length;
+        if (largo > CUERPO_MAX) { json(res, 413, { error: { message: 'The request is too big.' } }); req.destroy(); return; }
+        crudo += parte;
+      }
+    } catch { return; }
+    let cuerpo;
+    try { cuerpo = JSON.parse(crudo); } catch { json(res, 400, { error: { message: 'The body is not JSON.' } }); return; }
+    if (cuerpo?.stream !== true) { json(res, 400, { error: { message: 'Only streaming requests are served.' } }); return; }
+    abrirSSE(res, cuerpo);
+
+    // ¿una sesión que abrió BlackCode, con su clave?
+    const extra = cuerpo.elevenlabs_extra_body && typeof cuerpo.elevenlabs_extra_body === 'object' ? cuerpo.elevenlabs_extra_body : {};
+    const conversacion = String(extra.conversation_id ?? '');
+    const s = conversacion ? vigente(conversacion) : null;
+    if (!s || !igual(String(extra.session_key ?? ''), s.clave)) {
+      e.rechazados++;
+      decir(res, NO_ATIENDE);
+      cerrarRespuesta(res, { colgar: true });
+      return;
+    }
+    const delUsuario = (Array.isArray(cuerpo.messages) ? cuerpo.messages : []).filter((m) => m?.role === 'user');
+    const n = delUsuario.length;
+    const texto = textoDe(delUsuario.at(-1)).trim();
+    if (!n || !texto) { cerrarRespuesta(res); return; }
+    // ¿un reintento de un turno que ya existe?
+    const ya = s.turnos.get(n);
+    if (ya) { colgarDe(ya, req, res); return; }
+    // llegó el turno siguiente: los de antes que siguen corriendo se cortaron
+    for (const t of s.turnos.values()) if (t.n < n && !t.fin) cortar(t);
+    const t = nuevoTurno(s, conversacion, n, texto);
+    colgarDe(t, req, res);
+    // la frase de cierre no le llega al agente: se despide y cuelga
+    if (esCierre(texto)) { decir1(t, DESPEDIDA); terminar(t, { colgar: true }); return; }
+    try { alTurno({ id: t.id, conversacion, agente: s.agente, texto, n }); } catch (err) { console.warn('[telefono]', err?.message ?? err); decir1(t, NO_PUDE); terminar(t, {}); }
+  }
+
+  // ---------- Lo que manda la interfaz ----------
+  /** Un pedazo de la respuesta de un turno. */
+  function tramo(id, texto) {
+    const t = porId.get(String(id ?? ''));
+    if (!t || t.fin || typeof texto !== 'string' || !texto) return false;
+    decir1(t, texto);
+    return true;
+  }
+  /** El turno terminó (`colgar`: que ElevenLabs corte la llamada). */
+  function fin(id, { colgar = false, texto = '' } = {}) {
+    const t = porId.get(String(id ?? ''));
+    if (!t || t.fin) return false;
+    if (texto) decir1(t, texto);
+    terminar(t, { colgar });
+    return true;
+  }
+
+  // ---------- Prender y apagar ----------
+  function escuchar() {
+    if (servidor) return Promise.resolve({ puerto: e.puerto });
+    return new Promise((resolve) => {
+      const srv = http.createServer((req, res) => { atender(req, res).catch((err) => { console.warn('[telefono]', err?.message ?? err); if (!res.headersSent) json(res, 500, { error: { message: 'Something failed.' } }); else res.end(); }); });
+      // (una llamada de voz deja la conexión abierta mientras el agente piensa)
+      srv.requestTimeout = 0;
+      srv.headersTimeout = 15000;
+      srv.on('error', (err) => {
+        e.error = err?.code === 'EADDRINUSE' ? `Port ${config().puerto} is already in use.` : String(err?.message ?? err);
+        e.escuchando = false;
+        servidor = null;
+        resolve({ puerto: 0, error: e.error });
+      });
+      srv.listen(config().puerto, host, () => {
+        servidor = srv;
+        Object.assign(e, { escuchando: true, puerto: srv.address().port, error: '' });
+        resolve({ puerto: e.puerto });
+      });
+    });
+  }
+  function parar() {
+    for (const c of [...sesiones.keys()]) cerrarSesion(c);
+    const srv = servidor;
+    servidor = null;
+    Object.assign(e, { escuchando: false, puerto: 0 });
+    if (!srv) return Promise.resolve();
+    return new Promise((r) => { srv.close(() => r()); srv.closeAllConnections?.(); });
+  }
+
+  return { escuchar, parar, abrirSesion, cerrarSesion, tramo, fin, estado: () => ({ ...e, sesiones: sesiones.size }) };
+}
+
+// ---------- La app ----------
+/**
+ * @param rad      el núcleo (store, handle, send)
+ * @param o.cifrar / o.descifrar  safeStorage (los de chat.cjs)
+ * @param o.taller el taller del humo (datos y proveedor de mentira): el puerto lo elige el sistema
+ */
+function wire(rad, { cifrar, descifrar, taller = null, electron = require('electron') }) {
+  const leer = () => { const d = rad.store.read(DOC); return d && typeof d === 'object' ? d : {}; };
+  const escribir = (d) => rad.store.write(DOC, d);
+  const laLlave = () => { const d = leer(); return typeof d.llave === 'string' && d.llave ? descifrar(d.llave) : null; };
+  // (el agente de la llamada es el de la voz: Settings › Voice)
+  const agenteDeVoz = () => { const v = rad.store.read('_voz'); return typeof v?.agente === 'string' ? v.agente : ''; };
+
+  const tel = crear({
+    config: () => ({ llave: laLlave(), puerto: taller ? 0 : PUERTO }),
+    alTurno: (t) => rad.send('telefono:turno', t),
+    alCortado: (t) => rad.send('telefono:cortado', t),
+  });
+  const vista = () => {
+    const d = leer();
+    const s = tel.estado();
+    return { activo: d.activo === true, hayLlave: typeof d.llave === 'string' && d.llave.length > 0, escuchando: s.escuchando, puerto: s.puerto, error: s.error, sesiones: s.sesiones };
+  };
+  async function aplicar() {
+    const d = leer();
+    if (d.activo === true && laLlave()) await tel.escuchar();
+    else await tel.parar();
+    return vista();
+  }
+
+  rad.handle('telefono:estado', vista);
+  rad.handle('telefono:tramo', (x) => tel.tramo(x?.turno, x?.texto));
+  rad.handle('telefono:fin', (x) => tel.fin(x?.turno, { colgar: x?.colgar === true, texto: typeof x?.texto === 'string' ? x.texto : '' }));
+
+  // En el humo: lo que en la etapa 2 hacen Settings y el botón de la llamada
+  // (prender, la llave, abrir una sesión), y un ElevenLabs de mentira que le
+  // pide respuestas al servidor de verdad, por HTTP.
+  if (taller) {
+    const simulado = require('./telefono-simulado.cjs');
+    rad.handle('telefono:simular', async (q) => {
+      const que = String(q?.que ?? '');
+      if (que === 'prender') {
+        const llave = nuevaClave() + nuevaClave();
+        const d = leer();
+        d.activo = true;
+        d.llave = cifrar(llave);
+        escribir(d);
+        return { ...(await aplicar()), llave };
+      }
+      if (que === 'apagar') { const d = leer(); d.activo = false; escribir(d); return aplicar(); }
+      if (que === 'abrir') return tel.abrirSesion({ conversacion: String(q.conversacion ?? `conv_${nuevaClave().slice(0, 10)}`), agente: typeof q.agente === 'string' ? q.agente : agenteDeVoz() });
+      if (que === 'cerrar') return { ok: tel.cerrarSesion(q.conversacion) };
+      if (que === 'pedir') {
+        const s = tel.estado();
+        if (!s.escuchando) return { error: 'not listening' };
+        return simulado.pedir({ base: `http://127.0.0.1:${s.puerto}`, ...q });
+      }
+      return vista();
+    });
+  }
+
+  electron.app.on('before-quit', () => { tel.parar(); });
+  // (recién con la app lista: antes, safeStorage no descifra la llave)
+  electron.app.whenReady().then(() => aplicar());
+  return { tel, vista, agenteDeVoz };
+}
+
+module.exports = { crear, wire, igual, PHONE_NOTE, NO_ATIENDE, DESPEDIDA, NO_PUDE, DOC, PUERTO, RESPIRO_MS };

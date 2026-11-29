@@ -70,7 +70,7 @@ const IMAGENES_MAX = 4;
 const ESPERA_MODELOS_MS = 8000;
 
 function limpiar(pedido) {
-  const { id, chat = '', agente = '', proveedor = 'anthropic', modelo, instrucciones, mensajes, tools = [], modo = 'manual', memoria = false, glosario = false, carpeta = '', voz = false, telegram = '' } = pedido ?? {};
+  const { id, chat = '', agente = '', proveedor = 'anthropic', modelo, instrucciones, mensajes, tools = [], modo = 'manual', memoria = false, glosario = false, carpeta = '', voz = false, telegram = '', telefono = false } = pedido ?? {};
   if (typeof id !== 'string' || !id) throw new Error('[blackcode] el pedido no trae id');
   if (!RESPONDER[proveedor]) throw new Error(`[blackcode] proveedor desconocido: ${JSON.stringify(proveedor)}`);
   if (typeof modelo !== 'string' || !modelo) throw new Error('[blackcode] el pedido no trae modelo');
@@ -129,6 +129,8 @@ function limpiar(pedido) {
     voz: voz === true,
     // ¿vino de Telegram? 'texto', o 'voz' si era un audio y se contesta con otro
     telegram: telegram === 'texto' || telegram === 'voz' ? telegram : '',
+    // ¿vino de una llamada de voz (ElevenLabs)? Sus tools solo leen (main/telefono.cjs)
+    telefono: telefono === true,
   };
 }
 
@@ -354,6 +356,12 @@ function wire(rad, { llave, alConversacion }) {
   // Apagado de fábrica. Ver main/telegram.cjs. En el humo, Telegram es de
   // mentira (main/telegram-simulado.cjs) y el guion lo maneja por `telegram:simular`.
   require('./telegram.cjs').wire(rad, { cifrar, descifrar, voz, taller, simulado: taller ? require('./telegram-simulado.cjs').crear() : null });
+  // ---------- La llamada de voz (ElevenLabs Agents) ----------
+  // El endpoint de «custom LLM» al que ElevenLabs le pide cada respuesta: escucha
+  // solo en 127.0.0.1, apagado de fábrica. Ver main/telefono.cjs. En el humo el
+  // puerto lo elige el sistema y un ElevenLabs de mentira le pide respuestas
+  // por `telefono:simular`.
+  require('./telefono.cjs').wire(rad, { cifrar, descifrar, taller });
   if (taller) rad.handle('voz:simular', (que) => ({ ...ecoDeMentira.simular(que && typeof que === 'object' ? que : {}), llaveDeMentira: ecoDeMentira.llave }));
   // generate_image: la llave de Venice (la misma de los agentes de Venice), lo
   // que el usuario eligió en Settings (el modelo y el filtro de contenido
@@ -743,6 +751,9 @@ function wire(rad, { llave, alConversacion }) {
     // Uno que vino de Telegram: el agente sabe que lo leen en el celu (y, si
     // era un audio, que lo que conteste se va a oír).
     else if (pedido.telegram) pedido.instrucciones = [pedido.instrucciones, pedido.telegram === 'voz' ? require('./telegram.cjs').TELEGRAM_VOICE_NOTE : require('./telegram.cjs').TELEGRAM_NOTE].filter(Boolean).join('\n\n');
+    // Uno de una llamada de voz: lo que escriba se dice en voz alta mientras
+    // llega, y sus tools solo leen.
+    else if (pedido.telefono) pedido.instrucciones = [pedido.instrucciones, require('./telefono.cjs').PHONE_NOTE].filter(Boolean).join('\n\n');
     const avisar =(tipo, extra = {}) => rad.send('chat:evento', { id: pedido.id, tipo, ...extra });
     const control = new AbortController();
     activos.set(pedido.id, control);
@@ -790,6 +801,8 @@ function wire(rad, { llave, alConversacion }) {
         // todos; uno de Venice, solo si Venice lo declara (ante la duda, no:
         // no ofrecerla a uno que ve solo le quita una tool)
         tools: pedido.proveedor === 'anthropic' || elModelo?.vision === true ? pedido.tools : pedido.tools.filter((n) => n !== 'screen_capture'),
+        // (un turno de una llamada de voz: solo las tools de lectura, ver motor.cjs)
+        ...(pedido.telefono ? { telefono: { actuar: false } } : {}),
         // (las tools de un servidor MCP con «preguntar» piden permiso también en automático)
         // …y agendar o borrar una tarea pide permiso SIEMPRE: ni el modo automático ni «no preguntar más en este chat» lo saltean
         confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || ((pedido.modo !== 'auto' || mcp.pregunta(name)) && !confiados.has(pedido.chat)),

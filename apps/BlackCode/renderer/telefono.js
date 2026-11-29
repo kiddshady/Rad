@@ -1,0 +1,100 @@
+// La llamada de voz (ElevenLabs Agents): lo que se dice entra a un chat, y la
+// respuesta vuelve a la llamada mientras se escribe.
+//
+// El proceso principal atiende el endpoint de «custom LLM» que le pide cada
+// respuesta ElevenLabs (main/telefono.cjs): comprueba la llave y la sesión, y
+// le pasa acá cada cosa que se dijo (`telefono:turno`). Acá se manda al chat de
+// esa llamada (uno por llamada, en Channels), y cada pedazo de texto que va
+// escribiendo el agente vuelve al proceso principal (`telefono:tramo`), que lo
+// manda por SSE para que ElevenLabs lo diga en voz alta. No cambia lo que hay en
+// pantalla.
+//
+// Un turno de la llamada corre en automático y solo con las tools de lectura
+// (no hay pantalla para la tarjeta de permiso: ver motor.cjs). Si del otro lado
+// dejan de escuchar (le hablaron encima), el turno se frena, salvo que ya haya
+// corrido una tool: esa termina y el resultado queda en el chat.
+
+import * as datos from './datos.js';
+
+const cola = [];            // turnos que esperan (el chat todavía contestaba el anterior)
+let mandando = false;
+const enCurso = new Map();  // chat → { turno, enviado: Map(mensaje → largo), ultimo, dijo }
+const porTurno = new Map(); // turno → chat
+const NO_PUDE = 'No pude contestarte eso.';
+
+const elAgente = (id) => datos.agente(id) ?? datos.listaAgentes()[0];
+const tramo = (turno, texto) => window.rad.invoke('telefono:tramo', { turno, texto }).catch(() => {});
+const fin = (turno, extra = {}) => window.rad.invoke('telefono:fin', { turno, ...extra }).catch(() => {});
+
+async function atender() {
+  if (mandando || !cola.length) return;
+  const t = cola[0];
+  const a = elAgente(t.agente);
+  if (!a) { cola.shift(); fin(t.id, { texto: NO_PUDE }); return; }
+  const c = datos.chatDeLlamada(a.id, t.conversacion);
+  // ese chat todavía contesta lo anterior: esto sale cuando termine
+  if (datos.respondiendo(c.id)) return;
+  cola.shift();
+  mandando = true;
+  let mando = false;
+  try {
+    enCurso.set(c.id, { turno: t.id, enviado: new Map(), ultimo: null, dijo: false });
+    porTurno.set(t.id, c.id);
+    mando = await datos.enviar(c.id, t.texto, null, { modo: 'auto', telefono: true });
+  } catch { mando = false; } finally { mandando = false; }
+  if (!mando) { enCurso.delete(c.id); porTurno.delete(t.id); fin(t.id, { texto: NO_PUDE }); }
+  if (cola.length) atender();
+}
+
+/** ¿Ya corrió alguna tool en el turno que está en curso en ese chat? */
+async function corrioTool(chatId) {
+  const lista = (await datos.hilo(chatId)).get().mensajes;
+  let i = lista.length - 1;
+  while (i >= 0 && lista[i].rol !== 'user') i--;
+  return lista.slice(i + 1).some((m) => m.rol === 'tool');
+}
+
+export function montarTelefono() {
+  window.rad.on('telefono:turno', (t) => {
+    if (!t || typeof t.id !== 'string' || typeof t.texto !== 'string' || !t.texto.trim()) return;
+    cola.push({ id: t.id, texto: t.texto.trim(), conversacion: String(t.conversacion ?? ''), agente: String(t.agente ?? '') });
+    atender();
+  });
+  // Del otro lado dejaron de escuchar: si todavía no corrió nada, se frena.
+  window.rad.on('telefono:cortado', async (t) => {
+    const id = String(t?.id ?? '');
+    // (uno que todavía esperaba en la cola no sale)
+    const i = cola.findIndex((x) => x.id === id);
+    if (i >= 0) { cola.splice(i, 1); fin(id); return; }
+    const chatId = porTurno.get(id);
+    if (!chatId || enCurso.get(chatId)?.turno !== id || !datos.respondiendo(chatId)) return;
+    if (!(await corrioTool(chatId))) datos.frenar(chatId);
+  });
+  // Lo que va escribiendo el agente vuelve a la llamada: solo lo nuevo de cada
+  // mensaje. (Lo que escribe antes de una tool queda como un mensaje aparte, y
+  // lo de después es otro: entre los dos va un espacio, para que no se peguen.)
+  datos.on('texto', ({ chat, mensaje }) => {
+    const e = enCurso.get(chat);
+    if (!e || !mensaje || typeof mensaje.texto !== 'string') return;
+    const ya = e.enviado.get(mensaje.id) ?? 0;
+    let nuevo = mensaje.texto.slice(ya);
+    if (!nuevo) return;
+    if (e.dijo && e.ultimo !== mensaje.id && !/^\s/.test(nuevo)) nuevo = ` ${nuevo}`;
+    e.enviado.set(mensaje.id, mensaje.texto.length);
+    e.ultimo = mensaje.id;
+    e.dijo = true;
+    tramo(e.turno, nuevo);
+  });
+  // Terminó un turno: si era de la llamada, la respuesta se cierra; y si había otro esperando, sale.
+  datos.on('turno', (t) => {
+    const e = enCurso.get(t.chat);
+    if (e) {
+      enCurso.delete(t.chat);
+      porTurno.delete(e.turno);
+      // (un error o una respuesta vacía no deja la llamada en silencio)
+      const callado = !e.dijo;
+      fin(e.turno, t.estado === 'error' || (callado && t.estado !== 'frenado') ? { texto: NO_PUDE } : {});
+    }
+    atender();
+  });
+}

@@ -69,14 +69,18 @@ function entorno(run) {
  *
  * Y la de una TAREA PROGRAMADA (chat.cjs, correrTarea):
  *   tarea            { actuar }: corre sin nadie mirando (ver motor.cjs)
+ *
+ * Y la de un turno de una LLAMADA de voz (chat.cjs, main/telefono.cjs):
+ *   telefono         { actuar }: no hay pantalla para la tarjeta (ver motor.cjs)
  */
-function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confirm, subagente = null, callPrefix = null, cwd = null, tarea = null }) {
+function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confirm, subagente = null, callPrefix = null, cwd = null, tarea = null, telefono = null }) {
   const run = {
     reqId,
     convoId,
     ac,
     ...(subagente ? { subagent: subagente } : {}),
     ...(tarea ? { tarea: { actuar: tarea.actuar === true } } : {}),
+    ...(telefono ? { telefono: { actuar: telefono.actuar === true } } : {}),
     ...(callPrefix ? { callPrefix } : {}),
     ...(typeof cwd === 'string' ? { cwd } : {}),
     steps: [],

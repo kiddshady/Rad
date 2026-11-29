@@ -944,6 +944,27 @@ hilo dejaba colgada la carga del modelo. Mira si entró algo sin esperar
 **Lo que no hay:** el micrófono de la PC, elegir al agente nombrándolo en la
 frase, más de un Echo, y un botón para callarlo fuera de Settings.
 
+## La llamada de voz (ElevenLabs Agents)
+
+Un agente de ElevenLabs pone el oído, la voz y los turnos, y le pide cada
+respuesta a BlackCode como «custom LLM» (`main/telefono.cjs`). El diseño entero
+está en `Documents\BlackCode-mockups\zac-telefono.md`; hoy está la etapa 1
+(local, sin nada en Settings).
+
+**Las tools de una llamada solo leen.** No hay pantalla para la tarjeta de
+permiso, así que el turno corre en automático con lo mismo que una tarea sin
+«Let it act»: `run.telefono` en `motor.cjs` deja solo `READ_ROUND_TOOLS`, sin
+la pantalla, y saca agendar, delegar, imágenes, canvas y MCP. `{ actuar: true }`
+existe para «Let phone act» (etapa 3), apagado.
+
+**El turno lleva `PHONE_NOTE`**: lo que escriba se dice mientras llega, en
+pocas frases y sin markdown, y sabe que sus tools solo leen.
+
+**Lo que se le pide a ElevenLabs y lo que no:** la frase de cierre («gracias,
+Zac») no le llega al agente: BlackCode se despide y pide la tool `end_call`
+de ElevenLabs. Esa tool es de ElevenLabs, no de BlackCode: no está en
+`defs.cjs`.
+
 ## La hora de cada mensaje
 
 Cada mensaje guarda cuándo pasó en `t` (milisegundos): el del usuario, al

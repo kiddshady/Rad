@@ -283,6 +283,14 @@ if (marker?.pass === 1) {
     if (JSON.stringify(e).includes(s.token.split(':')[1])) fail('telegram: al reabrir, el token llegó a la interfaz');
     data.telegram2 = 'el bot volvió prendido, vinculado y conectado con su token cifrado';
   }
+  // El endpoint de la llamada vuelve con la app: quedó prendido, así que escucha solo, con la llave que se guardó cifrada.
+  {
+    await until(async () => (await window.rad.invoke('telefono:estado')).escuchando === true, 6000);
+    const e = await window.rad.invoke('telefono:estado');
+    if (e.activo !== true || e.hayLlave !== true || e.escuchando !== true || !(e.puerto > 0) || e.sesiones !== 0) fail('telefono: al reabrir la app el endpoint no volvió prendido y escuchando: ' + JSON.stringify(e));
+    if ('llave' in e) fail('telefono: al reabrir, la llave llegó a la interfaz');
+    data.telefono2 = 'el endpoint volvió prendido y escuchando, con su llave cifrada y sin sesiones viejas';
+  }
   data.persistencia = `3 agentes (uno de Venice), el chat con 4 mensajes (la frenada con ${marker.frenado} caracteres), llaves: Anthropic ${llave.anthropic?.estado}, Venice ${llave.venice?.estado}`;
   window.rad.store.write('smoke', { pass: 2 });
   return { failures, data };
@@ -6682,6 +6690,151 @@ await go('ajustes', 'about');
   data.telegram = 'token cifrado, vincular, extraño sin respuesta, respuesta en HTML, permisos con botones (y en la PC), /new, /stop, foto, audio con nota de voz (y sin), sticker';
 }
 // </telegram>
+
+// <telefono>
+// La llamada de voz (ElevenLabs Agents, etapa 1 de zac-telefono.md): el
+// proceso principal atiende el endpoint de «custom LLM» en 127.0.0.1 (acá, en
+// un puerto que elige el sistema) y un ElevenLabs de mentira le pide
+// respuestas por HTTP (`telefono:simular`, que corre en el proceso principal).
+// Viene apagado; sin la llave o sin una sesión que abrió BlackCode no atiende;
+// lo dicho va al chat de esa llamada (uno por llamada, en Channels) sin sacar
+// al usuario de donde está, y la respuesta vuelve de a tramos, la misma que
+// queda en el chat. Las tools solo leen, un reintento no corre dos veces,
+// «gracias, Zac» cuelga sin llegarle al agente, y un corte frena el turno.
+{
+  const datosF = await import('/datos.js');
+  const sim = (q) => window.rad.invoke('telefono:simular', q);
+  const estadoF = () => window.rad.invoke('telefono:estado');
+  const agenteF = datosF.agenteDeVoz() ?? datosF.listaAgentes()[0];
+  const llamadas = () => datosF.chatsDe(agenteF.id).filter((c) => c.canal === 'telefono');
+  const quietoF = async (chatId) => { await sleep(150); await until(() => !datosF.respondiendo(chatId), 20000); await settle(); };
+  const hiloF = async (id) => (await datosF.hilo(id)).get().mensajes;
+
+  // De fábrica: apagado, sin llave, sin escuchar; el documento no lo lee la interfaz.
+  {
+    const e = await estadoF();
+    if (e.activo !== false || e.hayLlave !== false || e.escuchando !== false || e.puerto !== 0) fail('telefono: no viene apagado de fábrica: ' + JSON.stringify(e));
+    if (await window.rad.store.read('_telefono').then(() => true, () => false)) fail('telefono: la interfaz puede leer el documento de la llamada (ahí va la llave)');
+    if ((await sim({ que: 'pedir', charla: ['hola'] })).error !== 'not listening') fail('telefono: apagado, igual atendió un pedido');
+  }
+  const prendido = await sim({ que: 'prender' });
+  const LLAVE = prendido.llave;
+  if (prendido.escuchando !== true || !(prendido.puerto > 0) || prendido.hayLlave !== true) fail('telefono: al prenderlo no quedó escuchando: ' + JSON.stringify({ ...prendido, llave: undefined }));
+  if (JSON.stringify(await estadoF()).includes(LLAVE)) fail('telefono: la llave llegó a la interfaz');
+  const pedirF = (q) => sim({ que: 'pedir', llave: LLAVE, ...q });
+
+  // Sin la llave, o sin una sesión que abrió BlackCode: no corre nada.
+  {
+    const mala = await pedirF({ llave: 'otra-llave', charla: ['hola'] });
+    if (mala.status !== 401) fail('telefono: con otra llave no dio 401: ' + JSON.stringify(mala));
+    const ajena = await pedirF({ conversacion: 'conv_ajena', clave: 'x', charla: ['hola'] });
+    if (ajena.texto !== 'Esta línea no atiende.' || ajena.toolCalls[0]?.name !== 'end_call') fail('telefono: una sesión desconocida no recibió la frase fija y el corte: ' + JSON.stringify(ajena));
+    await sleep(300);
+    if (llamadas().length) fail('telefono: una sesión desconocida abrió un chat');
+  }
+
+  // Una sesión de verdad: lo dicho va al chat de la llamada, y la respuesta vuelve la misma.
+  const chatAntesF = datosF.chatActual()?.id;
+  const agenteAntesF = datosF.agenteActual()?.id;
+  const ses = await sim({ que: 'abrir', conversacion: 'conv_smoke_1' });
+  const charla = ['Hola Zac, como estas?'];
+  const r1 = await pedirF({ conversacion: ses.conversacion, clave: ses.clave, charla });
+  const chatF = llamadas()[0];
+  if (!chatF || llamadas().length !== 1 || chatF.conversacion !== 'conv_smoke_1' || chatF.agente !== agenteF.id) fail('telefono: lo dicho no abrió un chat de llamada del agente de la voz: ' + JSON.stringify(llamadas()));
+  else {
+    await quietoF(chatF.id);
+    const hilo = await hiloF(chatF.id);
+    const mio = hilo.find((m) => m.rol === 'user');
+    const suyo = hilo.find((m) => m.rol === 'assistant');
+    if (mio?.texto !== charla[0] || mio.canal !== 'telefono' || mio.voz) fail('telefono: el mensaje no quedó como dicho en una llamada: ' + JSON.stringify(mio));
+    if (r1.status !== 200 || !r1.done || r1.fin !== 'stop' || !suyo || suyo.estado !== 'ok' || r1.texto !== suyo.texto) fail('telefono: la respuesta que volvió no es la del chat: ' + JSON.stringify({ volvio: r1.texto.slice(0, 120), chat: suyo?.texto?.slice(0, 120), fin: r1.fin, done: r1.done }));
+    if (!r1.texto.includes(charla[0])) fail('telefono: la respuesta no fue a lo que se dijo: ' + r1.texto.slice(0, 200));
+    // el agente sabe que está en una llamada (las instrucciones llevan la nota)
+    const nInstr = Number(/- instructions: (\d+) characters/.exec(suyo?.texto ?? '')?.[1]);
+    if (!(nInstr > (agenteF.instrucciones?.length ?? 0) + 300)) fail('telefono: el turno no le dijo al agente que está en una llamada (instrucciones: ' + nInstr + ' caracteres)');
+    if (datosF.chatActual()?.id !== chatAntesF) fail('telefono: lo dicho en la llamada sacó al usuario de donde estaba');
+  }
+
+  // Un reintento del mismo turno no corre dos veces: el segundo recibe lo mismo.
+  {
+    const charla2 = [...charla, r1.texto, 'Y ahora?'];
+    const [a, b] = await Promise.all([pedirF({ conversacion: ses.conversacion, clave: ses.clave, charla: charla2 }), sleep(150).then(() => pedirF({ conversacion: ses.conversacion, clave: ses.clave, charla: charla2 }))]);
+    await quietoF(chatF?.id);
+    const deUsuario = (await hiloF(chatF?.id)).filter((m) => m.rol === 'user');
+    if (deUsuario.length !== 2) fail('telefono: un reintento llegó dos veces al chat: ' + deUsuario.length + ' mensajes del usuario');
+    if (!a.done || a.texto !== b.texto || !a.texto.includes('Y ahora?')) fail('telefono: el reintento no recibió la misma respuesta: ' + JSON.stringify([a.texto.slice(0, 80), b.texto.slice(0, 80)]));
+    charla.push(r1.texto, 'Y ahora?', a.texto);
+  }
+
+  // Las tools solo leen: leer un archivo está, escribir uno no.
+  {
+    const pide = 'TOOLS: [{"name":"fs_read","args":{"path":"call-read.txt"}},{"name":"fs_write","args":{"path":"call-write.txt","content":"from a call\\n"}}]';
+    const r = await pedirF({ conversacion: ses.conversacion, clave: ses.clave, charla: [...charla, pide] });
+    await quietoF(chatF?.id);
+    const hilo = await hiloF(chatF?.id);
+    const filas = hilo.filter((m) => m.rol === 'tool');
+    // (fs_read falla porque el archivo no existe, pero corrió; fs_write ni siquiera está)
+    const linea = (n) => r.texto.split('\n').find((l) => l.startsWith('- `' + n + '`')) ?? '';
+    if (!linea('fs_read') || linea('fs_read').includes('not available') || !linea('fs_write').includes('not available in this run')) fail('telefono: en la llamada no corrieron solo las tools de lectura: ' + r.texto.slice(0, 300));
+    if (filas.some((f) => f.tool === 'fs_write' && f.estado === 'ok') || datosF.confirmacion(chatF?.id)) fail('telefono: en la llamada se pudo escribir un archivo, o quedó una tarjeta de permiso');
+    charla.push(pide, r.texto);
+  }
+
+  // «Gracias, Zac» no le llega al agente: se despide y cuelga.
+  {
+    const antes = (await hiloF(chatF?.id)).length;
+    const r = await pedirF({ conversacion: ses.conversacion, clave: ses.clave, charla: [...charla, 'Gracias, Zac.'] });
+    await sleep(300);
+    if (r.texto !== 'De nada. Hablamos.' || r.toolCalls[0]?.name !== 'end_call' || r.fin !== 'tool_calls') fail('telefono: la frase de cierre no se despidió y colgó: ' + JSON.stringify(r));
+    if ((await hiloF(chatF?.id)).length !== antes) fail('telefono: la frase de cierre le llegó al agente');
+  }
+
+  // Le hablan encima (el pedido se corta): el turno se frena.
+  {
+    const ses2 = await sim({ que: 'abrir', conversacion: 'conv_smoke_2' });
+    const r = await pedirF({ conversacion: ses2.conversacion, clave: ses2.clave, charla: ['Contame algo largo'], cortarMs: 700 });
+    if (!r.cortado) fail('telefono: el pedido de prueba no se cortó');
+    const chat2 = llamadas().find((c) => c.conversacion === 'conv_smoke_2');
+    if (!chat2 || llamadas().length !== 2) fail('telefono: otra llamada no abrió su propio chat');
+    await quietoF(chat2?.id);
+    const suyo = (await hiloF(chat2?.id)).find((m) => m.rol === 'assistant');
+    if (suyo?.estado !== 'frenado') fail('telefono: cortado del otro lado, el turno no se frenó: ' + JSON.stringify({ estado: suyo?.estado, largo: suyo?.texto?.length }));
+    await sim({ que: 'cerrar', conversacion: 'conv_smoke_2' });
+  }
+
+  // Cerrar la sesión: lo que siga ya no se atiende.
+  {
+    await sim({ que: 'cerrar', conversacion: ses.conversacion });
+    const r = await pedirF({ conversacion: ses.conversacion, clave: ses.clave, charla: [...charla, 'Sigo aca'] });
+    if (r.texto !== 'Esta línea no atiende.') fail('telefono: con la sesión cerrada siguió atendiendo: ' + JSON.stringify(r).slice(0, 200));
+    if ((await estadoF()).sesiones !== 0) fail('telefono: quedaron sesiones abiertas');
+  }
+
+  // En la lista: en Channels, con su marca; y el mensaje dice de dónde vino.
+  await go('chat');
+  {
+    // (la lista muestra los chats del agente que está a la vista: la llamada es del de la voz)
+    datosF.elegirChat(chatF?.id);
+    await until(() => msgs().length >= 2, 3000);
+    await settle();
+    const filaF = rows().find((r) => r.closest('[data-grupo="canales"]') && shown(r.querySelector('.dm-fila-fecha')).startsWith('Call · '));
+    if (!filaF) fail('telefono: el chat de la llamada no aparece en Channels marcado como llamada');
+    const meta = [...chatView.querySelectorAll('.dm-msg-voz')].map((n) => n.textContent);
+    if (!meta.includes('Said on a call') || !chatView.querySelector('.dm-msg-voz svg')) fail('telefono: el mensaje no dice que se dijo en una llamada: ' + JSON.stringify(meta));
+    datosF.fijarChat(chatF?.id, true);
+    if (datosF.chat(chatF?.id)?.fijado) fail('telefono: un chat de llamada se pudo fijar');
+    enIngles('en un chat de llamada');
+  }
+  // (los chats de las llamadas se van; el endpoint queda prendido para la pasada 2)
+  for (const c of llamadas()) await datosF.borrarChat(c.id);
+  // (y vuelve el agente que estaba a la vista)
+  if (agenteAntesF) datosF.elegirAgente(agenteAntesF);
+  if (chatAntesF && datosF.chat(chatAntesF)) datosF.elegirChat(chatAntesF);
+  await settle();
+  if (llamadas().length) fail('telefono: los chats de las llamadas no se pudieron borrar');
+  data.telefono = 'apagado de fábrica, llave y sesión, respuesta de a tramos igual al chat, reintento sin duplicar, solo lectura, «gracias, Zac» cuelga, corte frena, Channels';
+}
+// </telefono>
 
 // <fugas>
 // Nada de una vista oculta ni de una pestaña de Settings que no se ve puede

@@ -17,6 +17,7 @@ import { ICONOS } from './piezas.js';
 import { montarVoz, estadoDeVoz, estadoDeHabla } from './voz.js';
 import { montarMovil } from './movil.js';
 import { montarTelegram } from './telegram.js';
+import { montarTelefono } from './telefono.js';
 
 // La interfaz se arma después de leer los datos: el arranque espera.
 const release = hold();
@@ -104,6 +105,11 @@ montarMovil();
 // Telegram: lo que se le escribe al bot entra al chat de Telegram de su
 // agente, y la respuesta vuelve allá. Ver telegram.js y main/telegram.cjs.
 montarTelegram();
+
+// La llamada de voz (ElevenLabs Agents): lo que se dice entra al chat de esa
+// llamada, y la respuesta vuelve a la llamada mientras se escribe. Ver
+// telefono.js y main/telefono.cjs.
+montarTelefono();
 
 // El aviso de versión nueva (no baja nada solo, y no dice «estás al día»).
 wireUpdates({ name: 'BlackCode' });
