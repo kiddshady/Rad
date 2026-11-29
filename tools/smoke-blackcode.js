@@ -6990,6 +6990,28 @@ await go('ajustes', 'about');
     if (estadoLlamada().fase !== 'off' || !await until(async () => (await simL()).abiertas === 0, 3000)) fail('llamada: el botón rojo de la pastilla no cortó');
     enIngles('en el chat, con la llamada cortada');
   }
+  // La llamada desde el celu (por el puente): la PC le da la URL firmada y la
+  // sesión, pausa la voz, no deja llamar desde la PC mientras dura, y al cortar
+  // cierra la sesión y devuelve la voz. Un agente sin celular no se llama.
+  {
+    const movilM = await import('/movil.js');
+    const sin = await movilM.atender({ que: 'llamadaEmpezar', agente: datosL.listaAgentes().find((a) => !datosL.agenteElDe(a))?.id ?? '' });
+    if (sin.datos?.ok !== false || !/can’t take calls/.test(sin.datos?.error ?? '')) fail('llamada: desde el celu, un agente sin celular no avisó: ' + JSON.stringify(sin));
+    const r = await movilM.atender({ que: 'llamadaEmpezar', agente: agenteL.id });
+    const d = r.datos ?? {};
+    if (!r.ok || d.ok !== true || !/^ws:\/\/127\.0\.0\.1:\d+\/v1\/convai\/conversation\?agent_id=agent_smoke/.test(d.url ?? '') || !/^bc-/.test(d.conversacion ?? '') || !(d.clave?.length >= 30) || d.agente !== agenteL.nombre) fail('llamada: desde el celu no dio la URL firmada y la sesión: ' + JSON.stringify(r).slice(0, 300));
+    if ((await window.rad.invoke('voz:estado')).enLlamada !== true || (await estadoL()).sesiones !== 1) fail('llamada: con la llamada del celu, la voz de la PC no quedó en pausa o no hay sesión');
+    // (mientras tanto la PC no llama)
+    boton?.click();
+    await until(() => avisos().some((t) => t.includes('There is a call on the phone right now')), 4000);
+    if (!avisos().some((t) => t.includes('There is a call on the phone right now')) || estadoLlamada().fase === 'on') fail('llamada: con una llamada del celu, la PC llamó igual');
+    // la sesión del celu atiende el endpoint (lo que haría ElevenLabs con lo que manda el celu)
+    const pedido = await simT({ que: 'pedir', llave: await simT({ que: 'llave' }), conversacion: d.conversacion, clave: d.clave, charla: ['Hola desde el celu'] });
+    if (pedido.status !== 200 || pedido.texto === 'Esta línea no atiende.' || !pedido.done) fail('llamada: la sesión del celu no atendió el endpoint: ' + JSON.stringify(pedido).slice(0, 200));
+    await until(() => !llamadasL().some((c) => datosL.respondiendo(c.id)), 20000);
+    const fin = await movilM.atender({ que: 'llamadaCortar' });
+    if (fin.datos?.ok !== true || (await window.rad.invoke('voz:estado')).enLlamada !== false || (await estadoL()).sesiones !== 0) fail('llamada: al cortar la del celu no se cerró la sesión o no volvió la voz: ' + JSON.stringify(fin));
+  }
   // Sin el endpoint prendido, el botón lo dice y no llama.
   {
     const conexiones = (await simL()).conexiones;

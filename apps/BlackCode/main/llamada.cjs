@@ -47,32 +47,39 @@ function crear({ fetch: f = globalThis.fetch, WebSocket: WS = globalThis.WebSock
   const poner = (cambio) => { Object.assign(e, cambio); try { alEvento('estado', { ...e }); } catch { /* idem */ } };
   const avisar = (tipo, datos) => { try { alEvento(tipo, datos); } catch { /* el que escucha no frena esto */ } };
 
+  /** La URL firmada de una llamada con ese agente (el agente es privado). La
+   *  usan la llamada de la PC y la del celu (que se conecta directo con ella).
+   *  → { ok, url } o { ok: false, error } con una frase para el usuario. */
+  async function urlFirmada({ agente, key = llave() }) {
+    if (!key) return { ok: false, error: 'Add your ElevenLabs key in Settings › Providers first.' };
+    if (!agente) return { ok: false, error: 'That agent can’t take calls: it has no ElevenLabs agent.' };
+    try {
+      const r = await f(`${typeof base === 'function' ? base() : base}/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agente)}`, { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(PLAZO_MS) });
+      const cuerpo = await r.json().catch(() => null);
+      // (lo que dice ElevenLabs, tal cual: con un 403 es lo único que dice el porqué)
+      const dice = String(cuerpo?.detail?.message ?? (typeof cuerpo?.detail === 'string' ? cuerpo.detail : cuerpo?.message ?? '')).trim().slice(0, 300);
+      if (r.status === 401) return { ok: false, error: `ElevenLabs rejected the key. Check it in Settings › Providers.${dice ? ` (ElevenLabs: ${dice})` : ''}` };
+      if (r.status === 403) return { ok: false, error: `ElevenLabs does not let this key start calls with that agent${dice ? `: ${dice}` : '. The key may belong to another account than the agent, or lack access to Agents'}.` };
+      if (r.status === 404 || r.status === 422) return { ok: false, error: `ElevenLabs does not know that agent ID.${dice ? ` (ElevenLabs: ${dice})` : ''}` };
+      if (!r.ok || typeof cuerpo?.signed_url !== 'string') return { ok: false, error: `ElevenLabs did not give a call address (${r.status}${dice ? `: ${dice}` : ''}).` };
+      return { ok: true, url: cuerpo.signed_url };
+    } catch (err) {
+      return { ok: false, error: err?.name === 'TimeoutError' ? 'ElevenLabs did not answer in time.' : /fetch failed/.test(String(err?.message)) ? 'No connection to ElevenLabs.' : String(err?.message ?? err) };
+    }
+  }
+
   /** Arranca una llamada con ese agente y esa sesión. → { ok } o { ok: false, error } */
   async function empezar({ agente, sesion, clave }) {
     colgar({ silencio: true });
     const mia = ++serie;
     const key = llave();
     if (!key) { poner({ fase: 'error', error: 'Add your ElevenLabs key in Settings › Providers first.' }); return { ok: false, error: e.error }; }
-    if (!agente) { poner({ fase: 'error', error: 'Paste the ElevenLabs agent ID in Settings › Integrations › Voice call.' }); return { ok: false, error: e.error }; }
+    if (!agente) { poner({ fase: 'error', error: 'That agent can’t take calls: it has no ElevenLabs agent.' }); return { ok: false, error: e.error }; }
     poner({ fase: 'connecting', error: '', conversacion: '', entrada: '', salida: '', sesion, enviado: 0, recibido: 0 });
-    let url;
-    try {
-      const r = await f(`${typeof base === 'function' ? base() : base}/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agente)}`, { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(PLAZO_MS) });
-      const cuerpo = await r.json().catch(() => null);
-      if (mia !== serie) return { ok: false, error: 'superseded' };
-      // (lo que dice ElevenLabs, tal cual: con un 403 es lo único que dice el porqué)
-      const dice = String(cuerpo?.detail?.message ?? (typeof cuerpo?.detail === 'string' ? cuerpo.detail : cuerpo?.message ?? '')).trim().slice(0, 300);
-      if (r.status === 401) throw new Error(`ElevenLabs rejected the key. Check it in Settings › Providers.${dice ? ` (ElevenLabs: ${dice})` : ''}`);
-      if (r.status === 403) throw new Error(`ElevenLabs does not let this key start calls with that agent${dice ? `: ${dice}` : '. The key may belong to another account than the agent, or lack access to Agents'}.`);
-      if (r.status === 404 || r.status === 422) throw new Error(`ElevenLabs does not know that agent ID.${dice ? ` (ElevenLabs: ${dice})` : ''}`);
-      if (!r.ok || typeof cuerpo?.signed_url !== 'string') throw new Error(`ElevenLabs did not give a call address (${r.status}${dice ? `: ${dice}` : ''}).`);
-      url = cuerpo.signed_url;
-    } catch (err) {
-      if (mia !== serie) return { ok: false, error: 'superseded' };
-      const msg = err?.name === 'TimeoutError' ? 'ElevenLabs did not answer in time.' : /fetch failed/.test(String(err?.message)) ? 'No connection to ElevenLabs.' : String(err?.message ?? err);
-      poner({ fase: 'error', error: msg });
-      return { ok: false, error: msg };
-    }
+    const u = await urlFirmada({ agente, key });
+    if (mia !== serie) return { ok: false, error: 'superseded' };
+    if (!u.ok) { poner({ fase: 'error', error: u.error }); return { ok: false, error: u.error }; }
+    const url = u.url;
     return new Promise((resolve) => {
       let abierto = false;
       const sock = new WS(url);
@@ -173,7 +180,7 @@ function crear({ fetch: f = globalThis.fetch, WebSocket: WS = globalThis.WebSock
     if (sock || e.fase !== 'off') { avisar('callar', {}); if (!silencio || e.fase !== 'off') poner({ fase: 'off', error: '' }); }
   }
 
-  return { empezar, audio, colgar, estado: () => ({ ...e }) };
+  return { empezar, urlFirmada, audio, colgar, estado: () => ({ ...e }) };
 }
 
 module.exports = { crear, API };

@@ -67,7 +67,7 @@ const de = (tipo) => eventos.filter((x) => x.tipo === tipo);
   ok('con un 403, dice el porqué que da ElevenLabs', !r403.ok && /does not let this key start calls/.test(r403.error) && /missing the permission convai_write/.test(r403.error), JSON.stringify(r403));
   llave = LLAVE_EL;
   const r3 = await ll.empezar({ agente: '', sesion: 's', clave: 'c' });
-  ok('sin el id del agente, lo dice', !r3.ok && /agent ID/.test(r3.error), JSON.stringify(r3));
+  ok('sin el id del agente, lo dice', !r3.ok && /can’t take calls/.test(r3.error), JSON.stringify(r3));
   const r4 = await ll.empezar({ agente: 'agent_que_no_existe', sesion: 's', clave: 'c' });
   ok('con un agente que no existe, lo dice', !r4.ok && /does not know that agent/.test(r4.error), JSON.stringify(r4));
   ok('nada de eso abrió una conexión', (await el.estado()).conexiones === 0);

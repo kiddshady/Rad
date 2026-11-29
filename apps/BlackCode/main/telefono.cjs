@@ -466,6 +466,7 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     const agente = typeof pedido?.agente === 'string' ? pedido.agente.slice(0, 80) : '';
     const agenteEl = typeof pedido?.agenteEl === 'string' ? pedido.agenteEl.trim() : '';
     if (!AGENTE_EL.test(agenteEl)) return { ok: false, error: 'That agent can’t take calls: it has no ElevenLabs agent.' };
+    if (remota) return { ok: false, error: 'There is a call on the phone right now.' };
     await listoEl;
     terminarLlamada();
     const id = `bc-${nuevaClave().slice(0, 16)}`;
@@ -480,6 +481,48 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   rad.handle('llamada:audio', (pcm) => ll.audio(Buffer.from(pcm instanceof Uint8Array ? pcm : new Uint8Array(pcm ?? []))));
   rad.handle('llamada:colgar', () => { ll.colgar(); terminarLlamada(); rad.send('llamada:evento', vistaLlamada()); return true; });
   rad.handle('llamada:estado', vistaLlamada);
+
+  // ---------- La llamada desde el celu (BlackCode Mobile) ----------
+  // El celu se conecta DIRECTO con ElevenLabs (el audio no pasa por la PC): la
+  // PC le da la URL firmada (con la llave de ElevenLabs, que no sale de acá) y
+  // le abre la sesión del endpoint, con su clave de un solo uso, que el celu
+  // manda en el cuerpo extra. Mientras dura, la voz de la PC queda en pausa
+  // como en una llamada de la PC, y no se puede llamar desde la PC. Si el celu
+  // se va sin avisar, se cierra sola pasado el tope de una llamada (10 min en
+  // el agente) con margen.
+  const REMOTA_TOPE_MS = 12 * 60e3;
+  let remota = null; // { conversacion, reloj }
+  const terminarRemota = () => {
+    if (!remota) return false;
+    clearTimeout(remota.reloj);
+    tel.cerrarSesion(remota.conversacion);
+    remota = null;
+    voz?.enLlamada?.(false);
+    rad.send('llamada:remota', { activa: false });
+    return true;
+  };
+  rad.handle('llamada:remota', async (pedido) => {
+    const d = leer();
+    if (!(d.activo === true && tel.estado().escuchando)) return { ok: false, error: 'Turn on calls in Settings › Calls on the PC first.' };
+    if (ll.estado().fase === 'on' || ll.estado().fase === 'connecting') return { ok: false, error: 'There is a call on the PC right now.' };
+    const agente = typeof pedido?.agente === 'string' ? pedido.agente.slice(0, 80) : '';
+    const agenteEl = typeof pedido?.agenteEl === 'string' ? pedido.agenteEl.trim() : '';
+    if (!AGENTE_EL.test(agenteEl)) return { ok: false, error: 'That agent can’t take calls: it has no ElevenLabs agent.' };
+    await listoEl;
+    terminarRemota();
+    ultimoAgenteEl = agenteEl;
+    const u = await ll.urlFirmada({ agente: agenteEl });
+    if (!u.ok) return { ok: false, error: u.error };
+    const id = `bc-${nuevaClave().slice(0, 16)}`;
+    const s = tel.abrirSesion({ conversacion: id, agente });
+    remota = { conversacion: id, reloj: setTimeout(terminarRemota, REMOTA_TOPE_MS) };
+    remota.reloj.unref?.();
+    voz?.enLlamada?.(true);
+    rad.send('llamada:remota', { activa: true });
+    return { ok: true, url: u.url, conversacion: id, clave: s.clave };
+  });
+  rad.handle('llamada:remota-fin', () => ({ ok: terminarRemota() }));
+  rad.handle('llamada:remota-estado', () => ({ activa: Boolean(remota) }));
 
   // Ctrl+Alt+C, desde cualquier lado: llama al agente activo si no hay llamada,
   // corta si la hay (elegido por Fran el 29/11/2026; Ctrl+Alt+B es mostrar la

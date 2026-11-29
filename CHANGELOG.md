@@ -1,5 +1,27 @@
 # Changelog
 
+## BlackCode 1.31.0 (2026-11-29): llamar desde el celu
+
+Lo que necesita BlackCode Mobile para su botón de llamar (pedido de Fran: «no
+hay forma remota de iniciar la llamada… está desaprovechando la herramienta
+más potente»).
+
+- **Dos rutas nuevas en el puente del celu:** `POST /api/call/start` (con el
+  agente) y `POST /api/call/end`. La PC le da al celu la URL firmada de
+  ElevenLabs (la llave no sale de la PC) y le abre la sesión del endpoint con
+  su clave de un solo uso; el audio va DIRECTO del celu a ElevenLabs.
+- **Mientras dura, es una llamada como la de la PC:** la voz de la PC queda en
+  pausa, y la PC no deja llamar («There is a call on the phone right now»), ni
+  el celu mientras llama la PC. Si el celu se va sin avisar, se cierra sola a
+  los 12 minutos (el agente corta a los 10).
+- `main/llamada.cjs` separa el pedido de la URL firmada (`urlFirmada`) para
+  usarlo de los dos lados. El estado del celu dice qué agentes se pueden llamar
+  (`llamable`).
+- Pruebas: en el bloque `<llamada>` del humo, la llamada del celu de punta a
+  punta por `renderer/movil.js` (sin celular avisa; con celular da la URL y la
+  sesión, pausa la voz, bloquea la PC, la sesión atiende el endpoint, y al
+  cortar todo vuelve).
+
 ## BlackCode 1.30.0 (2026-11-29): las llamadas, separadas de la voz
 
 Lo que pidió Fran después de probar la llamada («hay que encontrar una forma de

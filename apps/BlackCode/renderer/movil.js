@@ -58,6 +58,8 @@ const PEDIDOS = {
         id: a.id, nombre: a.nombre, proveedor: a.proveedor, modelo: datos.nombreModelo(a.proveedor, a.modelo), ve: datos.modeloVe(a.proveedor, a.modelo),
         // (para la lista de Agents del celu: con qué habla y qué grupos de tools usa de verdad)
         conQue: datos.modeloDe(a), grupos: datos.modeloConTools(a.proveedor, a.modelo) ? datos.gruposDe(a) : [],
+        // (¿se lo puede llamar? Tiene su agente de ElevenLabs, su «celular»)
+        llamable: Boolean(datos.agenteElDe(a)),
       })),
       chats: agentes.flatMap((a) => datos.chatsDe(a.id)).sort((x, y) => y.tocado - x.tocado).map((c) => ({
         id: c.id, agente: c.agente, titulo: c.titulo, fijado: c.fijado === true, canal: datos.deCanal(c), tocado: c.tocado, cuenta: c.cuenta ?? 0, respondiendo: datos.respondiendo(c.id),
@@ -99,6 +101,15 @@ const PEDIDOS = {
   },
 
   frenar({ chat: id }) { datos.frenar(id); return { ok: true }; },
+  // La llamada desde el celu: la PC le da la URL firmada y le abre la sesión;
+  // el audio va directo del celu a ElevenLabs (main/telefono.cjs, llamada:remota).
+  async llamadaEmpezar({ agente: id }) {
+    const a = datos.agente(id) ?? datos.agenteActual();
+    const agenteEl = datos.agenteElDe(a);
+    if (!agenteEl) return { ok: false, error: `${a?.nombre || 'This agent'} can’t take calls right now. Give it an ElevenLabs agent in its form.` };
+    return { ...(await window.rad.invoke('llamada:remota', { agente: a.id, agenteEl })), agente: a.nombre };
+  },
+  llamadaCortar() { return window.rad.invoke('llamada:remota-fin'); },
 
   /** Borra un chat (1.13.3, pedido de Fran: en el celu no había cómo). Lo mismo que el tacho de la PC. */
   async borrar({ chat: id }) {
