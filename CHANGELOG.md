@@ -1,5 +1,33 @@
 # Changelog
 
+## BlackCode 1.32.2 (2026-11-29): las llamadas, más rápidas, más cortas y con MCP
+
+Fran: «zac piensa mucho hasta con haiku 5.5. dice a cada rato antes de decir o
+ejecutar algo "dejame fijarme... mmm..."». Las conversaciones de ElevenLabs
+mostraron dos cosas: el «Dejame fijarme…» no lo decía Zac sino ElevenLabs (el
+relleno del soft timeout, a los 1,5 s y hasta tres por respuesta), y BlackCode
+tardaba de 3,3 a 7 s en la primera palabra.
+
+- **Un turno de llamada va con `effort: "low"`** (el pensamiento de estos
+  modelos no se apaga: low es lo mínimo que piensa, y lo que la API recomienda
+  para charla), cualquiera sea el modelo.
+- **Y con un recordatorio al final de lo que dijo el usuario** (una a tres
+  frases dichas, sin listas ni emoji): la nota de llamada va al final de un
+  system largo y Zac la perdía de vista (contestaba con listas de doce tools y
+  emojis). Viaja solo a la API; el chat guarda lo que se dijo tal cual.
+- **En una llamada, Zac usa las tools de los servidores MCP** (pedido de Fran:
+  «no puede controlarme las luces de la casa porque no tiene las tools de
+  homedeck»): las de un servidor que corre sin preguntar. Las de uno con
+  «Ask before each call» siguen afuera, como en una tarea programada: en una
+  llamada no hay pantalla para la tarjeta de permiso. Las tools propias de la
+  app siguen siendo solo de lectura.
+- En el agente de ElevenLabs (no es parte de la app): el relleno sale recién a
+  los 3,5 s, uno solo por respuesta y siempre «A ver…».
+- Pruebas: en el loop de tools, que un turno de llamada viaja con low y con el
+  recordatorio una sola vez (también en la segunda ronda), y uno normal no; en
+  el de MCP, que una llamada ve las tools de un servidor y saca las de uno que
+  pregunta.
+
 ## BlackCode 1.32.1 (2026-11-29): el tubo de colgar, relleno
 
 - **El botón de colgar lleva el tubo relleno** (pedido de Fran: «así

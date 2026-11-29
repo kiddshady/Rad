@@ -34,6 +34,18 @@ const MODELO_INICIAL = 'claude-opus-5-5';
 // En streaming no hay apuro por el timeout HTTP: se le da lugar al modelo.
 const MAX_TOKENS = 64000;
 
+// Un turno de una LLAMADA de voz (main/telefono.cjs) es de los que tienen apuro:
+// cada segundo antes de la primera palabra es silencio en el teléfono (Fran lo
+// notó el 29/11/2026: «piensa mucho hasta con haiku 5.5»). Va con el esfuerzo
+// más bajo (el pensamiento de estos modelos no se apaga: low es lo mínimo, y la
+// skill claude-api lo recomienda para charla), y con un recordatorio corto al
+// final de lo que dijo el usuario: la nota de llamada va al final de un system
+// largo (personaje, memoria, skills) y con el historial lleno de respuestas
+// largas el modelo la perdía de vista. El recordatorio viaja solo a la API: el
+// chat guarda lo que se dijo, tal cual.
+const ESFUERZO_LLAMADA = 'low';
+const RECORDATORIO_LLAMADA = '(Voice call: this is read aloud as it arrives. Answer right away, in one to three short spoken sentences: no lists, no emoji, no markdown.)';
+
 /** Un error de la API en una frase para Fran. Por clase, nunca por el texto. */
 function explicar(err) {
   if (err instanceof Anthropic.AuthenticationError) return 'The key is invalid or was revoked. Check it in Settings.';
@@ -134,10 +146,12 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
   const client = new Anthropic({ apiKey: key });
   const conTools = Boolean(sesion?.activa);
   const convo = fusionarUsersSeguidos(mensajes.map((m) => ({ role: m.rol, content: m.texto, images: m.imagenes }))).map(conAdjuntos);
+  const enLlamada = Boolean(sesion?.run?.telefono);
+  if (enLlamada) agregarAlUltimoUser(convo, RECORDATORIO_LLAMADA);
   const base = {
     model: modelo,
     max_tokens: MAX_TOKENS,
-    output_config: { effort: info?.esfuerzo ?? 'medium' },
+    output_config: { effort: enLlamada ? ESFUERZO_LLAMADA : (info?.esfuerzo ?? 'medium') },
     // Cada turno reenvía el chat entero: con esto lo ya enviado se cobra a
     // un décimo cuando el turno siguiente llega dentro de los cinco minutos.
     cache_control: { type: 'ephemeral' },

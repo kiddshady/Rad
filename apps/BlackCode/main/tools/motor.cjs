@@ -76,13 +76,16 @@ function activeToolNames(run) {
   // hablando, pero no hay pantalla para la tarjeta de permiso. Lo mismo que una
   // tarea: lo que no puede correr solo no está. De fábrica, solo las de
   // lectura y sin la pantalla (Fran lo eligió el 29/11/2026: «Let phone act»
-  // existe, apagado, para la etapa 3). Tampoco los servidores MCP: los que
-  // preguntan antes de cada llamada no tendrían a quién.
+  // existe, apagado, para la etapa 3). Las de un servidor MCP SÍ (pedido de
+  // Fran el mismo día: «no puede controlarme las luces de la casa porque no
+  // tiene las tools de homedeck»), pero solo las de un servidor que corre sin
+  // preguntar: las de uno con «preguntar» no tendrían a quién, y las saca
+  // chat.cjs al armar la sesión, como en una tarea.
   // `hang_up` (colgar) existe SOLO en una llamada: la suma chat.cjs al armar la
   // sesión, y en cualquier otra corrida se saca.
   if (run?.telefono) {
-    names = names.filter((n) => n !== 'schedule' && n !== 'delegate' && n !== 'generate_image' && n !== 'canvas' && !n.startsWith('mcp_'));
-    if (!run.telefono.actuar) names = names.filter((n) => (READ_ROUND_TOOLS.has(n) && n !== 'screen_capture') || n === 'hang_up');
+    names = names.filter((n) => n !== 'schedule' && n !== 'delegate' && n !== 'generate_image' && n !== 'canvas');
+    if (!run.telefono.actuar) names = names.filter((n) => (READ_ROUND_TOOLS.has(n) && n !== 'screen_capture') || n === 'hang_up' || n.startsWith('mcp_'));
   } else {
     names = names.filter((n) => n !== 'hang_up');
   }

@@ -160,6 +160,13 @@ ok('un encabezado con nombre inválido se rechaza', M.revisar({ nombre: 'a', tip
   ok('los runners quedan registrados', motor.registradas().includes('mcp_fake_echo'));
   ok('el agente las recibe', motor.activeToolNames({ tools: ['mcp_fake_echo', 'mcp_fake_nada'] }).join() === 'mcp_fake_echo');
   ok('un subagente no', motor.activeToolNames({ tools: ['mcp_fake_echo'], subagent: { access: 'full' } }).length === 0);
+  // una llamada de voz: sus tools de la app solo leen, pero las de un servidor
+  // MCP van (las de uno que pregunta las saca chat.cjs al armar la sesión)
+  ok('en una llamada de voz, también', motor.activeToolNames({ tools: ['mcp_fake_echo'], telefono: { actuar: false } }).join() === 'mcp_fake_echo');
+  {
+    const chatSrc = require('node:fs').readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'main', 'chat.cjs'), 'utf8');
+    ok('…sin las de un servidor que pregunta (chat.cjs las saca al armar la sesión de una llamada)', /pedido\.telefono \? mcp\.expandir\(\[n\]\)\.filter\(\(x\) => !mcp\.pregunta\(x\)\)/.test(chatSrc));
+  }
   motor.reemplazar('mcp_', { mcp_otro_x: () => 'x', fs_colado: () => 'no' });
   ok('reemplazar saca las de antes y no deja colar otro prefijo', !motor.registradas().includes('mcp_fake_echo') && motor.registradas().includes('mcp_otro_x') && !motor.registradas().includes('fs_colado'));
   motor.reemplazar('mcp_', {});

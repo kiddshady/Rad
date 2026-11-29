@@ -134,6 +134,27 @@ try {
     check(r.fin.uso.entrada === 20 && r.fin.uso.salida === 10, `anthropic: el uso de las dos rondas no se sumó: ${JSON.stringify(r.fin.uso)}`);
   }
 
+  // 1b. Un turno de una llamada de voz: va con el esfuerzo más bajo y con el
+  //     recordatorio de llamada al final de lo que dijo el usuario (una sola
+  //     vez, también en la segunda ronda). Uno normal, no.
+  {
+    const s = nuevaSesion({ tools: ['fs_read'], telefono: { actuar: false } });
+    const r = await correr(anthropic, { modelo: 'claude-opus-5-5', instrucciones: 'Sos BlackCode.', mensajes: [{ rol: 'user', texto: 'qué dice a.txt' }] }, s, [
+      deAnthropic([{ type: 'text', text: 'Ya miro.' }, { type: 'tool_use', id: 'toolu_t', name: 'fs_read', input: { paths: ['a.txt'] } }], 'tool_use'),
+      deAnthropic([{ type: 'text', text: 'Dice contenido de a.' }]),
+    ]);
+    check(!r.err && r.fin?.motivo === 'fin', `llamada: terminó con ${JSON.stringify(r.fin)} ${r.err?.message ?? ''}`);
+    const [p1, p2] = r.pedidos;
+    check(p1?.output_config?.effort === 'low' && p2?.output_config?.effort === 'low', `llamada: el esfuerzo viajó como ${p1?.output_config?.effort} / ${p2?.output_config?.effort}, no low`);
+    const primerUser = p1?.messages.find((m) => m.role === 'user');
+    check(textoDe(primerUser?.content ?? '').includes('qué dice a.txt') && textoDe(primerUser?.content ?? '').includes('(Voice call:'), 'llamada: el recordatorio no va con lo que dijo el usuario');
+    const veces = (p) => JSON.stringify(p?.messages ?? []).split('(Voice call:').length - 1;
+    check(veces(p1) === 1 && veces(p2) === 1, `llamada: el recordatorio viajó ${veces(p1)} y ${veces(p2)} veces`);
+    const normal = nuevaSesion({ tools: ['fs_read'] });
+    const n = await correr(anthropic, { modelo: 'claude-opus-5-5', instrucciones: 'Sos BlackCode.', mensajes: [{ rol: 'user', texto: 'hola' }] }, normal, [deAnthropic([{ type: 'text', text: 'Hola.' }])]);
+    check(n.pedidos[0]?.output_config?.effort === 'medium' && veces(n.pedidos[0]) === 0, `llamada: un turno normal viajó con esfuerzo ${n.pedidos[0]?.output_config?.effort} y ${veces(n.pedidos[0])} recordatorios`);
+  }
+
   // 2. Una tool que falla vuelve marcada como error, y el registro de la ronda
   //    siguiente trae solo el paso nuevo, con su número real.
   {

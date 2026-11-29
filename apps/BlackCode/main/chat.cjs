@@ -802,7 +802,10 @@ function wire(rad, { llave }) {
         // todos; uno de Venice, solo si Venice lo declara (ante la duda, no:
         // no ofrecerla a uno que ve solo le quita una tool)
         // (en una llamada se suma hang_up, la de colgar: no está en ningún grupo)
-        tools: [...(pedido.proveedor === 'anthropic' || elModelo?.vision === true ? pedido.tools : pedido.tools.filter((n) => n !== 'screen_capture')), ...(pedido.telefono ? ['hang_up'] : [])],
+        // (y sin las de un servidor MCP que pregunta antes de cada llamada: en
+        // una llamada no hay pantalla para la tarjeta, como en una tarea)
+        tools: [...(pedido.proveedor === 'anthropic' || elModelo?.vision === true ? pedido.tools : pedido.tools.filter((n) => n !== 'screen_capture')), ...(pedido.telefono ? ['hang_up'] : [])]
+          .flatMap((n) => (pedido.telefono ? mcp.expandir([n]).filter((x) => !mcp.pregunta(x)) : [n])),
         // (un turno de una llamada de voz: solo las tools de lectura, ver motor.cjs)
         ...(pedido.telefono ? { telefono: { actuar: false } } : {}),
         // (las tools de un servidor MCP con «preguntar» piden permiso también en automático)

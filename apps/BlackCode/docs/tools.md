@@ -953,11 +953,19 @@ las etapas 1 y 2: el endpoint, la llamada por WebSocket desde el proceso
 principal (`main/llamada.cjs`), Funnel (`main/funnel.cjs`), la tarjeta «Voice
 call» y el botón de la cabecera del chat. «Let phone act» es la etapa 3.
 
-**Las tools de una llamada solo leen.** No hay pantalla para la tarjeta de
-permiso, así que el turno corre en automático con lo mismo que una tarea sin
-«Let it act»: `run.telefono` en `motor.cjs` deja solo `READ_ROUND_TOOLS`, sin
-la pantalla, y saca agendar, delegar, imágenes, canvas y MCP. `{ actuar: true }`
-existe para «Let phone act» (etapa 3), apagado.
+**Las tools de la app en una llamada solo leen; las de MCP, sí van.** No hay
+pantalla para la tarjeta de permiso, así que el turno corre en automático:
+`run.telefono` en `motor.cjs` deja `READ_ROUND_TOOLS` (sin la pantalla), `hang_up`
+y las `mcp_*`, y saca agendar, delegar, imágenes y canvas. De MCP, solo las de un
+servidor que corre sin preguntar: `chat.cjs` saca las de uno con «preguntar» al
+armar la sesión (como en una tarea), porque no habría a quién. Desde la 1.32.2
+(Fran: «no puede controlarme las luces de la casa porque no tiene las tools de
+homedeck»). `{ actuar: true }` existe para «Let phone act» (etapa 3), apagado.
+
+**Un turno de llamada va con `effort: "low"` y un recordatorio corto** al final
+de lo que dijo el usuario (`anthropic.cjs`, 1.32.2): el pensamiento no se apaga,
+y cada segundo antes de la primera palabra es silencio. El relleno «A ver…» lo
+pone ElevenLabs (soft timeout del agente: 3,5 s, uno por respuesta), no Zac.
 
 **El turno lleva `PHONE_NOTE`**: lo que escriba se dice mientras llega, en
 pocas frases y sin markdown, y sabe que sus tools solo leen.
