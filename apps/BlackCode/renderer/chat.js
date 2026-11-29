@@ -23,6 +23,7 @@ import { crearAdjuntos, adjuntosDe, ACEPTA } from './adjuntos.js';
 import { ponerHora } from './hora.js';
 import { abrirAjustes } from './ajustes.js';
 import { chatAMarkdown, nombreDeArchivo } from './exportar.js';
+import { botonLlamada } from './llamada.js';
 
 // Los items que no son un chat ni un mensaje: el lugar vacío de cada lista.
 const VACIO = '_vacio';
@@ -239,7 +240,7 @@ export function montarChat(el, { router }) {
   const marco = h('div', 'dm-hilo-marco', {}, celda, bFinal);
   const cajaRedactor = h('div', 'dm-redactor-caja', {}, redactor);
   const conv = h('section', 'dm-conv', {},
-    h('header', 'dm-conv-cabeza', { 'data-rad-chrome': '' }, titulo, nav.boton, consola.boton, lienzo.botonBiblioteca, botonExportar, botonTools),
+    h('header', 'dm-conv-cabeza', { 'data-rad-chrome': '' }, titulo, botonLlamada(), nav.boton, consola.boton, lienzo.botonBiblioteca, botonExportar, botonTools),
     lienzo.barra, marco, aviso, cajaRedactor, inicio);
   const enInicio = () => !datos.chatActual();
   const ponerInicio = () => {

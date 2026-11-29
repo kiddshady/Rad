@@ -948,8 +948,10 @@ frase, más de un Echo, y un botón para callarlo fuera de Settings.
 
 Un agente de ElevenLabs pone el oído, la voz y los turnos, y le pide cada
 respuesta a BlackCode como «custom LLM» (`main/telefono.cjs`). El diseño entero
-está en `Documents\BlackCode-mockups\zac-telefono.md`; hoy está la etapa 1
-(local, sin nada en Settings).
+está en `Documents\BlackCode-mockups\zac-telefono.md`. Desde la 1.29.0 están
+las etapas 1 y 2: el endpoint, la llamada por WebSocket desde el proceso
+principal (`main/llamada.cjs`), Funnel (`main/funnel.cjs`), la tarjeta «Voice
+call» y el botón de la cabecera del chat. «Let phone act» es la etapa 3.
 
 **Las tools de una llamada solo leen.** No hay pantalla para la tarjeta de
 permiso, así que el turno corre en automático con lo mismo que una tarea sin

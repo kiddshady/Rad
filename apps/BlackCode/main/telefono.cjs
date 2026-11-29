@@ -60,7 +60,7 @@ const DOC = '_telefono';
 const PUERTO = 3840;
 // (la doc de ElevenLabs no aclara si le agrega /chat/completions a la URL que
 // se carga o la usa tal cual: se atienden las dos formas)
-const RUTAS = new Set(['/eleven/v1/chat/completions', '/eleven/chat/completions']);
+const RUTAS = new Set(['/eleven/v1/chat/completions', '/eleven/chat/completions', '/eleven/v1']);
 const CUERPO_MAX = 512 * 1024;
 const SESION_MS = 2 * 3600e3;    // una sesión que nadie cerró se olvida a las 2 h
 const RESPIRO_MS = 1500;         // lo que se espera un reintento antes de dar un turno por cortado
@@ -300,12 +300,24 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, host = '127.0
 }
 
 // ---------- La app ----------
+// Lo que la etapa 2 suma acá (zac-telefono.md): la llamada desde BlackCode
+// (main/llamada.cjs, por WebSocket con ElevenLabs), Funnel (main/funnel.cjs) y
+// lo que necesita la tarjeta «Voice call» de Settings › Integrations. El
+// documento `_telefono` guarda { activo, llave (cifrada), agenteEl, funnel }.
+// La llave del endpoint nunca llega a la interfaz: «Copy key» la pone en el
+// portapapeles desde acá, para pegarla en ElevenLabs como secreto.
+const AGENTE_EL = /^agent_[A-Za-z0-9]{8,64}$/;
+
 /**
  * @param rad      el núcleo (store, handle, send)
  * @param o.cifrar / o.descifrar  safeStorage (los de chat.cjs)
- * @param o.taller el taller del humo (datos y proveedor de mentira): el puerto lo elige el sistema
+ * @param o.taller el taller del humo (datos y proveedor de mentira): el puerto lo elige el sistema,
+ *                 ElevenLabs y Tailscale son de mentira
+ * @param o.voz    lo que devuelve voz.wire: durante una llamada, el Echo y la webcam no mandan frases
+ * @param o.llaveElevenlabs () → la llave de ElevenLabs de Settings › Providers
+ * @param o.alConversacion  (si) el punto rojo de la bandeja
  */
-function wire(rad, { cifrar, descifrar, taller = null, electron = require('electron') }) {
+function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenlabs = () => null, alConversacion = () => {}, electron = require('electron') }) {
   const leer = () => { const d = rad.store.read(DOC); return d && typeof d === 'object' ? d : {}; };
   const escribir = (d) => rad.store.write(DOC, d);
   const laLlave = () => { const d = leer(); return typeof d.llave === 'string' && d.llave ? descifrar(d.llave) : null; };
@@ -317,25 +329,156 @@ function wire(rad, { cifrar, descifrar, taller = null, electron = require('elect
     alTurno: (t) => rad.send('telefono:turno', t),
     alCortado: (t) => rad.send('telefono:cortado', t),
   });
+
+  // ---------- Funnel ----------
+  const tsFalso = taller ? require('./funnel.cjs').deMentira() : null;
+  const funnel = require('./funnel.cjs').crear({ ...(tsFalso ? { correr: tsFalso.correr } : {}), destino: `http://127.0.0.1:${PUERTO}/eleven` });
+  let fun = { disponible: false, activo: false, host: '', url: '', error: '' };
+  let funError = '';
+
+  // ---------- ElevenLabs (de mentira en el humo) ----------
+  const LLAVE_EL_FALSA = 'sk_smoke_elevenlabs';
+  let elFalso = null;
+  let baseEl = process.env.ELEVENLABS_BASE_URL || require('./llamada.cjs').API;
+  if (taller) {
+    elFalso = require('./llamada-simulado.cjs').crear({
+      llave: LLAVE_EL_FALSA,
+      agente: () => String(leer().agenteEl ?? ''),
+      endpoint: () => ({ base: `http://127.0.0.1:${tel.estado().puerto}`, llave: laLlave() }),
+    });
+  }
+  const listoEl = elFalso ? elFalso.escuchar().then((b) => { baseEl = b; }) : Promise.resolve();
+
+  // ---------- La llamada ----------
+  let sesion = null; // { conversacion, clave } de la llamada en curso
+  const ll = require('./llamada.cjs').crear({
+    base: () => baseEl,
+    llave: () => (taller ? LLAVE_EL_FALSA : llaveElevenlabs()),
+    alEvento: (tipo, d) => {
+      if (tipo === 'audio') rad.send('voz:audio', d);
+      else if (tipo === 'callar') rad.send('voz:callar', {});
+      else if (tipo === 'estado') {
+        if (d.fase === 'off' || d.fase === 'error') terminarLlamada();
+        rad.send('llamada:evento', vistaLlamada());
+      } else rad.send('llamada:evento', { ...vistaLlamada(), [tipo]: d.texto ?? '' });
+    },
+  });
+  function terminarLlamada() {
+    if (sesion) { tel.cerrarSesion(sesion.conversacion); sesion = null; }
+    voz?.enLlamada?.(false);
+    try { alConversacion(false); } catch { /* idem */ }
+  }
+  const vistaLlamada = () => { const s = ll.estado(); return { fase: s.fase, error: s.error, conversacion: s.conversacion }; };
+
   const vista = () => {
     const d = leer();
     const s = tel.estado();
-    return { activo: d.activo === true, hayLlave: typeof d.llave === 'string' && d.llave.length > 0, escuchando: s.escuchando, puerto: s.puerto, error: s.error, sesiones: s.sesiones };
+    return {
+      activo: d.activo === true, hayLlave: typeof d.llave === 'string' && d.llave.length > 0, escuchando: s.escuchando, puerto: s.puerto, error: s.error, sesiones: s.sesiones,
+      agenteEl: typeof d.agenteEl === 'string' ? d.agenteEl : '',
+      funnel: { quiere: d.funnel === true, activo: fun.activo, url: fun.url, disponible: fun.disponible, error: funError || (d.funnel === true && !fun.activo ? fun.error : '') },
+      hayLlaveEl: Boolean(taller ? LLAVE_EL_FALSA : llaveElevenlabs()),
+      llamada: vistaLlamada(),
+    };
   };
+  const avisar = () => rad.send('telefono:estado', vista());
   async function aplicar() {
     const d = leer();
     if (d.activo === true && laLlave()) await tel.escuchar();
-    else await tel.parar();
+    else { ll.colgar(); await tel.parar(); }
     return vista();
+  }
+  async function mirarFunnel() {
+    fun = await funnel.estado().catch((err) => ({ disponible: false, activo: false, host: '', url: '', error: String(err?.message ?? err) }));
+    return fun;
   }
 
   rad.handle('telefono:estado', vista);
   rad.handle('telefono:tramo', (x) => tel.tramo(x?.turno, x?.texto));
   rad.handle('telefono:fin', (x) => tel.fin(x?.turno, { colgar: x?.colgar === true, texto: typeof x?.texto === 'string' ? x.texto : '' }));
 
-  // En el humo: lo que en la etapa 2 hacen Settings y el botón de la llamada
-  // (prender, la llave, abrir una sesión), y un ElevenLabs de mentira que le
-  // pide respuestas al servidor de verdad, por HTTP.
+  // ---------- Settings ----------
+  rad.handle('telefono:guardar', async (cambio) => {
+    const c = cambio && typeof cambio === 'object' ? cambio : {};
+    const d = leer();
+    if (typeof c.agenteEl === 'string') {
+      const id = c.agenteEl.trim();
+      if (id && !AGENTE_EL.test(id)) return { ...vista(), ok: false, error: 'That does not look like an ElevenLabs agent ID (it starts with agent_).' };
+      d.agenteEl = id;
+    }
+    if (typeof c.activo === 'boolean') {
+      d.activo = c.activo;
+      // (prender sin llave: se crea una, que después se copia a ElevenLabs)
+      if (c.activo && !(typeof d.llave === 'string' && d.llave)) {
+        const blob = cifrar(nuevaClave() + nuevaClave());
+        if (!blob) return { ...vista(), ok: false, error: 'Windows could not encrypt the key, so it was not turned on.' };
+        d.llave = blob;
+      }
+    }
+    escribir(d);
+    await aplicar();
+    avisar();
+    return { ok: true, ...vista() };
+  });
+  rad.handle('telefono:llave-nueva', async () => {
+    const blob = cifrar(nuevaClave() + nuevaClave());
+    if (!blob) return { ok: false, error: 'Windows could not encrypt the key.' };
+    const d = leer();
+    d.llave = blob;
+    escribir(d);
+    await aplicar();
+    avisar();
+    return { ok: true, ...vista() };
+  });
+  // La llave al portapapeles, para pegarla en ElevenLabs (en el humo, a la vista del guion y no al portapapeles de Fran)
+  let copiada = null;
+  rad.handle('telefono:copiar', () => {
+    const k = laLlave();
+    if (!k) return false;
+    if (taller) copiada = k;
+    else electron.clipboard.writeText(k);
+    return true;
+  });
+  rad.handle('telefono:copiar-url', () => {
+    if (!fun.url) return false;
+    if (taller) copiada = fun.url;
+    else electron.clipboard.writeText(fun.url);
+    return true;
+  });
+  rad.handle('telefono:funnel', async (si) => {
+    const d = leer();
+    d.funnel = si === true;
+    escribir(d);
+    funError = '';
+    const r = si === true ? await funnel.prender() : await funnel.apagar();
+    fun = r;
+    if (r.error) funError = r.error;
+    avisar();
+    return { ok: !r.error, ...vista() };
+  });
+  rad.handle('telefono:mirar-funnel', async () => { await mirarFunnel(); return vista(); });
+
+  // ---------- La llamada ----------
+  rad.handle('llamada:empezar', async () => {
+    const d = leer();
+    if (!(d.activo === true && tel.estado().escuchando)) return { ok: false, error: 'Turn on Voice call in Settings › Integrations first.' };
+    await listoEl;
+    terminarLlamada();
+    const id = `bc-${nuevaClave().slice(0, 16)}`;
+    sesion = tel.abrirSesion({ conversacion: id, agente: agenteDeVoz() });
+    voz?.enLlamada?.(true);
+    try { alConversacion(true); } catch { /* idem */ }
+    const r = await ll.empezar({ agente: String(d.agenteEl ?? ''), sesion: sesion.conversacion, clave: sesion.clave });
+    if (!r.ok) terminarLlamada();
+    rad.send('llamada:evento', vistaLlamada());
+    return { ...r, ...vistaLlamada() };
+  });
+  rad.handle('llamada:audio', (pcm) => ll.audio(Buffer.from(pcm instanceof Uint8Array ? pcm : new Uint8Array(pcm ?? []))));
+  rad.handle('llamada:colgar', () => { ll.colgar(); terminarLlamada(); rad.send('llamada:evento', vistaLlamada()); return true; });
+  rad.handle('llamada:estado', vistaLlamada);
+
+  // En el humo: lo que en la vida real hacen ElevenLabs y Tailscale, y un
+  // ElevenLabs de mentira que le pide respuestas al endpoint de verdad, por HTTP.
   if (taller) {
     const simulado = require('./telefono-simulado.cjs');
     rad.handle('telefono:simular', async (q) => {
@@ -346,9 +489,11 @@ function wire(rad, { cifrar, descifrar, taller = null, electron = require('elect
         d.activo = true;
         d.llave = cifrar(llave);
         escribir(d);
-        return { ...(await aplicar()), llave };
+        await aplicar();
+        avisar();
+        return { ...vista(), llave };
       }
-      if (que === 'apagar') { const d = leer(); d.activo = false; escribir(d); return aplicar(); }
+      if (que === 'apagar') { const d = leer(); d.activo = false; escribir(d); await aplicar(); avisar(); return vista(); }
       if (que === 'abrir') return tel.abrirSesion({ conversacion: String(q.conversacion ?? `conv_${nuevaClave().slice(0, 10)}`), agente: typeof q.agente === 'string' ? q.agente : agenteDeVoz() });
       if (que === 'cerrar') return { ok: tel.cerrarSesion(q.conversacion) };
       if (que === 'pedir') {
@@ -356,13 +501,17 @@ function wire(rad, { cifrar, descifrar, taller = null, electron = require('elect
         if (!s.escuchando) return { error: 'not listening' };
         return simulado.pedir({ base: `http://127.0.0.1:${s.puerto}`, ...q });
       }
+      if (que === 'copiada') { const c = copiada; copiada = null; return c; }
+      if (que === 'llave') return laLlave();
+      if (que === 'tailscale') { if (typeof q.permitido === 'boolean') tsFalso.permitir(q.permitido); return { corridas: tsFalso.corridas.map((a) => a.join(' ')), cfg: tsFalso.cfg }; }
       return vista();
     });
+    rad.handle('llamada:simular', async (q) => { await listoEl; return elFalso.simular(q && typeof q === 'object' ? q : {}); });
   }
 
-  electron.app.on('before-quit', () => { tel.parar(); });
+  electron.app.on('before-quit', () => { ll.colgar(); tel.parar(); elFalso?.parar(); });
   // (recién con la app lista: antes, safeStorage no descifra la llave)
-  electron.app.whenReady().then(() => aplicar());
+  electron.app.whenReady().then(async () => { await aplicar(); await mirarFunnel(); avisar(); });
   return { tel, vista, agenteDeVoz };
 }
 

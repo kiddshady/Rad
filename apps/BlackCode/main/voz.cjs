@@ -216,6 +216,9 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   const calentarOido = () => oido().calentar();
   let cuenta = 0;
   let estabaConectado = false;
+  // ¿Hay una llamada de voz en curso (main/telefono.cjs)? Mientras dura, lo que
+  // oyen el Echo y la webcam no se le manda al agente: es la misma charla.
+  let enLlamada = false;
   const eco = require('./eco.cjs').crear({
     // (antes de conectar, el cifrado que Electron no trae: ver chacha.cjs)
     cargar: simulada ? async () => simulada.lib : async () => { await require('./chacha.cjs').instalar(); return import('esphome-client'); },
@@ -228,6 +231,8 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     calentar: () => { callar(); if (config().habla.activa) { try { habla.calentar(); } catch { /* si no arranca, se sabrá al decir */ } } return calentarOido(); },
     transcribir: (pcm) => pasarATexto(pcm),
     alFrase: (f) => {
+      // (en una llamada de voz, lo que oye el Echo es la llamada: no va al agente)
+      if (enLlamada) return;
       const c = config();
       rad.send('voz:frase', { n: ++cuenta, texto: f.texto, agente: c.agente, actua: c.actua, tardo: f.ms });
     },
@@ -263,6 +268,8 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     calentar: () => { if (config().habla.activa) { try { habla.calentar(); } catch { /* si no arranca, se sabrá al decir */ } } return calentarOido(); },
     callar,
     alFrase: (f) => {
+      // (ídem con la webcam: en una llamada, lo que oye es la llamada)
+      if (enLlamada) return;
       const c = config();
       // (`conversacion`: la interfaz avisa con `voz:micro-listo` cuando la respuesta termina de sonar)
       rad.send('voz:frase', { n: ++cuenta, texto: f.texto, agente: c.agente, actua: c.actua, tardo: f.ms, conversacion: true });
@@ -530,7 +537,9 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     const plazo = setTimeout(() => { if (grabando.delete(turno)) reject(new Error('the voice took too long')); }, 180000);
     grabando.set(turno, { partes: [], sr: 24000, resolve: (x) => { clearTimeout(plazo); resolve(x); }, reject: (err) => { clearTimeout(plazo); reject(err); } });
   });
-  return { eco, escucha, habla, vista, alCambiarLlave, alCambiarLlaveFish, hablaActiva: () => config().habla.activa, oir, grabar };
+  return { eco, escucha, habla, vista, alCambiarLlave, alCambiarLlaveFish, hablaActiva: () => config().habla.activa, oir, grabar,
+    // (al empezar una llamada, lo que estaba diciendo la voz de siempre se calla)
+    enLlamada: (si) => { enLlamada = si === true; if (enLlamada) { try { callar(); } catch { /* idem */ } } } };
 }
 
 module.exports = { wire, esLlave, DOC, VOICE_NOTE };

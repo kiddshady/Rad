@@ -1,13 +1,50 @@
 # Changelog
 
-## BlackCode, sin publicar: la llamada de voz con ElevenLabs, etapa 1 (2026-11-29)
+## BlackCode 1.29.0 (2026-11-29): la llamada de voz con ElevenLabs
 
-El cerebro de Zac para un agente de voz de ElevenLabs Agents (pedido de Fran,
-que probó los agentes de Fish y de ElevenLabs y se quedó con ElevenLabs). El
-diseño, con las decisiones de Fran, está en
-`Documents\BlackCode-mockups\zac-telefono.md`. Esta es la etapa 1: local y
-sin internet. No hay nada a la vista en Settings todavía (eso es la etapa 2,
-con el botón «Talk to Zac» y Funnel), así que no se publica sola.
+Hablarle en voz alta a Zac con un agente de ElevenLabs Agents, que pone el
+oído y la voz, mientras el cerebro sigue siendo el de BlackCode (pedido de
+Fran, que probó los agentes de Fish y de ElevenLabs y se quedó con
+ElevenLabs). El diseño, con las decisiones de Fran, está en
+`Documents\BlackCode-mockups\zac-telefono.md`. Van juntas las etapas 1 y 2.
+
+### Etapa 2: la llamada desde BlackCode
+
+- **Por WebSocket desde el proceso principal** (`main/llamada.cjs`, elegido
+  por Fran: «WebSocket propio»), en vez del SDK de ElevenLabs en la interfaz.
+  No baja nada (el SDK trae LiveKit, unos 21 MB, y pide un empaquetador) y la
+  CSP de la interfaz no se toca. Pide la URL firmada con la llave de
+  ElevenLabs de Providers (el agente es privado), manda primero la sesión y su
+  clave en `custom_llm_extra_body`, contesta los `ping`, y el audio va y
+  viene en PCM a 16 kHz. Una interrupción calla lo que sonaba.
+- **El botón de llamar en la cabecera del chat** (`renderer/llamada.js`),
+  primero del grupo de la derecha, con el ícono del teléfono: llama al agente
+  de Settings › Voice y corta; prendido mientras dura. El micrófono se abre con
+  el clic, con el cancelador de eco (la voz suena en la misma página, por
+  `habla.js`), y va de a 100 ms con el worklet de la webcam. Mientras dura la
+  llamada, el Echo y la webcam no le mandan frases al agente y la bandeja
+  lleva el punto rojo. Al cortar, un aviso.
+- **La tarjeta «Voice call» en Settings › Integrations:** prender el endpoint
+  (crea la llave si no hay), el id del agente de ElevenLabs (se valida que
+  empiece con `agent_`), Funnel, y «Copy key» / «Copy address» / «New key».
+  La llave va al portapapeles desde el proceso principal y nunca llega a la
+  interfaz.
+- **Funnel** (`main/funnel.cjs`): comparte SOLO la ruta `/eleven` hacia
+  127.0.0.1:3840 con `tailscale funnel --bg --set-path`, y la apaga igual; lo
+  demás que haya compartido queda como está. Si el tailnet no tiene Funnel o
+  HTTPS permitidos, lo dice (eso se habilita en la consola de Tailscale). La
+  dirección para ElevenLabs es `https://<equipo>.ts.net/eleven/v1`, y el
+  endpoint atiende también esa ruta tal cual.
+- Pruebas: `tools/test-blackcode-llamada.mjs` (34, de punta a punta contra un
+  ElevenLabs de mentira, `main/llamada-simulado.cjs`, que hace de su API y de
+  su WebSocket y le pide las respuestas al endpoint de verdad; probadas al
+  revés rompiendo el cuerpo extra, el pong y la interrupción) y el bloque
+  `<llamada>` del humo (la tarjeta, Funnel con un Tailscale de mentira con y
+  sin permiso, una llamada entera desde el botón; probado al revés sacando el
+  punto rojo de la bandeja). Escenas de capturas `llamada-ajustes` y
+  `llamada-boton`.
+
+### Etapa 1: el endpoint de custom LLM
 
 - **`main/telefono.cjs`: el endpoint de «custom LLM».** Habla el formato de
   OpenAI Chat Completions por SSE, como pide ElevenLabs. Escucha SOLO en

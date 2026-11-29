@@ -1512,6 +1512,10 @@
   .dm-conv-exportar { flex: none; align-self: center; margin-left: auto; }
   .dm-canvas-biblioteca + .dm-conv-exportar, .dm-conv-exportar + .dm-conv-tools { margin-left: 0; }
   .dm-nav-boton[aria-pressed='true'] { color: var(--rad-text-1); background: var(--rad-tint-press); }
+  /* (la llamada de voz: primera del grupo de la derecha; prendida mientras dura) */
+  .dm-conv-llamada { flex: none; align-self: center; margin-left: auto; }
+  .dm-conv-llamada + .dm-nav-boton { margin-left: 0; }
+  .dm-conv-llamada[aria-pressed='true'] { color: var(--rad-text-1); background: var(--rad-tint-press); }
 
   /* ---------- La terminal ---------- */
   /* El mismo panel que el canvas, en el mismo hueco: lo que cambia es lo de

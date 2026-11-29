@@ -771,6 +771,103 @@ function tarjetaMovil() {
   return tarjeta;
 }
 
+// La llamada de voz con ElevenLabs Agents (main/telefono.cjs, main/llamada.cjs,
+// zac-telefono.md). ElevenLabs pone el oído y la voz, y le pide cada respuesta
+// al endpoint de BlackCode, que escucha solo en esta PC; Funnel es la puerta
+// por la que llega. La llave del endpoint la guarda cifrada el proceso
+// principal y esta tarjeta nunca la ve: «Copy key» la pone en el portapapeles,
+// para pegarla en ElevenLabs como secreto. Apagado de fábrica.
+function tarjetaLlamada() {
+  const activa = h('input', '', { type: 'checkbox', role: 'switch', 'data-campo': 'llamada' });
+  const texto = h('span', 'dm-estado-texto rad-swap');
+  const estado = h('p', 'dm-estado', { role: 'status', 'data-estado': 'llamada' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), texto);
+  const campo = h('input', 'rad-input', { type: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: '80', placeholder: 'agent_…', 'data-campo': 'llamada-agente' });
+  const caja = h('label', 'rad-field', {}, h('span', 'rad-field-label', {}, 'ElevenLabs agent ID'), campo, h('span', 'rad-field-hint', {}, 'In ElevenLabs, on the agent’s page. Calls use your ElevenLabs key from Providers.'));
+  const funnel = h('input', '', { type: 'checkbox', role: 'switch', 'data-campo': 'llamada-funnel' });
+  const textoF = h('span', 'dm-estado-texto rad-swap');
+  const estadoF = h('p', 'dm-estado', { role: 'status', 'data-estado': 'llamada-funnel' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), textoF);
+  const copiar = h('button', 'rad-button', { type: 'button', 'data-variant': 'primary', 'data-accion': 'llamada-copiar' }, 'Copy key');
+  const copiarUrl = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-copiar-url' }, 'Copy address');
+  const nueva = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-nueva' }, 'New key');
+  const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'llamada' },
+    h('h2', 'dm-tarjeta-nombre', {}, 'Voice call'),
+    h('p', 'dm-tarjeta-instr', {}, 'Talk out loud with the agent chosen in Voice, through an ElevenLabs agent: ElevenLabs hears you and speaks, and the answers come from here, with the agent’s memory and chats. In a call its tools can only read. The call button is in the chat header.'),
+    h('label', 'rad-switch', {}, activa, h('span', 'rad-switch-track'), 'Answer ElevenLabs on this PC'),
+    estado,
+    caja,
+    h('label', 'rad-switch', {}, funnel, h('span', 'rad-switch-track'), 'Share it through Tailscale Funnel'),
+    estadoF,
+    h('p', 'dm-tarjeta-instr', {}, 'In ElevenLabs, set the agent’s LLM to Custom LLM, paste the address as its URL and the key as a secret, and turn on the custom LLM extra body.'),
+    h('div', 'dm-voz-whisper', {}, copiar, copiarUrl, nueva));
+  wireControls(tarjeta);
+
+  let v = null;
+  const poner = (nuevo) => {
+    if (nuevo && typeof nuevo === 'object' && 'activo' in nuevo) v = nuevo;
+    if (!v) return;
+    activa.checked = v.activo;
+    let tono = 'idle';
+    let dice = 'Off: ElevenLabs cannot reach this PC.';
+    if (v.activo && v.error) { tono = 'danger'; dice = v.error; }
+    else if (v.activo && v.escuchando) { tono = 'success'; dice = v.llamada?.fase === 'on' ? 'On a call now.' : `Listening on this PC only (port ${v.puerto}).`; }
+    else if (v.activo) dice = 'Starting…';
+    estado.dataset.tono = tono;
+    swapText(texto, dice);
+    if (document.activeElement !== campo) campo.value = v.agenteEl ?? '';
+    funnel.checked = v.funnel?.quiere === true;
+    let tonoF = 'idle';
+    let diceF = 'Off: nothing on this PC is reachable from the internet.';
+    if (v.funnel?.error) { tonoF = 'danger'; diceF = v.funnel.error; }
+    else if (v.funnel?.activo) { tonoF = v.activo ? 'success' : 'warning'; diceF = v.activo ? `Public at ${v.funnel.url}` : `Public at ${v.funnel.url}, but this PC is not answering.`; }
+    else if (v.funnel?.quiere) diceF = 'Starting…';
+    estadoF.dataset.tono = tonoF;
+    swapText(textoF, diceF);
+    copiar.disabled = !v.hayLlave;
+    nueva.disabled = !v.hayLlave;
+    copiarUrl.disabled = !v.funnel?.activo;
+    tarjeta.dataset.llamada = v.activo ? (v.escuchando ? 'escuchando' : 'prendido') : 'apagado';
+  };
+  const pedir = async (canal, arg) => {
+    const r = await window.rad.invoke(canal, arg).catch((err) => ({ ok: false, error: String(err?.message ?? err) }));
+    poner(r);
+    return r;
+  };
+  activa.addEventListener('change', async () => {
+    const r = await pedir('telefono:guardar', { activo: activa.checked });
+    if (!r?.ok && r?.error) toast({ text: r.error, kind: 'danger' });
+  });
+  const guardarAgente = async () => {
+    const r = await pedir('telefono:guardar', { agenteEl: campo.value });
+    setFieldError(caja, r?.ok === false ? r.error : null);
+  };
+  campo.addEventListener('change', guardarAgente);
+  funnel.addEventListener('change', async () => {
+    // (Tailscale tarda unos segundos: mientras, lo dice)
+    estadoF.dataset.tono = 'idle';
+    swapText(textoF, funnel.checked ? 'Asking Tailscale to share it…' : 'Asking Tailscale to stop sharing it…');
+    funnel.disabled = true;
+    try { await pedir('telefono:funnel', funnel.checked); } finally { funnel.disabled = false; }
+  });
+  copiar.addEventListener('click', async () => {
+    const ok = await window.rad.invoke('telefono:copiar').catch(() => false);
+    toast({ text: ok ? 'Key copied. Paste it in ElevenLabs as the custom LLM secret.' : 'There is no key to copy.', kind: ok ? 'success' : 'warning' });
+  });
+  copiarUrl.addEventListener('click', async () => {
+    const ok = await window.rad.invoke('telefono:copiar-url').catch(() => false);
+    toast({ text: ok ? 'Address copied. Paste it as the custom LLM URL.' : 'Funnel is off: there is no address yet.', kind: ok ? 'success' : 'warning' });
+  });
+  nueva.addEventListener('click', async () => {
+    const si = await confirm({ title: 'Make a new key?', text: 'ElevenLabs stops reaching this PC until you paste the new key there.', confirmLabel: 'New key' });
+    if (!si) return;
+    await pedir('telefono:llave-nueva');
+    toast({ text: 'New key ready. Copy it to ElevenLabs.', kind: 'success' });
+  });
+  window.rad.on('telefono:estado', poner);
+  window.rad.on('llamada:evento', () => { window.rad.invoke('telefono:estado').then(poner).catch(() => {}); });
+  window.rad.invoke('telefono:estado').then(poner).catch(() => {});
+  return tarjeta;
+}
+
 // La voz: darle una orden a un agente hablándole a un Atom Echo. La config y
 // la llave del Echo las guarda el proceso principal (voz.cjs): la llave entra
 // una vez, se cifra y no vuelve; acá solo se sabe si está puesta.
@@ -1788,7 +1885,7 @@ function armar() {
     providers: PROVEEDORES.map((p) => tarjetaLlave(p)),
     tools: [tarjetaTools(), tarjetaBusqueda(), tarjetaSubagentes()],
     images: [tarjetaImagenes()],
-    integrations: [tarjetaMcp(), tarjetaMovil(), tarjetaTelegram()],
+    integrations: [tarjetaMcp(), tarjetaMovil(), tarjetaTelegram(), tarjetaLlamada()],
     voice: [laVoz],
     about: [tarjetaAcerca()],
   };

@@ -1,0 +1,148 @@
+// Test de la llamada de voz de BlackCode de punta a punta, con node pelado:
+// la conexión (main/llamada.cjs) contra un ElevenLabs de mentira
+// (main/llamada-simulado.cjs) que, al «oír», le pide la respuesta al endpoint
+// de custom LLM de verdad (main/telefono.cjs). Todo en 127.0.0.1: nada sale a
+// internet y no se gastan minutos.
+// Uso: node tools/test-blackcode-llamada.mjs
+
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const APP = path.join(ROOT, 'apps', 'BlackCode');
+const telefono = require(path.join(APP, 'main', 'telefono.cjs'));
+const llamada = require(path.join(APP, 'main', 'llamada.cjs'));
+const falso = require(path.join(APP, 'main', 'llamada-simulado.cjs'));
+
+const failures = [];
+let hechas = 0;
+const ok = (nombre, cond, extra = '') => { hechas++; if (!cond) failures.push(`${nombre}${extra ? `  → ${extra}` : ''}`); };
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+async function hasta(cond, ms = 4000) { const t = Date.now(); while (Date.now() - t < ms) { if (await cond()) return true; await pausa(10); } return Boolean(await cond()); }
+
+// ---------- Los cuadros de WebSocket del de mentira ----------
+{
+  const { cuadro, leerCuadros } = falso;
+  for (const n of [5, 200, 70000]) {
+    const t = 'x'.repeat(n);
+    const { cuadros, resto } = leerCuadros(Buffer.concat([cuadro(t), cuadro('fin')]));
+    ok(`cuadros: ida y vuelta de ${n} bytes`, cuadros.length === 2 && cuadros[0].datos.toString() === t && cuadros[1].datos.toString() === 'fin' && !resto.length);
+  }
+  const partido = cuadro('hola mundo');
+  const a = leerCuadros(partido.subarray(0, 4));
+  ok('cuadros: uno a medias queda para después', a.cuadros.length === 0 && a.resto.length === 4);
+}
+
+// ---------- El endpoint de BlackCode y el «agente» ----------
+const LLAVE_EP = 'llave-del-endpoint-0123456789abcdefghijklmnopqrstuv';
+const turnos = [];
+let contestar = async (t) => { for (const x of ['Hola, ', 'acá ', 'Zac.']) { await pausa(20); ep.tramo(t.id, x); } ep.fin(t.id); };
+const ep = telefono.crear({ config: () => ({ llave: LLAVE_EP, puerto: 0 }), alTurno: (t) => { turnos.push(t); contestar(t); }, respiroMs: 200 });
+const { puerto } = await ep.escuchar();
+
+// ---------- El ElevenLabs de mentira ----------
+const LLAVE_EL = 'sk_de_mentira_elevenlabs';
+const AGENTE = 'agent_de_mentira_1';
+const el = falso.crear({ llave: LLAVE_EL, agente: AGENTE, endpoint: () => ({ base: `http://127.0.0.1:${puerto}`, llave: LLAVE_EP }) });
+const BASE_EL = await el.escuchar();
+
+// ---------- La conexión ----------
+const eventos = [];
+let llave = null;
+const ll = llamada.crear({ base: BASE_EL, llave: () => llave, alEvento: (tipo, d) => eventos.push({ tipo, ...d }) });
+const de = (tipo) => eventos.filter((x) => x.tipo === tipo);
+
+// Lo que falta, lo dice
+{
+  const r = await ll.empezar({ agente: AGENTE, sesion: 's', clave: 'c' });
+  ok('sin la llave de ElevenLabs, lo dice', !r.ok && /ElevenLabs key/.test(r.error) && ll.estado().fase === 'error', JSON.stringify(r));
+  llave = 'otra';
+  const r2 = await ll.empezar({ agente: AGENTE, sesion: 's', clave: 'c' });
+  ok('con una llave que ElevenLabs rechaza, lo dice', !r2.ok && /rejected the key/.test(r2.error), JSON.stringify(r2));
+  llave = LLAVE_EL;
+  const r3 = await ll.empezar({ agente: '', sesion: 's', clave: 'c' });
+  ok('sin el id del agente, lo dice', !r3.ok && /agent ID/.test(r3.error), JSON.stringify(r3));
+  const r4 = await ll.empezar({ agente: 'agent_que_no_existe', sesion: 's', clave: 'c' });
+  ok('con un agente que no existe, lo dice', !r4.ok && /does not know that agent/.test(r4.error), JSON.stringify(r4));
+  ok('nada de eso abrió una conexión', (await el.estado()).conexiones === 0);
+}
+
+// Una llamada de verdad
+const ses = ep.abrirSesion({ conversacion: 'bc-llamada-1', agente: 'zac' });
+{
+  const r = await ll.empezar({ agente: AGENTE, sesion: ses.conversacion, clave: ses.clave });
+  const s = ll.estado();
+  ok('la llamada arranca', r.ok && s.fase === 'on' && s.conversacion === 'conv_fake_1' && s.salida === 'pcm_16000', JSON.stringify({ r, s }));
+  const f = await el.estado();
+  ok('lo primero que viaja es la sesión, en el cuerpo extra', f.inicio?.type === 'conversation_initiation_client_data' && f.extra?.conversation_id === 'bc-llamada-1' && f.extra?.session_key === ses.clave, JSON.stringify(f.inicio));
+  ok('el ping se contesta', await hasta(async () => (await el.estado()).pongs === 1, 2000));
+  ok('la URL firmada se pidió con la llave', f.pedidosUrl >= 1);
+}
+// El micrófono va de a 100 ms
+{
+  const cien = Buffer.alloc(3200);
+  for (let i = 0; i < 3; i++) ok(`micrófono: tramo ${i + 1}`, ll.audio(cien) === true);
+  ok('micrófono: un tramo vacío no viaja', ll.audio(Buffer.alloc(0)) === false);
+  ok('micrófono: llega todo', await hasta(async () => (await el.estado()).audioBytes === 9600, 2000), String((await el.estado()).audioBytes));
+}
+// Lo que se dice: ElevenLabs le pide la respuesta a BlackCode y la «dice»
+{
+  const r = await el.simular({ que: 'decir', texto: 'Hola Zac' });
+  ok('el endpoint recibió lo dicho, de esa sesión', turnos.length === 1 && turnos[0].texto === 'Hola Zac' && turnos[0].conversacion === 'bc-llamada-1', JSON.stringify(turnos));
+  ok('ElevenLabs recibió la respuesta', r.texto === 'Hola, acá Zac.' && r.fin === 'stop', JSON.stringify(r));
+  ok('lo oído y lo dicho llegan como eventos', await hasta(() => de('oido').some((x) => x.texto === 'Hola Zac') && de('dijo').some((x) => x.texto === 'Hola, acá Zac.'), 2000));
+  ok('la voz llega como audio para reproducir', await hasta(() => de('audio').length >= 1, 2000) && de('audio').every((a) => a.sr === 16000 && typeof a.pcm === 'string' && a.pcm.length > 100), JSON.stringify(de('audio').map((a) => a.sr)));
+}
+// Le hablan encima: lo que sonaba se calla, y lo que venga es de otro turno
+{
+  const antes = de('audio').at(-1)?.turno;
+  const callados = de('callar').length;
+  await el.simular({ que: 'interrumpir' });
+  ok('interrupción: se calla', await hasta(() => de('callar').length === callados + 1, 2000));
+  await el.simular({ que: 'decir', texto: 'Otra cosa' });
+  await hasta(() => de('audio').at(-1)?.turno !== antes, 2000);
+  ok('interrupción: lo que viene después es de otro turno', de('audio').at(-1)?.turno !== antes, `${antes} → ${de('audio').at(-1)?.turno}`);
+}
+// Un ping más tarde también se contesta
+{
+  await el.simular({ que: 'ping', id: 42 });
+  ok('otro ping, otro pong', await hasta(async () => (await el.estado()).pongs === 2, 2000));
+}
+// «Gracias, Zac»: BlackCode pide end_call y ElevenLabs corta
+{
+  const r = await el.simular({ que: 'decir', texto: 'Gracias, Zac' });
+  ok('cierre: el endpoint pidió colgar', (r.toolCalls ?? []).some((t) => t.name === 'end_call'), JSON.stringify(r));
+  ok('cierre: la llamada terminó sin error', await hasta(() => ll.estado().fase === 'off', 2000) && !ll.estado().error, JSON.stringify(ll.estado()));
+  ok('cierre: no le llegó al agente', turnos.length === 2);
+  ok('cierre: el micrófono ya no viaja', ll.audio(Buffer.alloc(3200)) === false);
+}
+// Si ElevenLabs corta con un error, lo dice
+{
+  const s2 = ep.abrirSesion({ conversacion: 'bc-llamada-2' });
+  const r = await ll.empezar({ agente: AGENTE, sesion: s2.conversacion, clave: s2.clave });
+  ok('una segunda llamada abre otra conexión', r.ok && (await el.estado()).conexiones === 2 && ll.estado().conversacion === 'conv_fake_2');
+  await el.simular({ que: 'cortar', codigo: 1011, motivo: 'server error' });
+  ok('corte de ElevenLabs: lo dice', await hasta(() => ll.estado().fase === 'off' && /1011/.test(ll.estado().error), 2000), JSON.stringify(ll.estado()));
+}
+// Colgar desde BlackCode
+{
+  const s3 = ep.abrirSesion({ conversacion: 'bc-llamada-3' });
+  await ll.empezar({ agente: AGENTE, sesion: s3.conversacion, clave: s3.clave });
+  ok('tercera llamada en curso', ll.estado().fase === 'on');
+  ll.colgar();
+  ok('colgar: queda apagada', ll.estado().fase === 'off' && !ll.estado().error);
+  ok('colgar: ElevenLabs ve la conexión cerrada', await hasta(async () => (await el.estado()).abiertas === 0, 2000));
+}
+
+await el.parar();
+await ep.parar();
+
+if (failures.length) {
+  console.error(`test-blackcode-llamada: ${failures.length} de ${hechas} fallaron:`);
+  for (const f of failures) console.error(`  - ${f}`);
+  process.exit(1);
+}
+console.log(`test-blackcode-llamada: ${hechas} pruebas en verde`);
+process.exit(0);

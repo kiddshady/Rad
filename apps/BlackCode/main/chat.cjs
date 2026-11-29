@@ -361,7 +361,8 @@ function wire(rad, { llave, alConversacion }) {
   // solo en 127.0.0.1, apagado de fábrica. Ver main/telefono.cjs. En el humo el
   // puerto lo elige el sistema y un ElevenLabs de mentira le pide respuestas
   // por `telefono:simular`.
-  require('./telefono.cjs').wire(rad, { cifrar, descifrar, taller });
+  // (durante una llamada el Echo y la webcam no mandan frases, y la bandeja lleva el punto rojo)
+  require('./telefono.cjs').wire(rad, { cifrar, descifrar, taller, voz, llaveElevenlabs: () => llave.leer(rad.store, 'elevenlabs'), alConversacion });
   if (taller) rad.handle('voz:simular', (que) => ({ ...ecoDeMentira.simular(que && typeof que === 'object' ? que : {}), llaveDeMentira: ecoDeMentira.llave }));
   // generate_image: la llave de Venice (la misma de los agentes de Venice), lo
   // que el usuario eligió en Settings (el modelo y el filtro de contenido

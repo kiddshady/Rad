@@ -330,6 +330,24 @@ const SCENES = {
     const hilo = document.querySelector('.dm-hilo:not([data-rad-leaving])');
     hilo.scrollTop = hilo.scrollHeight;
     await sleep(600);`,
+  // La llamada de voz: la tarjeta de Settings con todo prendido, y el botón de la cabecera en plena llamada.
+  'llamada-ajustes': `
+    await window.rad.invoke('telefono:simular', { que: 'prender' });
+    await window.rad.invoke('telefono:guardar', { agenteEl: 'agent_4701m8jvmaqtfbqaqdhv0frvqjq9' });
+    await window.rad.invoke('telefono:funnel', true);
+    await go('ajustes');
+    await pestana('integrations');
+    view('ajustes').querySelector('[data-tarjeta="llamada"]').scrollIntoView({ block: 'center' });
+    await sleep(1200);`,
+  'llamada-boton': `
+    await window.rad.invoke('telefono:simular', { que: 'prender' });
+    await window.rad.invoke('telefono:guardar', { agenteEl: 'agent_4701m8jvmaqtfbqaqdhv0frvqjq9' });
+    const c = await charla(oraculo, 'Talking out loud', 'Hello');
+    await quietos();
+    datos.elegirChat(c.id);
+    await sleep(600);
+    document.querySelector('.dm-conv-cabeza [data-accion="llamada"]').click();
+    await sleep(1500);`,
   // La tarjeta de Settings: con qué modelo corren.
   'subagentes-ajustes': `
     datos.ponerSubagentes({ proveedor: 'anthropic', modelo: 'claude-haiku-5-5' });

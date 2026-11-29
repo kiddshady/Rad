@@ -18,6 +18,7 @@ import { montarVoz, estadoDeVoz, estadoDeHabla } from './voz.js';
 import { montarMovil } from './movil.js';
 import { montarTelegram } from './telegram.js';
 import { montarTelefono } from './telefono.js';
+import { montarLlamada } from './llamada.js';
 
 // La interfaz se arma después de leer los datos: el arranque espera.
 const release = hold();
@@ -110,6 +111,8 @@ montarTelegram();
 // llamada, y la respuesta vuelve a la llamada mientras se escribe. Ver
 // telefono.js y main/telefono.cjs.
 montarTelefono();
+// …y el botón de la cabecera del chat que llama al agente de la voz (llamada.js).
+montarLlamada();
 
 // El aviso de versión nueva (no baja nada solo, y no dice «estás al día»).
 wireUpdates({ name: 'BlackCode' });
