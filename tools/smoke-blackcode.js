@@ -1674,6 +1674,8 @@ else {
       const hiloAntes = Math.round(thread().getBoundingClientRect().width);
       const eR = escena.getBoundingClientRect();
       if (!manija || manija.getAttribute('role') !== 'separator' || nav.hasAttribute('data-estirado') || corte() !== 0) fail('navegador: la manija no está, o el panel arranca estirado (recorte ' + corte() + ')');
+      // (sin tooltip: se ilumina sola, y el «Drag to resize» le molestaba a Fran)
+      if (manija?.hasAttribute('data-rad-tip')) fail('navegador: la manija volvió a tener tooltip');
       const pintaCasa = pinta();
       const x0 = manija.getBoundingClientRect().left + 4;
       puntero('pointerdown', x0);

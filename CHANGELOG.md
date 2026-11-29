@@ -1,5 +1,13 @@
 # Changelog
 
+## BlackCode 1.32.3 (2026-11-29): la manija del browser, sin tooltip
+
+- **La manija para estirar el panel del browser ya no muestra «Drag to
+  resize»** (pedido de Fran: «es innecesario porque la manija ya se ilumina…
+  y además el tooltip ese se ve molesto»). Se sigue iluminando y manejando
+  igual; el rótulo queda solo para el lector de pantalla.
+- Pruebas: el humo falla si la manija vuelve a tener tooltip.
+
 ## BlackCode 1.32.2 (2026-11-29): las llamadas, más rápidas, más cortas y con MCP
 
 Fran: «zac piensa mucho hasta con haiku 5.5. dice a cada rato antes de decir o

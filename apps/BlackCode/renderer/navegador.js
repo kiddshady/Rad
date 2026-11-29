@@ -78,8 +78,10 @@ export function montarNavegador({ escena, turnos, router }) {
   const vacio = h('p', 'dm-nav-vacio', {}, 'Type an address above, or ask an agent with the Browser tools to open a page. You and the agent share this tab.');
   const hueco = h('div', 'dm-nav-hueco', {}, vacio, foto);
   // La manija: un separador que se arrastra, y que también se maneja con las
-  // flechas. Su rótulo sale arriba, sobre las barras: lejos de la página.
-  const manija = h('div', 'dm-nav-manija', { role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the browser', tabindex: '0', 'data-rad-tip': 'Drag to resize', 'data-rad-tip-side': 'top' }, h('span'));
+  // flechas. Sin tooltip (Fran, 29/11/2026: «es innecesario porque la manija ya
+  // se ilumina… y además el tooltip ese se ve molesto»): el rótulo queda solo
+  // para el lector de pantalla.
+  const manija = h('div', 'dm-nav-manija', { role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the browser', tabindex: '0' }, h('span'));
   // Cuánto mide el panel en el ancho de la casa: un testigo invisible con la
   // misma cuenta del CSS, para no repetir acá el 52 % ni los topes.
   const casaEl = h('div', 'dm-nav-casa', { 'aria-hidden': 'true' });
