@@ -6806,6 +6806,21 @@ await go('ajustes', 'about');
     await sim({ que: 'cerrar', conversacion: 'conv_smoke_2' });
   }
 
+  // El modelo de las llamadas (Settings › Calls): el mismo agente contesta con ese modelo, y con '' vuelve el suyo.
+  {
+    const otro = datosF.modelosDe('anthropic').find((x) => x.id !== agenteF.modelo)?.id;
+    await window.rad.invoke('telefono:guardar', { modeloLlamada: otro });
+    if ((await estadoF()).modeloLlamada !== otro) fail('telefono: no quedó guardado el modelo de las llamadas');
+    const ses3 = await sim({ que: 'abrir', conversacion: 'conv_smoke_3' });
+    const r = await pedirF({ conversacion: ses3.conversacion, clave: ses3.clave, charla: ['Which model?'] });
+    if (!r.texto.includes('- model: `' + otro + '`')) fail('telefono: con un modelo elegido para las llamadas, contestó con otro: ' + r.texto.slice(0, 200));
+    await window.rad.invoke('telefono:guardar', { modeloLlamada: '' });
+    const r2 = await pedirF({ conversacion: ses3.conversacion, clave: ses3.clave, charla: ['Which model?', r.texto, 'And now?'] });
+    if (agenteF.proveedor === 'anthropic' && !r2.texto.includes('- model: `' + agenteF.modelo + '`')) fail('telefono: sin modelo elegido no volvió el del agente: ' + r2.texto.slice(0, 200));
+    if ((await window.rad.invoke('telefono:guardar', { modeloLlamada: 'NO VALE' })).ok !== false) fail('telefono: aceptó un modelo que no es un id');
+    await sim({ que: 'cerrar', conversacion: 'conv_smoke_3' });
+  }
+
   // Cerrar la sesión: lo que siga ya no se atiende.
   {
     await sim({ que: 'cerrar', conversacion: ses.conversacion });
@@ -6881,6 +6896,7 @@ await go('ajustes', 'about');
     if (!campoL('llamada').checked || !diceL('llamada').startsWith('Listening on this PC only')) fail('llamada: la tarjeta no muestra el endpoint escuchando: «' + diceL('llamada') + '»');
     if (campoL('llamada-funnel').checked || !diceL('llamada-funnel').startsWith('Off') || !botonL('llamada-copiar-url').disabled) fail('llamada: Funnel no viene apagado: «' + diceL('llamada-funnel') + '»');
     if (campoL('llamada-agente')) fail('llamada: el id del agente de ElevenLabs sigue en Settings (va en el formulario de cada agente)');
+    if (!tarjetaL.querySelector('[data-campo="llamada-modelo"]') || !shown(tarjetaL.querySelector('[data-campo="llamada-modelo"]')).length && !tarjetaL.querySelector('[data-campo="llamada-modelo"]').textContent.includes('The agent’s own model')) fail('llamada: falta el selector «Model during calls» en Calls');
     // La llave se copia desde el proceso principal: nunca pasa por la interfaz.
     const laLlave = await simT({ que: 'llave' });
     botonL('llamada-copiar').click();

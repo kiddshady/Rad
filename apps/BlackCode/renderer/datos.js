@@ -691,13 +691,15 @@ export const modeloVe = (prov, id) => prov === 'anthropic' || modelosDe(prov).fi
 /** Manda un mensaje y abre la respuesta. Devuelve si lo mandó. `adjuntos`
  *  es { imagenes: [dataUrl], archivos: [{ name, size, content }] }: con
  *  adjuntos, el texto puede faltar. */
-export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = false, modo = null, telegram = null, telefono = false } = {}) {
+export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = false, modo = null, telegram = null, telefono = false, modelo: otroModelo = null } = {}) {
   const limpio = texto.trim();
   const imagenes = Array.isArray(adjuntos?.imagenes) ? adjuntos.imagenes : [];
   const archivos = Array.isArray(adjuntos?.archivos) ? adjuntos.archivos : [];
   const c = chat(chatId);
   if (!c || (!limpio && !imagenes.length && !archivos.length) || respuestas.has(chatId)) return false;
-  const a = agente(c.agente);
+  const suyoA = agente(c.agente);
+  // (una llamada puede ir con otro modelo, el de Settings › Calls: el mismo agente, otro motor)
+  const a = otroModelo?.modelo && modelosDe(otroModelo.proveedor).some((m) => m.id === otroModelo.modelo) ? { ...suyoA, proveedor: otroModelo.proveedor, modelo: otroModelo.modelo } : suyoA;
   // (mientras se abre su documento, un borrador que está mandando su primer mensaje ya no se descarta)
   // (hasta que el turno queda anotado en `respuestas`, más abajo)
   enviando.add(chatId);

@@ -784,6 +784,22 @@ function tarjetaLlamada() {
   const funnel = h('input', '', { type: 'checkbox', role: 'switch', 'data-campo': 'llamada-funnel' });
   const textoF = h('span', 'dm-estado-texto rad-swap');
   const estadoF = h('p', 'dm-estado', { role: 'status', 'data-estado': 'llamada-funnel' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), textoF);
+  // El modelo de las llamadas (Fran, 29/11/2026: con Opus se oían mucho los
+  // rellenos, piensa antes de contestar). Sigue siendo el mismo agente; solo
+  // cambia el motor mientras dura la llamada, y solo modelos de Anthropic.
+  const huecoModelo = h('div', 'rad-field', {}, h('span', 'rad-field-label', { id: 'dm-llamada-rotulo-modelo' }, 'Model during calls'));
+  const pistaModelo = h('span', 'rad-field-hint', {}, 'The same agent, with the same instructions, memory and tools: only the model changes while the call lasts. A faster one starts answering sooner.');
+  huecoModelo.append(pistaModelo);
+  let selModelo = null;
+  const armarModelo = () => {
+    const opciones = [{ value: '', label: 'The agent’s own model' }, ...datosApp.modelosDe('anthropic').map((m) => ({ value: m.id, label: m.nombre }))];
+    const valor = selModelo ? selModelo.value : (v?.modeloLlamada ?? '');
+    selModelo?.el.remove();
+    selModelo = createSelect({ options: opciones, value: opciones.some((o) => o.value === valor) ? valor : '', onChange: (id) => { pedir('telefono:guardar', { modeloLlamada: id }); } });
+    selModelo.el.setAttribute('aria-labelledby', 'dm-llamada-rotulo-modelo');
+    selModelo.el.dataset.campo = 'llamada-modelo';
+    huecoModelo.insertBefore(selModelo.el, pistaModelo);
+  };
   const copiar = h('button', 'rad-button', { type: 'button', 'data-variant': 'primary', 'data-accion': 'llamada-copiar' }, 'Copy key');
   const copiarUrl = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-copiar-url' }, 'Copy address');
   const nueva = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-nueva' }, 'New key');
@@ -792,6 +808,7 @@ function tarjetaLlamada() {
     h('p', 'dm-tarjeta-instr', {}, 'Talk out loud with an agent through its own ElevenLabs agent (set it in the agent’s form): ElevenLabs hears you and speaks, and the answers come from here, with the agent’s memory and chats. In a call its tools can only read. Calls and Voice never run together: during a call the Atom Echo and the microphone are paused.'),
     h('label', 'rad-switch', {}, activa, h('span', 'rad-switch-track'), 'Answer ElevenLabs on this PC'),
     estado,
+    huecoModelo,
     h('label', 'rad-switch', {}, funnel, h('span', 'rad-switch-track'), 'Share it through Tailscale Funnel'),
     estadoF,
     h('p', 'dm-tarjeta-instr', {}, 'In ElevenLabs, set each agent’s LLM to Custom LLM, paste the address as its URL and the key as a secret, and turn on the custom LLM extra body. Calls use your ElevenLabs key from Providers.'),
@@ -822,6 +839,8 @@ function tarjetaLlamada() {
     copiar.disabled = !v.hayLlave;
     nueva.disabled = !v.hayLlave;
     copiarUrl.disabled = !v.funnel?.activo;
+    if (!selModelo) armarModelo();
+    else if (selModelo.value !== (v.modeloLlamada ?? '') && datosApp.modelosDe('anthropic').some((m) => m.id === v.modeloLlamada)) selModelo.value = v.modeloLlamada ?? '';
     tarjeta.dataset.llamada = v.activo ? (v.escuchando ? 'escuchando' : 'prendido') : 'apagado';
   };
   const pedir = async (canal, arg) => {
@@ -856,6 +875,8 @@ function tarjetaLlamada() {
   });
   window.rad.on('telefono:estado', poner);
   window.rad.on('llamada:evento', () => { window.rad.invoke('telefono:estado').then(poner).catch(() => {}); });
+  // (la lista de modelos llega del proceso principal: si cambia, el selector se rearma)
+  datosApp.on('modelos', () => { if (v) armarModelo(); });
   window.rad.invoke('telefono:estado').then(poner).catch(() => {});
   return tarjeta;
 }

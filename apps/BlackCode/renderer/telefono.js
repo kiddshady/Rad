@@ -40,7 +40,8 @@ async function atender() {
   try {
     enCurso.set(c.id, { turno: t.id, enviado: new Map(), ultimo: null, dijo: false });
     porTurno.set(t.id, c.id);
-    mando = await datos.enviar(c.id, t.texto, null, { modo: 'auto', telefono: true });
+    // (con el modelo de las llamadas, si se eligió uno: el mismo agente, otro motor)
+    mando = await datos.enviar(c.id, t.texto, null, { modo: 'auto', telefono: true, modelo: t.modelo ? { proveedor: 'anthropic', modelo: t.modelo } : null });
   } catch { mando = false; } finally { mandando = false; }
   if (!mando) { enCurso.delete(c.id); porTurno.delete(t.id); fin(t.id, { texto: NO_PUDE }); }
   if (cola.length) atender();
@@ -58,7 +59,7 @@ const corrioTool = async (chatId) => (await toolsDelTurno(chatId)).length > 0;
 export function montarTelefono() {
   window.rad.on('telefono:turno', (t) => {
     if (!t || typeof t.id !== 'string' || typeof t.texto !== 'string' || !t.texto.trim()) return;
-    cola.push({ id: t.id, texto: t.texto.trim(), conversacion: String(t.conversacion ?? ''), agente: String(t.agente ?? '') });
+    cola.push({ id: t.id, texto: t.texto.trim(), conversacion: String(t.conversacion ?? ''), agente: String(t.agente ?? ''), modelo: typeof t.modelo === 'string' ? t.modelo : '' });
     atender();
   });
   // Del otro lado dejaron de escuchar: si todavía no corrió nada, se frena.

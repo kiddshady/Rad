@@ -319,10 +319,13 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   const laLlave = () => { const d = leer(); return typeof d.llave === 'string' && d.llave ? descifrar(d.llave) : null; };
   // (el agente de la llamada es el de la voz: Settings › Voice)
   const agenteDeVoz = () => { const v = rad.store.read('_voz'); return typeof v?.agente === 'string' ? v.agente : ''; };
+  // el modelo de las llamadas ('' = el del agente)
+  const modeloLlamada = () => { const m = leer().modeloLlamada; return typeof m === 'string' && /^[a-z0-9][a-z0-9.-]{0,79}$/.test(m) ? m : ''; };
 
   const tel = crear({
     config: () => ({ llave: laLlave(), puerto: taller ? 0 : PUERTO }),
-    alTurno: (t) => rad.send('telefono:turno', t),
+    // (con el modelo de las llamadas, si se eligió uno: Settings › Calls)
+    alTurno: (t) => rad.send('telefono:turno', { ...t, modelo: modeloLlamada() }),
     alCortado: (t) => rad.send('telefono:cortado', t),
   });
 
@@ -373,6 +376,7 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     return {
       activo: d.activo === true, hayLlave: typeof d.llave === 'string' && d.llave.length > 0, escuchando: s.escuchando, puerto: s.puerto, error: s.error, sesiones: s.sesiones,
       agenteEl: typeof d.agenteEl === 'string' ? d.agenteEl : '',
+      modeloLlamada: modeloLlamada(),
       funnel: { quiere: d.funnel === true, activo: fun.activo, url: fun.url, disponible: fun.disponible, error: funError || (d.funnel === true && !fun.activo ? fun.error : '') },
       hayLlaveEl: Boolean(taller ? LLAVE_EL_FALSA : llaveElevenlabs()),
       llamada: vistaLlamada(),
@@ -402,6 +406,10 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
       const id = c.agenteEl.trim();
       if (id && !AGENTE_EL.test(id)) return { ...vista(), ok: false, error: 'That does not look like an ElevenLabs agent ID (it starts with agent_).' };
       d.agenteEl = id;
+    }
+    if (typeof c.modeloLlamada === 'string') {
+      if (c.modeloLlamada && !/^[a-z0-9][a-z0-9.-]{0,79}$/.test(c.modeloLlamada)) return { ...vista(), ok: false, error: 'That is not a model.' };
+      d.modeloLlamada = c.modeloLlamada;
     }
     if (typeof c.activo === 'boolean') {
       d.activo = c.activo;

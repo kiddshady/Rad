@@ -1,5 +1,19 @@
 # Changelog
 
+## BlackCode 1.32.0 (2026-11-29): el modelo de las llamadas
+
+- **«Model during calls» en Settings › Calls** (pedido de Fran después de la
+  primera llamada de verdad: con Opus 5.5 se oían mucho los rellenos, porque
+  piensa antes de contestar). «The agent’s own model» de fábrica, o cualquiera
+  de Anthropic: es el mismo agente, con sus instrucciones, memoria y tools;
+  solo cambia el motor mientras dura la llamada (`modeloLlamada` en
+  `_telefono`, viaja con cada turno, y `datos.enviar` lo usa con `modelo`).
+- **Íconos:** el subgrupo Voice de Channels lleva la onda de Settings › Voice
+  (Channels sigue con las ondas), y el tubo de colgar es el mismo de llamar
+  girado hacia abajo, con su trazo (el de antes parecía una mancha).
+- Pruebas: en el humo, el selector en Calls y una llamada que contesta con el
+  modelo elegido y vuelve al del agente con «».
+
 ## BlackCode 1.31.0 (2026-11-29): llamar desde el celu
 
 Lo que necesita BlackCode Mobile para su botón de llamar (pedido de Fran: «no

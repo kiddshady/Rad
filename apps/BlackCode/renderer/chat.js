@@ -140,7 +140,8 @@ export function montarChat(el, { router }) {
   // recent»): lo dicho al Atom Echo o a la webcam, lo de Telegram y las
   // llamadas. Cada uno se pliega, y no ocupa lugar mientras está vacío.
   const SUBCANALES = [
-    { id: 'voz', nombre: 'Voice', icono: 'canal', es: (c) => c.voz === true },
+    // (Voice con la onda de Settings › Voice: pedido de Fran; el de Channels sigue con las ondas)
+    { id: 'voz', nombre: 'Voice', icono: 'onda', es: (c) => c.voz === true },
     { id: 'telegram', nombre: 'Telegram', icono: 'avion', es: (c) => c.canal === 'telegram' },
     { id: 'llamadas', nombre: 'Calls', icono: 'llamada', es: (c) => c.canal === 'telefono' },
   ].map((t) => {
