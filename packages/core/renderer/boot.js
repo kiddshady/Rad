@@ -20,9 +20,10 @@ const FALLBACK_MS = 2000;
 const FONTS_MAX_MS = 1500;
 const capped = (promise) => Promise.race([promise, new Promise((r) => setTimeout(r, FONTS_MAX_MS))]);
 
-// Las fuentes que eligió la app (rad.start({ fonts })). Cada una va adelante
-// de la pila de la piel, que queda de reserva. Se aplica antes de entrar,
-// con la raíz todavía invisible: el cambio no se ve.
+// Las fuentes de la app (rad.start({ fonts }), o las de fábrica de Rad). Cada
+// una va adelante de la pila de la piel, que queda de reserva; si la piel ya
+// la tiene primera, la pila queda como está. Se aplica antes de entrar, con
+// la raíz todavía invisible: el cambio no se ve.
 function loadCss(href) {
   return new Promise((resolve) => {
     const link = document.createElement('link');
@@ -42,6 +43,8 @@ async function applyFonts() {
   for (const [role, font] of chosen) {
     const name = `--rad-font-${role}`;
     const skinStack = getComputedStyle(root).getPropertyValue(name).trim();
+    const first = skinStack.split(',')[0].trim().replace(/^['"]|['"]$/g, '');
+    if (first === font.family) continue;
     root.style.setProperty(name, skinStack ? `'${font.family}', ${skinStack}` : `'${font.family}'`);
   }
   // La carga explícita: document.fonts.ready no espera a una fuente que

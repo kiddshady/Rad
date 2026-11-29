@@ -29,7 +29,8 @@ const SHAPES = {
   length: /^(0|-?\d*\.?\d+(px|rem|em|%))$/,
   duration: /^\d*\.?\d+m?s$/,
   easing: /^(linear(\(.+\))?|ease(-in|-out|-in-out)?|cubic-bezier\(.+\)|steps\(.+\))$/,
-  weight: /^[1-9]00$/,
+  // De 1 a 1000: las fuentes variables (Inter) aceptan pesos intermedios, como 550.
+  weight: /^([1-9]\d{0,2}|1000)$/,
   font: /\S/,
   shadow: /\S/,
 };

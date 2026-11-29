@@ -1,5 +1,32 @@
 # Changelog
 
+## Núcleo 0.22.0 · classic 0.7.0 · Rad 0.15.0 (2026-11-28)
+
+Inter y Roboto Mono pasan a ser las fuentes de Rad (pedido de Fran: «quiero
+setear como fuentes predeterminadas y principales Inter y Roboto Mono, igual
+que BlackCode»; eligió que valgan para todo Rad y que Classic tome también
+los tamaños de BlackCode).
+
+- **El núcleo las pone de fábrica** (`DEFAULT_FONTS` en `main/index.cjs`):
+  Inter en `ui` y `display`, Roboto Mono en `mono`, con cualquier piel. Lo
+  que nombre la app en `rad.start({ fonts })` le gana rol por rol; `false`
+  en un rol lo deja con la fuente de la piel, y `fonts: false` deja las tres
+  de la piel. Antes, sin `fonts`, iban las de la piel.
+- **Sin repetir:** si la pila de la piel ya empieza con la fuente elegida,
+  `boot.js` la deja como está (no queda `'Inter', 'Inter', …`).
+- **Classic** lista Inter y Roboto Mono primero (Segoe UI y Cascadia Mono
+  quedan de reserva), las carga en su `index.css` para andar sola con
+  `fonts: false`, y toma los tamaños y el peso que Fran eligió para Inter en
+  el typo lab de BlackCode: XS 11,5 · S 12,5 · L 14 y peso fuerte 550 (M 13
+  y XL 20 quedan).
+- `verify-skins` acepta pesos de 1 a 1000 (las fuentes variables tienen
+  intermedios, como 550).
+- **El humo de la vitrina:** la primera pasada comprueba las de fábrica en
+  cada piel (pila, una sola vez adelante, cargadas al entrar, el cuerpo en
+  Inter y la titlebar en Roboto Mono); la segunda elige `cascadia-mono` y
+  comprueba que le gana a la de fábrica sin tocar la interfaz.
+- BlackCode ya las pedía a mano: no cambia.
+
 ## BlackCode 1.26.2 (2026-11-28)
 
 Íconos nuevos en Notes, elegidos por Fran en su maqueta

@@ -39,14 +39,28 @@ function fontsRoot() {
   }
 }
 
-// La elección de fuentes de la app: rad.start({ fonts: { mono: 'roboto-mono' } }).
-// Cada id sale del catálogo de @rad/fonts; un id que no existe o que no sirve
-// para ese rol frena el arranque con la lista de los que hay, en vez de caer
-// callado a la fuente de la piel.
+// Las fuentes de Rad (core 0.22.0, pedido de Fran: «igual que BlackCode»):
+// Inter para la interfaz y los títulos, Roboto Mono para los datos. Viajan
+// con @rad/fonts, así que se ven igual en cualquier PC. Van adelante de la
+// pila de la piel, que queda de reserva.
+const DEFAULT_FONTS = { ui: 'inter', display: 'inter', mono: 'roboto-mono' };
+
+// La elección de fuentes de la app: rad.start({ fonts: { mono: 'cascadia-mono' } }).
+// Un rol que la app no nombra (o deja en null) lleva el de fábrica; con
+// `false` ese rol queda con la fuente de la piel, y `fonts: false` deja las
+// tres de la piel. Cada id sale del catálogo de @rad/fonts; un id que no
+// existe o que no sirve para ese rol frena el arranque con la lista de los
+// que hay, en vez de caer callado a la fuente de la piel.
 const FONT_ROLES = ['ui', 'display', 'mono'];
-function resolveFonts(choice = {}) {
+function resolveFonts(choice) {
   const picked = {};
-  const entries = Object.entries(choice).filter(([, id]) => id);
+  if (choice === false) return picked;
+  const merged = { ...DEFAULT_FONTS };
+  for (const [role, id] of Object.entries(choice ?? {})) {
+    if (id === false) merged[role] = null;
+    else if (id != null) merged[role] = id;
+  }
+  const entries = Object.entries(merged).filter(([, id]) => id);
   if (!entries.length) return picked;
   let catalog;
   try {

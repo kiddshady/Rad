@@ -73,7 +73,8 @@ rad.start({
     title: 'Rad',
     icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
   },
-  // La vitrina usa la mono de la piel. RAD_SHOWCASE_MONO=roboto-mono la
-  // cambia (el humo lo usa para probar la elección de fuentes).
+  // La vitrina usa las fuentes de fábrica de Rad (Inter y Roboto Mono).
+  // RAD_SHOWCASE_MONO=cascadia-mono cambia la mono (el humo lo usa para
+  // probar la elección de fuentes de una app).
   fonts: { mono: process.env.RAD_SHOWCASE_MONO || null },
 });

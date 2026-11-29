@@ -51,17 +51,20 @@
   --rad-space-5: 24px;
   --rad-space-6: 32px;
 
-  /* Tipografía: las de Windows 11, para no cargar nada. */
-  --rad-font-ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --rad-font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
-  --rad-font-mono: 'Cascadia Mono', Consolas, monospace;
-  --rad-text-xs: 11px;
-  --rad-text-s: 12px;
+  /* Tipografía: Inter y Roboto Mono, las de Rad (viajan con @rad/fonts; las
+     carga index.css). Las de Windows 11 quedan de reserva. Los tamaños y el
+     peso fuerte son los que Fran eligió para Inter en el typo lab de
+     BlackCode: Inter se ve más grande y más pesada que Segoe a igual tamaño. */
+  --rad-font-ui: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --rad-font-display: 'Inter', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --rad-font-mono: 'Roboto Mono', 'Cascadia Mono', Consolas, monospace;
+  --rad-text-xs: 11.5px;
+  --rad-text-s: 12.5px;
   --rad-text-m: 13px;
-  --rad-text-l: 15px;
+  --rad-text-l: 14px;
   --rad-text-xl: 20px;
   --rad-weight-regular: 400;
-  --rad-weight-strong: 600;
+  --rad-weight-strong: 550;
 
   /* Elevación: sombras anchas y suaves, dos capas cada una. */
   --rad-shadow-1: 0 1px 2px #00000059, 0 1px 1px #00000040;

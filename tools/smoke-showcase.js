@@ -40,13 +40,15 @@ if (marker?.pass === 1) {
   // debounce: solo llega si el cierre normal bajó lo pendiente.
   const last = await window.rad.store.read('ultimo');
   if (last?.ok !== true) fail('lo que se guardó justo antes de cerrar se perdió (before-quit no bajó lo pendiente)');
-  // Esta pasada corre con fonts: { mono: 'roboto-mono' }: la elegida va
-  // adelante y la de la piel queda de reserva.
+  // Esta pasada corre con fonts: { mono: 'cascadia-mono' }: la elegida por
+  // la app le gana a la de fábrica y va adelante de la pila de la piel; la
+  // interfaz sigue con la de fábrica (Inter).
   const mono2 = getComputedStyle(document.documentElement).getPropertyValue('--rad-font-mono').trim();
-  if (!mono2.startsWith("'Roboto Mono', 'Cascadia Mono'")) fail(`con la mono elegida, --rad-font-mono es: ${mono2}`);
+  if (!mono2.startsWith("'Cascadia Mono', ")) fail(`con la mono elegida, --rad-font-mono es: ${mono2}`);
   const code2 = document.querySelector('.rad-titlebar-sub');
-  if (!getComputedStyle(code2).fontFamily.startsWith('"Roboto Mono"')) fail(`la titlebar no usa la mono elegida: ${getComputedStyle(code2).fontFamily}`);
-  if (![...document.fonts].some((f) => f.family.replace(/["']/g, '') === 'Roboto Mono' && f.status === 'loaded')) fail('la mono elegida no estaba cargada al entrar');
+  if (!getComputedStyle(code2).fontFamily.startsWith('"Cascadia Mono"')) fail(`la titlebar no usa la mono elegida: ${getComputedStyle(code2).fontFamily}`);
+  const ui2 = getComputedStyle(document.documentElement).getPropertyValue('--rad-font-ui').trim();
+  if (!ui2.startsWith("'Inter'")) fail(`con solo la mono elegida, la interfaz perdió la de fábrica: ${ui2}`);
   data.monoElegida = mono2;
 
   // Esta pasada corre con las vistas como pestañas en la titlebar
@@ -116,9 +118,27 @@ if (marker?.pass === 1) {
   return { failures, data };
 }
 
-// Sin elección de la app, la mono es la de la piel (classic: Cascadia).
-const mono1 = getComputedStyle(document.documentElement).getPropertyValue('--rad-font-mono').trim();
-if (!mono1.startsWith("'Cascadia Mono'")) fail(`sin elección, --rad-font-mono es: ${mono1}`);
+// Sin elección de la app, van las de fábrica de Rad (core 0.22.0): Inter en la
+// interfaz y los títulos, Roboto Mono en los datos, con cualquier piel, una
+// sola vez adelante de la pila (classic ya las trae primeras) y cargadas al
+// entrar: font-display block, el texto no cambia de forma a la vista.
+{
+  const raiz = getComputedStyle(document.documentElement);
+  const pilas = { ui: "'Inter'", display: "'Inter'", mono: "'Roboto Mono'" };
+  for (const [rol, primera] of Object.entries(pilas)) {
+    const pila = raiz.getPropertyValue(`--rad-font-${rol}`).trim();
+    if (!pila.startsWith(`${primera}, `)) fail(`sin elección, --rad-font-${rol} es: ${pila}`);
+    const veces = pila.split(',').filter((f) => f.trim() === primera).length;
+    if (veces > 1) fail(`--rad-font-${rol} repite ${primera} (${veces} veces): ${pila}`);
+  }
+  const sub = document.querySelector('.rad-titlebar-sub');
+  if (!sub) fail('no está el subtítulo de la titlebar (en mono)');
+  else if (!getComputedStyle(sub).fontFamily.startsWith('"Roboto Mono"')) fail(`sin elección, la titlebar no usa Roboto Mono: ${getComputedStyle(sub).fontFamily}`);
+  if (!getComputedStyle(document.body).fontFamily.startsWith('Inter')) fail(`sin elección, el cuerpo no usa Inter: ${getComputedStyle(document.body).fontFamily}`);
+  for (const familia of ['Inter', 'Roboto Mono']) {
+    if (![...document.fonts].some((f) => f.family.replace(/["']/g, '') === familia && f.status === 'loaded')) fail(`${familia} no estaba cargada al entrar`);
+  }
+}
 
 // 0. Arranque: la raíz entró y se apagó su animación; una sola vista visible.
 if (!root.classList.contains('is-settled')) fail('la raíz no quedó asentada (falta is-settled)');
