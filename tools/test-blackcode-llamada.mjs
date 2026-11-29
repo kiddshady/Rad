@@ -62,6 +62,10 @@ const de = (tipo) => eventos.filter((x) => x.tipo === tipo);
   const r2 = await ll.empezar({ agente: AGENTE, sesion: 's', clave: 'c' });
   ok('con una llave que ElevenLabs rechaza, lo dice', !r2.ok && /rejected the key/.test(r2.error), JSON.stringify(r2));
   llave = LLAVE_EL;
+  llave = 'sk_sin_permiso';
+  const r403 = await ll.empezar({ agente: AGENTE, sesion: 's', clave: 'c' });
+  ok('con un 403, dice el porqué que da ElevenLabs', !r403.ok && /does not let this key start calls/.test(r403.error) && /missing the permission convai_write/.test(r403.error), JSON.stringify(r403));
+  llave = LLAVE_EL;
   const r3 = await ll.empezar({ agente: '', sesion: 's', clave: 'c' });
   ok('sin el id del agente, lo dice', !r3.ok && /agent ID/.test(r3.error), JSON.stringify(r3));
   const r4 = await ll.empezar({ agente: 'agent_que_no_existe', sesion: 's', clave: 'c' });
@@ -134,6 +138,25 @@ const ses = ep.abrirSesion({ conversacion: 'bc-llamada-1', agente: 'zac' });
   ll.colgar();
   ok('colgar: queda apagada', ll.estado().fase === 'off' && !ll.estado().error);
   ok('colgar: ElevenLabs ve la conexión cerrada', await hasta(async () => (await el.estado()).abiertas === 0, 2000));
+}
+
+// ---------- Funnel: el link para habilitarlo ----------
+{
+  const funnel = require(path.join(APP, 'main', 'funnel.cjs'));
+  const LINK = 'https://login.tailscale.com/f/funnel?node=abc123CNTRL';
+  const f = funnel.frase(`\nFunnel is not enabled on your tailnet.\nTo enable, visit:\n\n         ${LINK}\n`);
+  ok('funnel: sin habilitar, la frase trae el link', f === `Funnel is not enabled in your tailnet yet. Open ${LINK} to enable it, then turn this on again.`, f);
+  ok('funnel: sin tailscale, lo dice', funnel.frase('ENOENT') === 'Tailscale is not installed on this PC.');
+  // El de verdad se queda esperando con el link en pantalla: se corta apenas
+  // aparece (acá, un node que imprime el link y se queda colgado un minuto).
+  const t0 = Date.now();
+  const guion = 'console.log("Funnel is not enabled on your tailnet."); console.log("To enable, visit:"); console.log("  https://login.tailscale.com/f/funnel?node=zz9CNTRL"); setTimeout(() => {}, 60000);';
+  const r = await funnel.correrTailscale(process.execPath)(['-e', guion], { plazoMs: 20000 });
+  ok('funnel: el comando que espera se corta al ver el link', !r.ok && r.error.includes('https://login.tailscale.com/f/funnel?node=zz9CNTRL') && Date.now() - t0 < 8000, JSON.stringify({ r, ms: Date.now() - t0 }));
+  const r2 = await funnel.correrTailscale('comando-que-no-existe-xyz')(['status']);
+  ok('funnel: un comando que no existe da ENOENT', !r2.ok && r2.error === 'ENOENT', JSON.stringify(r2));
+  const ok0 = await funnel.correrTailscale(process.execPath)(['-e', 'console.log("hola")']);
+  ok('funnel: un comando que termina bien', ok0.ok && ok0.salida.trim() === 'hola', JSON.stringify(ok0));
 }
 
 await el.parar();

@@ -59,9 +59,12 @@ function crear({ fetch: f = globalThis.fetch, WebSocket: WS = globalThis.WebSock
       const r = await f(`${typeof base === 'function' ? base() : base}/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agente)}`, { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(PLAZO_MS) });
       const cuerpo = await r.json().catch(() => null);
       if (mia !== serie) return { ok: false, error: 'superseded' };
-      if (r.status === 401) throw new Error('ElevenLabs rejected the key. Check it in Settings › Providers.');
-      if (r.status === 404 || r.status === 422) throw new Error('ElevenLabs does not know that agent ID.');
-      if (!r.ok || typeof cuerpo?.signed_url !== 'string') throw new Error(`ElevenLabs did not give a call address (${r.status}).`);
+      // (lo que dice ElevenLabs, tal cual: con un 403 es lo único que dice el porqué)
+      const dice = String(cuerpo?.detail?.message ?? (typeof cuerpo?.detail === 'string' ? cuerpo.detail : cuerpo?.message ?? '')).trim().slice(0, 300);
+      if (r.status === 401) throw new Error(`ElevenLabs rejected the key. Check it in Settings › Providers.${dice ? ` (ElevenLabs: ${dice})` : ''}`);
+      if (r.status === 403) throw new Error(`ElevenLabs does not let this key start calls with that agent${dice ? `: ${dice}` : '. The key may belong to another account than the agent, or lack access to Agents'}.`);
+      if (r.status === 404 || r.status === 422) throw new Error(`ElevenLabs does not know that agent ID.${dice ? ` (ElevenLabs: ${dice})` : ''}`);
+      if (!r.ok || typeof cuerpo?.signed_url !== 'string') throw new Error(`ElevenLabs did not give a call address (${r.status}${dice ? `: ${dice}` : ''}).`);
       url = cuerpo.signed_url;
     } catch (err) {
       if (mia !== serie) return { ok: false, error: 'superseded' };

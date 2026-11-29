@@ -6885,8 +6885,8 @@ await go('ajustes', 'about');
     // Funnel: si el tailnet no lo permite, lo dice; con permiso, comparte SOLO /eleven, y se apaga.
     await simT({ que: 'tailscale', permitido: false });
     campoL('llamada-funnel').click();
-    await until(() => diceL('llamada-funnel').startsWith('Funnel is not allowed') && !campoL('llamada-funnel').disabled, 4000);
-    if (!diceL('llamada-funnel').startsWith('Funnel is not allowed') || tarjetaL.querySelector('[data-estado="llamada-funnel"]').dataset.tono !== 'danger') fail('llamada: sin permiso en el tailnet, Funnel no lo dijo: «' + diceL('llamada-funnel') + '»');
+    await until(() => diceL('llamada-funnel').startsWith('Funnel is not enabled in your tailnet yet. Open https://login.tailscale.com/f/funnel') && !campoL('llamada-funnel').disabled, 4000);
+    if (!diceL('llamada-funnel').startsWith('Funnel is not enabled in your tailnet yet. Open https://login.tailscale.com/f/funnel') || tarjetaL.querySelector('[data-estado="llamada-funnel"]').dataset.tono !== 'danger') fail('llamada: sin permiso en el tailnet, Funnel no lo dijo: «' + diceL('llamada-funnel') + '»');
     campoL('llamada-funnel').click();
     await until(() => !campoL('llamada-funnel').checked && !campoL('llamada-funnel').disabled, 4000);
     await simT({ que: 'tailscale', permitido: true });

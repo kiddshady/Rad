@@ -994,8 +994,10 @@
     display: grid;
     gap: var(--rad-space-3);
     min-height: 0;
-    /* (recorta para plegarse, pero deja ver el anillo de foco de lo de adentro) */
-    --dm-aro: calc(var(--rad-line-width) * 4);
+    /* (recorta para plegarse, pero deja ver el anillo de foco de lo de adentro,
+       y el resplandor del anillo de carga de «Reload voices»: se derrama
+       --rad-a-busy-glow para afuera, así que el aire es el doble) */
+    --dm-aro: calc(var(--rad-space-2) * 2);
     overflow: clip;
     overflow-clip-margin: padding-box var(--dm-aro);
     opacity: 0;

@@ -1419,13 +1419,15 @@ function tarjetaVoz() {
     estado11.dataset.tono = d11.tono;
     swapText(texto11, d11.texto);
     recargar11.disabled = llave.de('elevenlabs').estado !== 'lista' || v.elevenlabs?.estado === 'cargando';
-    // (el anillo va en el renglón del estado: la caja recorta para plegarse y se comería el resplandor)
-    setBusy(estado11.parentElement, con11 && v.elevenlabs?.estado === 'cargando');
+    // (el anillo va en el botón, que es redondeado: en el renglón, que no lo es,
+    // la luz dibujaba un rectángulo; Fran lo vio el 29/11/2026: «se ve raro».
+    // La caja que se pliega le deja aire al resplandor: --dm-aro en blackcode.css)
+    setBusy(recargar11, con11 && v.elevenlabs?.estado === 'cargando');
     const dFish = describirFish(v);
     estadoFish.dataset.tono = dFish.tono;
     swapText(textoFish, dFish.texto);
     recargarFish.disabled = llave.de('fishaudio').estado !== 'lista' || v.fishaudio?.estado === 'cargando';
-    setBusy(estadoFish.parentElement, conFish && v.fishaudio?.estado === 'cargando');
+    setBusy(recargarFish, conFish && v.fishaudio?.estado === 'cargando');
     tarjeta.dataset.motor = motor;
     tarjeta.dataset.voces11 = String(v.elevenlabs?.voces?.length ?? 0);
     tarjeta.dataset.vocesFish = String(v.fishaudio?.voces?.length ?? 0);

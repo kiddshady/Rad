@@ -80,6 +80,8 @@ function crear({ llave, agente, endpoint }) {
     const url = new URL(req.url, 'http://x');
     if (req.method === 'GET' && url.pathname === '/v1/convai/conversation/get-signed-url') {
       e.pedidosUrl++;
+      // (una llave sin permiso para agentes: así contesta el de verdad, con el porqué adentro)
+      if (req.headers['xi-api-key'] === 'sk_sin_permiso') { res.writeHead(403, { 'content-type': 'application/json' }); res.end('{"detail":{"status":"missing_permissions","message":"The API key you used is missing the permission convai_write to execute this operation."}}'); return; }
       if (req.headers['xi-api-key'] !== llave) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"detail":"invalid api key"}'); return; }
       if (url.searchParams.get('agent_id') !== (typeof agente === 'function' ? agente() : agente)) { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"detail":"agent not found"}'); return; }
       const firma = crypto.randomBytes(8).toString('hex');

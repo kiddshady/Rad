@@ -19,20 +19,35 @@
 // `crear` no usa Electron; el que corre `tailscale` se puede cambiar (el test y
 // el humo usan uno de mentira).
 
-const { execFile } = require('node:child_process');
+const { spawn } = require('node:child_process');
 
 const RUTA = '/eleven';
+// Si Funnel no está habilitado en el tailnet, `tailscale funnel` no falla: muestra
+// un link para habilitarlo y se queda esperando (Fran lo vio el 29/11/2026 como
+// «Command failed»). Apenas aparece el link, se corta y se le muestra.
+const LINK_FUNNEL = /https:\/\/login\.tailscale\.com\/f\/funnel\S*/;
 
 /** Corre `tailscale` con esos argumentos. → { ok, salida, error } */
 const correrTailscale = (comando = 'tailscale') => (args, { plazoMs = 20000 } = {}) => new Promise((resolve) => {
-  execFile(comando, args, { timeout: plazoMs, windowsHide: true }, (err, stdout, stderr) => {
-    resolve({ ok: !err, salida: String(stdout ?? ''), error: String(stderr || (err?.code === 'ENOENT' ? 'ENOENT' : err?.message) || '') });
-  });
+  let salida = '';
+  let error = '';
+  let listo = false;
+  const fin = (r) => { if (listo) return; listo = true; clearTimeout(reloj); resolve(r); };
+  let p;
+  try { p = spawn(comando, args, { windowsHide: true }); } catch (err) { fin({ ok: false, salida: '', error: err?.code === 'ENOENT' ? 'ENOENT' : String(err?.message ?? err) }); return; }
+  const reloj = setTimeout(() => { try { p.kill(); } catch { /* ya */ } fin({ ok: false, salida, error: error || salida || 'Tailscale did not answer in time.' }); }, plazoMs);
+  const mirar = () => { if (LINK_FUNNEL.test(salida + error)) { try { p.kill(); } catch { /* ya */ } fin({ ok: false, salida, error: salida + error }); } };
+  p.stdout.on('data', (d) => { salida += d; mirar(); });
+  p.stderr.on('data', (d) => { error += d; mirar(); });
+  p.on('error', (err) => fin({ ok: false, salida, error: err?.code === 'ENOENT' ? 'ENOENT' : String(err?.message ?? err) }));
+  p.on('close', (codigo) => fin({ ok: codigo === 0, salida, error: codigo === 0 ? '' : (error || salida || `exit ${codigo}`) }));
 });
 
 /** La frase para el usuario de un error de `tailscale funnel`. */
 function frase(error) {
   const t = String(error ?? '');
+  const link = LINK_FUNNEL.exec(t)?.[0];
+  if (link) return `Funnel is not enabled in your tailnet yet. Open ${link} to enable it, then turn this on again.`;
   if (/ENOENT/.test(t)) return 'Tailscale is not installed on this PC.';
   if (/funnel/i.test(t) && /(not (enabled|available|allowed)|attribute|policy|nodeAttrs)/i.test(t)) return 'Funnel is not allowed in your tailnet yet. Allow it (and HTTPS) in the Tailscale admin console, then try again.';
   if (/https/i.test(t) && /(not enabled|disabled|certificate)/i.test(t)) return 'HTTPS is off in your tailnet. Turn it on in the Tailscale admin console (DNS › HTTPS certificates), then try again.';
@@ -99,7 +114,8 @@ function deMentira({ host = 'umbrocore-x.tailnet-smoke.ts.net', permitido = true
         if (cfg.Web?.[sitio] && !Object.keys(cfg.Web[sitio].Handlers).length) { delete cfg.Web[sitio]; delete cfg.AllowFunnel?.[sitio]; }
         return { ok: true, salida: '', error: '' };
       }
-      if (!permitido) return { ok: false, salida: '', error: 'Funnel not available; "funnel" node attribute not set. See https://tailscale.com/s/no-funnel' };
+      // (así contesta el de verdad cuando el tailnet no lo tiene habilitado: un link, y espera)
+      if (!permitido) return { ok: false, salida: '\nFunnel is not enabled on your tailnet.\nTo enable, visit:\n\n         https://login.tailscale.com/f/funnel?node=nSmoke123CNTRL\n\n', error: '' };
       cfg.TCP = { 443: { HTTPS: true } };
       cfg.Web = { ...(cfg.Web ?? {}), [sitio]: { Handlers: { ...(cfg.Web?.[sitio]?.Handlers ?? {}), [ruta]: { Proxy: destino } } } };
       cfg.AllowFunnel = { ...(cfg.AllowFunnel ?? {}), [sitio]: true };
@@ -110,4 +126,4 @@ function deMentira({ host = 'umbrocore-x.tailnet-smoke.ts.net', permitido = true
   return { correr, corridas, cfg, permitir: (si) => { permitido = si; } };
 }
 
-module.exports = { crear, deMentira, frase, RUTA };
+module.exports = { crear, deMentira, frase, correrTailscale, RUTA };

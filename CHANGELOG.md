@@ -1,5 +1,24 @@
 # Changelog
 
+## BlackCode 1.29.1 (2026-11-29)
+
+Lo que salió de que Fran probara la 1.29.0:
+
+- **El anillo de carga de «Reload voices»** (ElevenLabs y Fish Audio, en
+  Settings › Voice) iba en el renglón del estado, que no tiene esquinas
+  redondeadas: la luz dibujaba un rectángulo y la caja que se pliega le cortaba
+  un lado (Fran: «se ve raro»). Ahora va en el botón, y la caja le deja aire al
+  resplandor (`--dm-aro`).
+- **Funnel sin habilitar en el tailnet:** `tailscale funnel` no falla, muestra
+  un link para habilitarlo y se queda esperando, y la tarjeta decía solo
+  «Command failed». Ahora `funnel.cjs` corre `tailscale` con `spawn`, corta
+  apenas aparece el link y la tarjeta lo muestra.
+- **El 403 al llamar** dice el porqué que da ElevenLabs (y, si no da ninguno,
+  que la llave puede ser de otra cuenta que el agente). Con Fran pasó eso: la
+  llave era de otro workspace que el del agente.
+- Pruebas: 6 más en `test-blackcode-llamada.mjs` (el 403 con su motivo, la
+  frase con el link, y que un `tailscale` que espera se corte al ver el link).
+
 ## BlackCode 1.29.0 (2026-11-29): la llamada de voz con ElevenLabs
 
 Hablarle en voz alta a Zac con un agente de ElevenLabs Agents, que pone el
