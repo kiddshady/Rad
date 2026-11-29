@@ -103,7 +103,11 @@ export const ICONOS = {
   // (cortar la llamada: el MISMO tubo de `llamada`, girado hacia abajo, con su
   // trazo fino. El de antes era una forma cerrada que en chico parecía una
   // mancha rellena: Fran, 29/11/2026)
-  colgar: svg('<path transform="rotate(135 8 8)" d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3a7.2 7.2 0 0 1-3.3-3.3l1.3-1.3z"/>'),
+  // Relleno, como lo pidió Fran al verlo (el mismo tubo, lleno: se lee mejor
+  // sobre el rojo del botón). El de trazo queda como `colgarTrazo`, para usar
+  // en otra cosa.
+  colgar: svg('<path transform="rotate(135 8 8)" fill="currentColor" d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3a7.2 7.2 0 0 1-3.3-3.3l1.3-1.3z"/>'),
+  colgarTrazo: svg('<path transform="rotate(135 8 8)" d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3a7.2 7.2 0 0 1-3.3-3.3l1.3-1.3z"/>'),
   externo: svg('<path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/>'),
   candado: svg('<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>'),
   // la terminal: una ventana con su prompt

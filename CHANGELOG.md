@@ -1,5 +1,12 @@
 # Changelog
 
+## BlackCode 1.32.1 (2026-11-29): el tubo de colgar, relleno
+
+- **El botón de colgar lleva el tubo relleno** (pedido de Fran: «así
+  exactamente como el nuevo que hiciste pero relleno el tubo»): la misma forma
+  girada de la 1.32.0, llena, que sobre el rojo se lee mejor que el trazo. El
+  de trazo queda en `piezas.js` como `colgarTrazo`, para usarlo en otra cosa.
+
 ## BlackCode 1.32.0 (2026-11-29): el modelo de las llamadas
 
 - **«Model during calls» en Settings › Calls** (pedido de Fran después de la
