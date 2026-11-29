@@ -70,7 +70,7 @@ const IMAGENES_MAX = 4;
 const ESPERA_MODELOS_MS = 8000;
 
 function limpiar(pedido) {
-  const { id, chat = '', agente = '', proveedor = 'anthropic', modelo, instrucciones, mensajes, tools = [], modo = 'manual', memoria = false, carpeta = '', voz = false, telegram = '' } = pedido ?? {};
+  const { id, chat = '', agente = '', proveedor = 'anthropic', modelo, instrucciones, mensajes, tools = [], modo = 'manual', memoria = false, glosario = false, carpeta = '', voz = false, telegram = '' } = pedido ?? {};
   if (typeof id !== 'string' || !id) throw new Error('[blackcode] el pedido no trae id');
   if (!RESPONDER[proveedor]) throw new Error(`[blackcode] proveedor desconocido: ${JSON.stringify(proveedor)}`);
   if (typeof modelo !== 'string' || !modelo) throw new Error('[blackcode] el pedido no trae modelo');
@@ -121,6 +121,8 @@ function limpiar(pedido) {
     modo: modo === 'auto' ? 'auto' : 'manual',
     // ¿este agente ve la memoria de la app? (lo decide la interfaz: su grupo Memory)
     memoria: memoria === true,
+    // ¿este agente sabe cómo habla el usuario? (su glosario va en el system)
+    glosario: glosario === true,
     // la carpeta de trabajo de ese chat ('' = la de inicio)
     carpeta: typeof carpeta === 'string' ? carpeta : '',
     // ¿lo último se dijo por el micrófono? (si además se contesta en voz alta, el agente lo sabe)
@@ -168,6 +170,40 @@ function wire(rad, { llave, alConversacion }) {
     leer: () => rad.store.read(DOC_SKILLS),
     escribir: (doc) => { rad.store.write(DOC_SKILLS, doc).catch(() => {}); },
     alCambiar: (aviso) => rad.send('skills:evento', { propuesta: aviso?.propuesta ?? null }),
+  });
+  // El glosario del usuario (main/glosario.cjs): un archivo suyo que va en el
+  // system de los agentes que «saben cómo habla». Qué archivo, en un
+  // documento que la interfaz no lee: le pregunta el estado por su canal.
+  const DOC_GLOSARIO = '_glosario';
+  const glosario = require('./glosario.cjs').crear({
+    leer: () => rad.store.read(DOC_GLOSARIO),
+    escribir: (doc) => rad.store.write(DOC_GLOSARIO, doc),
+  });
+  rad.handle('glosario:estado', () => glosario.estado());
+  /** Pone el glosario en el pedido de un turno o de una tarea. */
+  function ponerGlosario(pedido, sesion) {
+    const bloque = glosario.bloque();
+    if (!bloque) return;
+    if (sesion) sesion.run.glosario = bloque;
+    else pedido.instrucciones = [pedido.instrucciones, bloque].filter(Boolean).join('\n\n');
+  }
+  rad.handle('glosario:quitar', () => glosario.quitar());
+  // Elegir el archivo: el diálogo del sistema. En el taller no se abre ningún
+  // diálogo: «elige» un glosario de mentira de la corrida.
+  rad.handle('glosario:elegir', async (_que, ctx) => {
+    let ruta;
+    if (taller) {
+      ruta = path.join(taller, 'glossary.md');
+      fs.mkdirSync(taller, { recursive: true });
+      fs.writeFileSync(ruta, '<!-- written by the smoke test -->\n# Test glossary\n\n- **holi** — hello, said warmly.\n- **toy** — I am in; also short for "estoy".\n- **meno** — okay, said gently.\n', 'utf8');
+    } else {
+      const { dialog } = require('electron');
+      const opciones = { title: 'User glossary', properties: ['openFile'], filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }], ...(glosario.archivo() ? { defaultPath: glosario.archivo() } : {}) };
+      const r = ctx?.window ? await dialog.showOpenDialog(ctx.window, opciones) : await dialog.showOpenDialog(opciones);
+      if (r.canceled || !r.filePaths[0]) return { ok: false, cancelado: true };
+      ruta = r.filePaths[0];
+    }
+    return glosario.poner(ruta);
   });
   // Los chats de antes, para chat_search y chat_read: los documentos que guarda
   // la interfaz (`chats` con la lista y `chat-<id>` con los mensajes). Cada
@@ -811,6 +847,9 @@ function wire(rad, { llave, alConversacion }) {
     // Las skills: su índice va en el system del agente que puede cargarlas (la
     // tool `skill`). Sin tools no hay cómo leer el cuerpo de una, así que no va.
     if (sesion?.nombres.includes('skill')) sesion.run.skills = skills.bloque();
+    // El glosario del usuario, si el agente lo tiene prendido: con tools, en la
+    // corrida (sesion.cjs lo pone en el system); sin tools, con las instrucciones.
+    if (pedido.glosario) ponerGlosario(pedido, sesion);
     // (con dónde quedó parado el agente: la interfaz lo guarda con el chat)
     const corrio = () => (sesion ? { tools: sesion.resumen(), agotado: sesion.run.stopped === 'maxrounds', ...(typeof sesion.run.cwd === 'string' ? { carpeta: sesion.run.cwd } : {}) } : {});
 
@@ -892,6 +931,8 @@ function wire(rad, { llave, alConversacion }) {
       else if (bloque) pedido.instrucciones = [pedido.instrucciones, bloque].filter(Boolean).join('\n\n');
     }
     if (sesion?.nombres.includes('skill')) sesion.run.skills = skills.bloque();
+    // (el glosario: prendido salvo que el usuario lo haya apagado en el agente)
+    if (agente.glosario !== false) ponerGlosario(pedido, sesion);
     // (sin tools, lo que la corrida sabe de sí misma va con las instrucciones)
     if (!sesion) pedido.instrucciones = [pedido.instrucciones, herramientas.notaDeTarea].filter(Boolean).join('\n\n');
 

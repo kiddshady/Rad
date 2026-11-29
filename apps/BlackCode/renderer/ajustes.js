@@ -641,6 +641,43 @@ function tarjetaCarpeta() {
   return tarjeta;
 }
 
+// El glosario del usuario (main/glosario.cjs): un archivo suyo, con sus
+// expresiones, abreviaturas y apodos, que va en el contexto de los agentes
+// que lo tienen prendido. BlackCode no lo escribe: lo lee de nuevo cuando
+// cambia. La tarjeta no dice nada del contenido: solo la ruta y cuánto pesa.
+let refrescarGlosario = () => {};
+function tarjetaGlosario() {
+  const ruta = h('span', 'dm-carpeta-inicio rad-mono rad-swap');
+  const nota = h('p', 'dm-tarjeta-instr rad-swap', { 'data-glosario-nota': '' });
+  const elegir = h('button', 'rad-button', { type: 'button', 'data-accion': 'glosario-elegir' }, 'Choose…');
+  const quitar = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'glosario-quitar' }, 'Remove');
+  const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'glosario' },
+    h('h2', 'dm-tarjeta-nombre', {}, 'User glossary'),
+    h('p', 'dm-tarjeta-instr', {}, 'A Markdown file with the user’s own expressions, abbreviations and nicknames, so agents understand them better. Agents that know how the user talks (a switch in each agent’s form) get it in their context on every turn, also by voice and Telegram. When the file changes, the next turn reads it again.'),
+    h('div', 'dm-carpeta-inicio-fila', {}, ruta, elegir, quitar),
+    nota);
+  const poner = (e) => {
+    const hay = Boolean(e?.archivo);
+    swapText(ruta, hay ? e.archivo : 'No file chosen');
+    quitar.disabled = !hay;
+    swapText(nota, !hay ? 'Without a file, no agent gets a glossary.' : e.error ? e.error : `${e.entradas} ${e.entradas === 1 ? 'entry' : 'entries'}, about ${e.tokens.toLocaleString('en')} tokens on every turn.`);
+    tarjeta.dataset.estado = !hay ? 'vacio' : e.error ? 'error' : 'ok';
+  };
+  refrescarGlosario = () => window.rad.invoke('glosario:estado').then(poner).catch(() => {});
+  elegir.addEventListener('click', async () => {
+    const r = await window.rad.invoke('glosario:elegir').catch(() => null);
+    if (r?.cancelado) return;
+    if (!r?.ok) { toast({ text: r?.error ?? 'Could not use that file.', kind: 'danger' }); return; }
+    poner(r);
+  });
+  quitar.addEventListener('click', async () => {
+    await window.rad.invoke('glosario:quitar').catch(() => {});
+    refrescarGlosario();
+  });
+  refrescarGlosario();
+  return tarjeta;
+}
+
 // La bandeja del sistema: cerrar la ventana no cierra BlackCode, la esconde, y
 // las tareas programadas siguen corriendo. Se puede apagar.
 function tarjetaFondo() {
@@ -1665,7 +1702,7 @@ let abierto = null; // el modal, mientras está abierto
 function armar() {
   const laVoz = tarjetaVoz();
   const tarjetas = {
-    general: [tarjetaNombre(), tarjetaCarpeta(), tarjetaTitulos(), tarjetaFondo()],
+    general: [tarjetaNombre(), tarjetaCarpeta(), tarjetaGlosario(), tarjetaTitulos(), tarjetaFondo()],
     providers: PROVEEDORES.map((p) => tarjetaLlave(p)),
     tools: [tarjetaTools(), tarjetaBusqueda(), tarjetaSubagentes()],
     images: [tarjetaImagenes()],
@@ -1797,5 +1834,7 @@ export function abrirAjustes(pestana = '') {
   // cuando terminó de irse: lo de adentro vuelve a su lugar (salvo que ya esté en otro modal, reabierto mientras este se iba)
   m.removed.then(() => { taparLlaves(); if (!a.raiz.isConnected) guardado.append(a.raiz); });
   a.comprobarTodas();
+  // (el archivo pudo cambiar mientras Settings estaba cerrado)
+  refrescarGlosario();
   return m;
 }

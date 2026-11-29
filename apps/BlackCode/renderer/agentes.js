@@ -82,6 +82,14 @@ export function abrirAgente(agente = null) {
     instrucciones,
     h('span', 'rad-field-hint', {}, 'The model reads this before every chat. It can be left empty.'));
 
+  // El glosario del usuario (Settings › General): prendido de fábrica, en
+  // todos los agentes. Apagado, ese agente no lo recibe.
+  const glosario = h('input', '', { type: 'checkbox', role: 'switch', 'data-campo': 'glosario' });
+  glosario.checked = datos.conGlosario(agente);
+  const campoGlosario = h('div', 'rad-field', {},
+    h('label', 'rad-switch', {}, glosario, h('span', 'rad-switch-track'), 'Knows how the user talks'),
+    h('span', 'rad-field-hint', {}, 'Gets the user glossary from Settings (General) in its context on every turn.'));
+
   // Las tools del agente, por grupo. Un agente nuevo las trae todas prendidas;
   // apagadas, el agente solo conversa. Si el
   // modelo elegido no las acepta (pasa con varios de Venice) quedan como
@@ -110,7 +118,7 @@ export function abrirAgente(agente = null) {
     notaTools);
   ponerTools();
 
-  const form = h('form', 'dm-form', {}, campoNombre, h('div', 'dm-form-par', {}, campoProveedor, campoModelo), campoInstr, campoTools);
+  const form = h('form', 'dm-form', {}, campoNombre, h('div', 'dm-form-par', {}, campoProveedor, campoModelo), campoInstr, campoGlosario, campoTools);
   wireControls(form);
   form.addEventListener('submit', (e) => e.preventDefault());
 
@@ -126,7 +134,7 @@ export function abrirAgente(agente = null) {
       setFieldError(campoModelo, `There are no ${datos.nombreProveedor(actual)} models to choose from yet.`);
       return false;
     }
-    const valores = { nombre: nombre.value, proveedor: actual, modelo, instrucciones: instrucciones.value, tools: toolsElegidas() };
+    const valores = { nombre: nombre.value, proveedor: actual, modelo, instrucciones: instrucciones.value, tools: toolsElegidas(), glosario: glosario.checked };
     if (agente) {
       datos.editarAgente(agente.id, valores);
       resultado = datos.agente(agente.id);

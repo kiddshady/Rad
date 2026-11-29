@@ -1,5 +1,27 @@
 # Changelog
 
+## BlackCode 1.27.0 (2026-11-28)
+
+Los agentes saben cómo habla el usuario (pedido de Fran: que Zac y los demás
+entiendan las expresiones que tiene anotadas en Idiolect).
+
+- **El glosario del usuario** (`main/glosario.cjs`): en Settings › General,
+  la tarjeta «User glossary» elige un archivo markdown con sus expresiones,
+  abreviaturas y apodos. Dice cuántas entradas tiene y cuántos tokens suma
+  por turno. BlackCode no lo escribe: lo relee cuando cambia (tamaño o
+  fecha), así que algo anotado llega solo al turno siguiente.
+- **Va en el system, entero**, debajo de las instrucciones del agente. Fran
+  eligió esto contra una skill o una tool para buscar: un modelo no consulta
+  lo que no sabe que no entiende. Cambia solo cuando el usuario anota algo,
+  así que casi no rompe el caché. Llega igual por el chat, la voz, Telegram,
+  el celu, las tareas programadas y los subagentes (heredan el del padre), y
+  también a un modelo sin tools, con las instrucciones.
+- **Un interruptor por agente**, «Knows how the user talks», prendido de
+  fábrica en todos (también en los que ya existían).
+- La interfaz no dice nada del contenido ni de quién es: solo la ruta y
+  cuánto pesa.
+- Pruebas: `tools/test-blackcode-glosario.mjs` y el bloque 11m-bis del humo.
+
 ## Núcleo 0.22.0 · classic 0.7.0 · Rad 0.15.0 (2026-11-28)
 
 Inter y Roboto Mono pasan a ser las fuentes de Rad (pedido de Fran: «quiero

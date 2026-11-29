@@ -3171,6 +3171,72 @@ else {
     data.skills = 'escribir a mano, el índice en el system, cargar y listar, proponer (no queda en uso), el aviso que lleva a revisar, aprobar, un cambio con su diff, descartar, apagar, grupo apagado, importar un .md, cambiar y borrar';
   }
 
+  // 11m-bis. El glosario del usuario (main/glosario.cjs): un archivo suyo que
+  // va en el system de los agentes que lo tienen prendido. Se elige en
+  // Settings › General (en el humo, el «diálogo» deja uno de mentira con tres
+  // entradas) y se apaga por agente desde su formulario. El proveedor de
+  // mentira dice cuántas entradas le llegaron.
+  {
+    const datosM = await import('/datos.js');
+    const listo3 = async () => { await sleep(200); for (let i = 0; i < 400 && (composer.querySelector('.rad-busy') || ultimo()?.dataset.estado !== 'ok'); i++) await sleep(50); await settle(); };
+    const eco = () => ultimo()?.textContent ?? '';
+    const pregunta = async (texto) => { type(area, texto); key(area, 'Enter'); await listo3(); };
+    const chatNuevo = async () => { chatView.querySelector('[data-accion="nuevo-chat"]').click(); await settle(); };
+    const tarjetaG = () => view('ajustes')?.querySelector('[data-tarjeta="glosario"]');
+    let leyo = false;
+    try { await window.rad.store.read('_glosario'); leyo = true; } catch { /* es lo esperado */ }
+    if (leyo) fail('glosario: la interfaz pudo leer el documento reservado del glosario');
+
+    // Sin archivo no le llega nada.
+    await go('chat');
+    await chatNuevo();
+    await pregunta('Do you know how I talk?');
+    if (eco().includes('user glossary')) fail('glosario: sin archivo elegido igual le llegó un glosario');
+
+    // Elegirlo en Settings.
+    await go('ajustes', 'general');
+    if (tarjetaG()?.dataset.estado !== 'vacio' || shown(tarjetaG().querySelector('.dm-carpeta-inicio')) !== 'No file chosen') fail('glosario: la tarjeta no arranca sin archivo: ' + tarjetaG()?.dataset.estado);
+    enIngles('en Settings, con el glosario');
+    tarjetaG().querySelector('[data-accion="glosario-elegir"]').click();
+    await until(() => tarjetaG()?.dataset.estado === 'ok', 3000);
+    await settle();
+    const notaG = shown(tarjetaG().querySelector('[data-glosario-nota]'));
+    if (!/^3 entries, about \d+ tokens on every turn\.$/.test(notaG) || !shown(tarjetaG().querySelector('.dm-carpeta-inicio')).endsWith('glossary.md')) fail('glosario: elegir el archivo dejó la tarjeta en «' + notaG + '»');
+    enIngles('en Settings, con el glosario elegido');
+
+    // Le llega al agente en el turno siguiente.
+    await go('chat');
+    await chatNuevo();
+    await pregunta('holi');
+    if (!eco().includes('user glossary: 3 entries')) fail('glosario: al modelo no le llegó el glosario: ' + (/user glossary[^\n]*/.exec(eco())?.[0] ?? '(sin renglón del glosario)'));
+
+    // Se apaga desde el formulario del agente.
+    const yo = datosM.agenteActual();
+    await go('agentes');
+    cards()[datosM.listaAgentes().findIndex((a) => a.id === yo.id)].querySelector('[data-accion="editar"]').click();
+    await frame();
+    await sleep(dur('base') + 200);
+    const swG = modal()?.querySelector('input[data-campo="glosario"]');
+    if (!swG?.checked || !swG.closest('.rad-switch')?.textContent.includes('Knows how the user talks')) fail('glosario: el formulario del agente no trae el interruptor prendido');
+    enIngles('en el formulario del agente, con el glosario');
+    swG?.click();
+    primary().click();
+    await closed();
+    await settle();
+    if (datosM.agente(yo.id)?.glosario !== false) fail('glosario: apagarlo en el formulario no quedó guardado');
+    await go('chat');
+    await chatNuevo();
+    await pregunta('holi again');
+    if (eco().includes('user glossary')) fail('glosario: con el interruptor apagado igual le llegó');
+
+    // Queda como estaba: el agente prendido y sin archivo.
+    const a = datosM.agente(yo.id);
+    datosM.editarAgente(yo.id, { nombre: a.nombre, proveedor: a.proveedor, modelo: a.modelo, instrucciones: a.instrucciones, glosario: true });
+    await window.rad.invoke('glosario:quitar');
+    if ((await window.rad.invoke('glosario:estado'))?.archivo !== '') fail('glosario: quitarlo no dejó la config vacía');
+    data.glosario = 'el documento reservado, sin archivo no llega, elegirlo en Settings, la cuenta de la tarjeta, llega al turno siguiente, apagarlo en el formulario del agente, quitarlo';
+  }
+
   // 11n. La carpeta de trabajo: cada chat la suya. Un chat nuevo arranca en la
   // carpeta de inicio (Settings); si su agente se mueve, se mueve ese chat y
   // ningún otro; se ve debajo del campo para escribir y se cambia desde ahí; y
@@ -5327,7 +5393,7 @@ else {
       if (tabs.map((t) => t.textContent.trim()).join() !== 'General,Providers,Tools,Images,Integrations,Voice,About' || tabs.some((t) => !t.querySelector('svg') || t.getAttribute('role') !== 'tab')) fail('ajustes: las pestañas son «' + tabs.map((t) => t.textContent.trim()).join() + '»');
       // cada tarjeta, en su pestaña
       const donde = JSON.stringify(Object.fromEntries(paneles().map((p) => [p.dataset.tab, [...p.querySelectorAll('.dm-ajustes-pila > *')].map((t) => t.dataset.tarjeta ?? t.dataset.proveedor).join(' ')])));
-      const va = JSON.stringify({ general: 'nombre carpeta titulos fondo', providers: 'anthropic venice elevenlabs', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil telegram', voice: 'voz', about: 'acerca' });
+      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice elevenlabs', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil telegram', voice: 'voz', about: 'acerca' });
       if (donde !== va) fail('ajustes: las tarjetas quedaron repartidas así: ' + donde);
       await go('ajustes', 'general');
       await asentar();

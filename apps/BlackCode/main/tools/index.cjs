@@ -200,7 +200,7 @@ module.exports = {
     };
     // …y lo que la app recuerda del usuario: el texto lo deja en la corrida
     // quien arma el turno (chat.cjs), una vez, al empezar
-    s.sistema = (instrucciones) => sistema(instrucciones, { trabajos: trabajosVivos(), canvas: canvas(), navegador: delNavegador(), memoria: typeof s.run.memoria === 'string' ? s.run.memoria : '', skills: typeof s.run.skills === 'string' ? s.run.skills : '' });
+    s.sistema = (instrucciones) => sistema(instrucciones, { trabajos: trabajosVivos(), canvas: canvas(), navegador: delNavegador(), memoria: typeof s.run.memoria === 'string' ? s.run.memoria : '', skills: typeof s.run.skills === 'string' ? s.run.skills : '', glosario: typeof s.run.glosario === 'string' ? s.run.glosario : '' });
     return s;
   },
   // el canvas y el navegador, para los canales que usan sus paneles

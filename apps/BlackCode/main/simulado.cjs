@@ -106,6 +106,10 @@ function respuesta({ proveedor, modelo, instrucciones, mensajes, horas }, system
   // …y las skills del índice, si lo trae
   const indice = /^## Skills\n[^\n]*\n((?:- [^\n]*\n?)+)/m.exec(system)?.[1] ?? '';
   const skills = indice.split('\n').filter((l) => /^- [a-z][a-z0-9_-]*: /.test(l)).length;
+  // …y el glosario del usuario: en el system con tools, con las instrucciones sin ellas
+  const todo = `${system}\n${instrucciones}`;
+  const glosario = /^## How the user talks$([\s\S]*?)(?=^## (?!#)|$(?![\s\S]))/m.exec(todo);
+  const delGlosario = glosario ? (glosario[1].match(/^- \*\*/gm) ?? []).length : 0;
   const ultimo = mensajes.at(-1)?.texto ?? '';
   if (ultimo.startsWith('MATH')) return FORMULAS;
   return [
@@ -122,6 +126,7 @@ function respuesta({ proveedor, modelo, instrucciones, mensajes, horas }, system
     // (solo si hay algo: una memoria vacía no suma un renglón, que el humo los cuenta)
     ...(conCore || recuerdos ? [`- memory: core ${conCore ? 'yes' : 'no'}, ${recuerdos} ${recuerdos === 1 ? 'entry' : 'entries'}`] : []),
     ...(skills ? [`- skills in the list: ${skills}`] : []),
+    ...(glosario ? [`- user glossary: ${delGlosario} ${delGlosario === 1 ? 'entry' : 'entries'}`] : []),
     // (solo si el último mensaje las trae: el humo cuenta estos renglones)
     ...(mensajes.at(-1)?.imagenes?.length ? [`- images in the last message: ${mensajes.at(-1).imagenes.length}`] : []),
     ``,

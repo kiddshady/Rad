@@ -135,6 +135,8 @@ async function correrSubagente(padre, { brief, i, n, padreCall, destino, access 
     sesion.run.memoria = padre.memoria ?? '';
     // …y las skills del usuario (un hijo puede cargarlas, no proponerlas)
     sesion.run.skills = sesion.nombres.includes('skill') ? (padre.skills ?? '') : '';
+    // …y cómo habla el usuario: el padre le puede citar lo que dijo
+    sesion.run.glosario = padre.glosario ?? '';
     // el texto del hijo no sale a ningún lado: se junta por rondas, y la última
     // es el informe
     const cerrar = sesion.cerrarRonda;

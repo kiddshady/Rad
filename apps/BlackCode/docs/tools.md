@@ -649,6 +649,48 @@ el contexto y el cuerpo a pedido.
   correr. Tampoco vino que cada skill sea una tool propia (`skill_<nombre>`,
   con la lista de tools cambiando a mitad de un turno) ni `list_skills`.
 
+## El glosario del usuario
+
+Desde la 1.27.0. Un archivo markdown con las expresiones, abreviaturas y
+apodos del usuario, para que sus agentes lo entiendan. No es una tool: es
+parte del system, como la memoria. Está en `main/glosario.cjs`, sin Electron.
+
+- **De dónde sale.** BlackCode no lo escribe ni lo edita. En la PC de Fran lo
+  genera Idiolect (`S:\tools\Idiolect\data\glosario-agentes.md`, el mismo que
+  lee Claude Code sin la línea de cómo anotar con su CLI) cada vez que se anota
+  algo; sirve cualquier `.md` o `.txt`.
+- **Por qué en el system y no como skill o tool** (decisión de Fran, 28/11/2026):
+  un modelo no busca lo que no sabe que no entiende («chi», «toy», «meno» los
+  adivina sin consultar), y una skill cargada se pierde al turno siguiente (el
+  modelo no vuelve a ver lo que devolvió una tool). Va entero, con ejemplos y
+  notas: ~16.000 caracteres, unos 4.700 tokens con 81 entradas.
+- **Dónde va.** Debajo de las instrucciones del agente, antes del entorno
+  (`sistema()` en `tools/sesion.cjs`, por `run.glosario`). Sin tools, con las
+  instrucciones. Lo arma `ponerGlosario` en `chat.cjs`, una vez por turno, en
+  el turno de chat (también la voz, Telegram y el celu, que salen por
+  `chat:enviar`) y en la tarea programada. Un subagente hereda el del padre
+  (`delegar.cjs`). El que le pone nombre a un chat no lo lleva.
+- **El caché.** El archivo se relee solo si cambió su tamaño o su fecha; sin
+  cambios, el bloque es idéntico de un turno al otro y el caché del proveedor
+  lo reusa. Cambia el system solo cuando el usuario anota algo.
+- **Quién lo recibe.** Todo agente con «Knows how the user talks» prendido
+  (formulario del agente, campo `glosario`; prendido de fábrica, y un agente
+  sin el campo cuenta como prendido: `conGlosario` en `renderer/datos.js`).
+- **Lo que se le hace al texto:** se sacan los comentarios HTML y el BOM, y
+  va con un título (`## How the user talks`) y una línea que dice que es para
+  entender al usuario, no para imitarlo. Tope de 80.000 caracteres; un archivo
+  que falta, no se lee o pasa el tope deja el turno sin glosario (no falla) y
+  la tarjeta lo dice.
+- **Settings › General, «User glossary».** Elegir (el diálogo del sistema;
+  en el taller deja un glosario de mentira de tres entradas), quitar, la ruta y
+  cuántas entradas y tokens suma. La interfaz no muestra el contenido. La
+  config va en el documento reservado `_glosario` (`{ archivo }`), por los
+  canales `glosario:estado|elegir|quitar`.
+- **El proveedor de mentira** dice `- user glossary: N entries` (cuenta los
+  renglones `- **`), solo si le llegó uno.
+- **No hay** forma de que un agente proponga expresiones nuevas (Fran la dejó
+  para más adelante): para eso, en la PC de Fran, está el CLI de Idiolect.
+
 ## Los servidores MCP
 
 Desde la 0.21.0. Un servidor MCP les suma tools a los agentes. Es **código de

@@ -107,9 +107,12 @@ function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confir
     /** El system de un turno con tools: las instrucciones del agente, el
      *  entorno, y el protocolo de tools. La línea de puente va acá y no en las
      *  instrucciones, que son del usuario y se pueden reescribir enteras. */
-    sistema(instrucciones, { trabajos = '', canvas = '', navegador = '', memoria = '', skills = '' } = {}) {
+    sistema(instrucciones, { trabajos = '', canvas = '', navegador = '', memoria = '', skills = '', glosario = '' } = {}) {
       return [
         ...(instrucciones ? [instrucciones, ''] : []),
+        // cómo habla el usuario (su glosario, main/glosario.cjs). Va arriba,
+        // con lo que casi no cambia: el archivo se toca solo cuando anota algo
+        ...(glosario ? [glosario, ''] : []),
         entorno(run),
         // los jobs que siguen vivos: sobreviven al turno y al chat, y sin esta
         // lista el modelo de un chat nuevo no sabe que dejó algo corriendo

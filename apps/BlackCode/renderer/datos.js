@@ -315,6 +315,9 @@ export function ponerImagenes(cambio) {
   imagenesDoc.patch({ modelo: typeof cambio?.modelo === 'string' ? cambio.modelo : ahora.modelo, modeloEdicion: typeof cambio?.modeloEdicion === 'string' ? cambio.modeloEdicion : ahora.modeloEdicion, filtro: typeof cambio?.filtro === 'boolean' ? cambio.filtro : ahora.filtro });
   avisar('ajustes');
 }
+/** ¿Ese agente sabe cómo habla el usuario? Prendido salvo que se lo apague en
+ *  su formulario (los de antes de la 1.27.0 no tienen el campo: prendido). */
+export const conGlosario = (a) => a?.glosario !== false;
 /** ¿Ese agente ve la memoria de la app? Es su grupo Memory: prendido, además
  *  de poder anotar y leer, la tiene en su contexto. */
 export const conMemoria = (a) => toolsDe(a).some((t) => t === 'remember' || t === 'recall');
@@ -378,17 +381,17 @@ export const listaAgentes = () => agentes.get().lista;
 export const agente = (id) => listaAgentes().find((a) => a.id === id) ?? null;
 export const agenteActual = () => agente(ui.get().agente) ?? listaAgentes()[0];
 
-export function crearAgente({ nombre, proveedor: prov, modelo, instrucciones, tools = [] }) {
-  const nuevo = { id: nuevoId(), nombre: nombre.trim(), proveedor: prov, modelo, instrucciones: instrucciones.trim(), tools: [...tools], creado: Date.now() };
+export function crearAgente({ nombre, proveedor: prov, modelo, instrucciones, tools = [], glosario = true }) {
+  const nuevo = { id: nuevoId(), nombre: nombre.trim(), proveedor: prov, modelo, instrucciones: instrucciones.trim(), tools: [...tools], glosario: glosario !== false, creado: Date.now() };
   agentes.update((v) => { v.lista.push(nuevo); return v; });
   avisar('agentes');
   return nuevo;
 }
 
-export function editarAgente(id, { nombre, proveedor: prov, modelo, instrucciones, tools }) {
+export function editarAgente(id, { nombre, proveedor: prov, modelo, instrucciones, tools, glosario }) {
   agentes.update((v) => {
     const a = v.lista.find((x) => x.id === id);
-    if (a) Object.assign(a, { nombre: nombre.trim(), proveedor: prov, modelo, instrucciones: instrucciones.trim(), ...(tools ? { tools: [...tools] } : {}) });
+    if (a) Object.assign(a, { nombre: nombre.trim(), proveedor: prov, modelo, instrucciones: instrucciones.trim(), ...(tools ? { tools: [...tools] } : {}), ...(typeof glosario === 'boolean' ? { glosario } : {}) });
     return v;
   });
   avisar('agentes');
@@ -712,6 +715,8 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
       // la memoria de la app: la ve el agente que tiene prendido su grupo
       // Memory, también si su modelo no acepta tools
       memoria: conMemoria(a),
+      // cómo habla el usuario: su glosario, si hay uno elegido en Settings
+      glosario: conGlosario(a),
       // dónde está parado este chat
       carpeta: carpetaDe(chatId),
       // se dijo por el micrófono (si se contesta en voz alta, el agente lo sabe)
