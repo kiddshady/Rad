@@ -1822,21 +1822,21 @@
   .dm-nav-url { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--rad-text-1); font: inherit; font-size: var(--rad-text-s); user-select: text; }
   .dm-nav-url::placeholder { color: var(--rad-text-3); }
   /* En la página en blanco no hay candado: no ocupa lugar (se come también el
-     hueco que lo separa) y la invitación va centrada en la barra, entera. Lo
-     que se escribe arranca a la izquierda, como siempre. Pedido de Fran,
-     30/11/2026: corrida 21 px, «Search or type an addres» quedaba cortada.
-     Con el foco, el cursor centrado caía encima de la invitación: al enfocar,
-     la invitación se funde y RECIÉN después la alineación pasa a la izquierda
-     (text-align es discreto: con allow-discrete espera la demora); al salir,
-     vuelve centrada en el acto y la invitación aparece fundiéndose. */
+     hueco que lo separa) y la invitación arranca a la izquierda, como en
+     Chrome (Fran, 30/11/2026: centrada «se ve raro»; antes, corrida 21 px,
+     «Search or type an addres» quedaba cortada). Al enfocar con el puntero, la
+     invitación se funde y el cursor aparece recién al terminar, para no caer
+     encima de la «S». */
   .dm-nav-direccion:not([data-con-pagina]) .dm-nav-candado { width: 0; margin-right: calc(var(--rad-space-2) * -1); overflow: hidden; }
-  /* (y el cursor no se ve hasta que la alineación cambió: en el video de Fran se
-     veía centrado los dos primeros cuadros del fundido) */
-  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url { caret-color: var(--rad-text-1); transition: text-align 0s linear var(--rad-dur-fast) allow-discrete, caret-color 0s linear var(--rad-dur-fast); }
-  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:not(:focus) { caret-color: transparent; transition: text-align 0s allow-discrete, caret-color 0s; }
-  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:placeholder-shown:not(:focus) { text-align: center; }
+  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url { caret-color: var(--rad-text-1); transition: caret-color 0s linear var(--rad-dur-fast); }
+  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:not(:focus) { caret-color: transparent; transition: caret-color 0s; }
   .dm-nav-url::placeholder { transition: color var(--rad-dur-fast) var(--rad-ease-out); }
   .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:focus::placeholder { color: transparent; transition: color var(--rad-dur-fast) var(--rad-ease-in); }
+  /* Pestaña nueva: arranca parada en la barra, sin la invitación y con el
+     cursor ya (Fran, 30/11/2026: la frase un instante y después el cursor «se
+     ve raro»). Lo pone navegador.js un par de cuadros al hacer clic. */
+  .dm-nav-direccion[data-al-toque] .dm-nav-url:focus { transition: none; }
+  .dm-nav-direccion[data-al-toque] .dm-nav-url:focus::placeholder { transition: none; }
   /* recargar y parar ocupan el mismo botón y se relevan */
   .dm-nav-recargar { display: grid; }
   .dm-nav-recargar > * { grid-area: 1 / 1; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out); }

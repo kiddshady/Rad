@@ -385,7 +385,17 @@ export function montarNavegador({ escena, turnos, router }) {
   // ---------- Los controles ----------
   boton.addEventListener('click', () => (abierto() ? cerrar() : abrir()));
   bCerrar.addEventListener('click', cerrar);
-  bNueva.addEventListener('click', async () => { pintar(await pedir('browser:tab-new')); url.focus(); });
+  // Pestaña nueva: la barra queda vacía y enfocada en el mismo cuadro del clic,
+  // antes de que conteste el main (que pinte cuando llegue no pisa lo que se
+  // escribe). Sin la invitación ni su fundido: el cursor de una.
+  bNueva.addEventListener('click', async () => {
+    barraUrl.setAttribute('data-al-toque', '');
+    barraUrl.removeAttribute('data-con-pagina');
+    url.value = '';
+    url.focus();
+    try { pintar(await pedir('browser:tab-new')); }
+    finally { requestAnimationFrame(() => requestAnimationFrame(() => barraUrl.removeAttribute('data-al-toque'))); }
+  });
   bAtras.addEventListener('click', () => pedir('browser:back'));
   bAdelante.addEventListener('click', () => pedir('browser:forward'));
   bRecargar.addEventListener('click', () => pedir(estado.loading ? 'browser:stop' : 'browser:reload'));
@@ -398,7 +408,13 @@ export function montarNavegador({ escena, turnos, router }) {
     if (r?.ok === false) toast({ text: `Could not open that: ${r.error ?? 'not a valid address'}`, kind: 'danger' });
     else url.blur();
   });
-  url.addEventListener('focus', () => { url.value = sinPagina(estado.url) ? '' : estado.url; url.select(); });
+  // (con una pestaña nueva en camino, `estado` es todavía la anterior: la barra
+  // queda vacía, no con su dirección)
+  url.addEventListener('focus', () => {
+    if (barraUrl.hasAttribute('data-al-toque')) return;
+    url.value = sinPagina(estado.url) ? '' : estado.url;
+    url.select();
+  });
   url.addEventListener('blur', () => { url.value = paraLaBarra(estado.url); });
   url.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); url.blur(); } });
   bEstrella.addEventListener('click', async () => {

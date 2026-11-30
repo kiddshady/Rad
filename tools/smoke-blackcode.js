@@ -1638,7 +1638,25 @@ else {
     for (let i = 0; i < 60 && !String((await estadoNav())?.url).endsWith('/'); i++) await sleep(50);
     if (String((await estadoNav())?.url) !== SMOKE_URL) fail('navegador: Atrás no volvió a la primera página: ' + (await estadoNav())?.url);
     nav.querySelector('[data-accion="nav-nueva"]').click();
+    // La barra queda vacía y con el cursor en el mismo cuadro del clic, sin la
+    // dirección de la anterior (el foco la rellenaba con la de la pestaña que
+    // seguía activa) ni la invitación fundiéndose (Fran, 30/11/2026). La
+    // invitación va a la izquierda, como en Chrome: nada centrado.
+    {
+      const u = nav.querySelector('.dm-nav-url');
+      // Sin el foco de Windows, Chromium no dispara `focus` al enfocar por
+      // código, y es ese evento el que rellenaba la barra: se lo manda a mano.
+      if (!document.hasFocus()) u.dispatchEvent(new FocusEvent('focus'));
+      if (document.activeElement !== u || u.value !== '') fail('navegador: la pestaña nueva no deja la barra vacía y con el foco al toque (foco en «' + document.activeElement?.className + '», barra «' + u.value + '»)');
+      // (el :focus en vivo solo con la ventana al frente: ver la trampa del humo)
+      if (document.hasFocus()) {
+        const ph = getComputedStyle(u, '::placeholder');
+        if (ph.color !== 'rgba(0, 0, 0, 0)' || parseFloat(ph.transitionDuration) > 0) fail('navegador: en la pestaña nueva la invitación se ve o se funde (' + ph.color + ', ' + ph.transitionDuration + ')');
+      }
+      if (getComputedStyle(u).textAlign === 'center') fail('navegador: la barra en blanco quedó centrada');
+    }
     await until(() => tabsN().length === 2 && tabsN()[1].getAttribute('aria-selected') === 'true' && hueco.hasAttribute('data-vacio'), 4000);
+    if (nav.querySelector('.dm-nav-url').value !== '') fail('navegador: al llegar la pestaña nueva la barra dice «' + nav.querySelector('.dm-nav-url').value + '»');
     if (tabsN().length !== 2 || tabsN()[1].getAttribute('aria-selected') !== 'true') fail('navegador: la pestaña nueva no quedó abierta y activa (' + tabsN().length + ' pestañas)');
     if (!hueco.hasAttribute('data-vacio')) fail('navegador: una pestaña en blanco no muestra su texto de ayuda');
     tabsN()[1].querySelector('.dm-nav-tab-x').click();
