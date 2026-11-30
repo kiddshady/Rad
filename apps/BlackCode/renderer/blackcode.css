@@ -1824,9 +1824,16 @@
   /* En la página en blanco no hay candado: no ocupa lugar (se come también el
      hueco que lo separa) y la invitación va centrada en la barra, entera. Lo
      que se escribe arranca a la izquierda, como siempre. Pedido de Fran,
-     30/11/2026: corrida 21 px, «Search or type an addres» quedaba cortada. */
+     30/11/2026: corrida 21 px, «Search or type an addres» quedaba cortada.
+     Con el foco, el cursor centrado caía encima de la invitación: al enfocar,
+     la invitación se funde y RECIÉN después la alineación pasa a la izquierda
+     (text-align es discreto: con allow-discrete espera la demora); al salir,
+     vuelve centrada en el acto y la invitación aparece fundiéndose. */
   .dm-nav-direccion:not([data-con-pagina]) .dm-nav-candado { width: 0; margin-right: calc(var(--rad-space-2) * -1); overflow: hidden; }
-  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:placeholder-shown { text-align: center; }
+  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url { transition: text-align 0s linear var(--rad-dur-fast) allow-discrete; }
+  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:placeholder-shown:not(:focus) { text-align: center; transition: text-align 0s allow-discrete; }
+  .dm-nav-url::placeholder { transition: color var(--rad-dur-fast) var(--rad-ease-out); }
+  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:focus::placeholder { color: transparent; transition: color var(--rad-dur-fast) var(--rad-ease-in); }
   /* recargar y parar ocupan el mismo botón y se relevan */
   .dm-nav-recargar { display: grid; }
   .dm-nav-recargar > * { grid-area: 1 / 1; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out); }
