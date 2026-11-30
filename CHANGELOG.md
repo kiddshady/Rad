@@ -1,5 +1,21 @@
 # Changelog
 
+## BlackCode 1.32.7 (2026-11-30): en una llamada, los emojis no se dicen
+
+Una llamada de Fran con Zac en Venice (GLM-5.3 Flash), grabada con OBS y leída
+con el archivo de tiempos de la 1.32.4: Zac escribió «Dale, dejame que agarre mi
+mazo. 🔮», la voz leyó el emoji como «Deep», y pegado a la oración ElevenLabs
+la dijo recién en el segundo intento. Después leyó la skill de tarot y estuvo
+17 s sin escribir nada: ElevenLabs cortó («Generating the LLM response took
+too long»).
+
+- **Lo que va a la voz pierde los emojis** y lo que los arma (tono de piel,
+  banderas, la unión de una familia). El chat los guarda igual.
+- Fuera de BlackCode, en el agente de ElevenLabs: el plazo por intento
+  (`cascade_timeout_seconds`) pasó de 4 a 8 s, con el OK de Fran. GLM tarda
+  3,4–3,5 s en la primera palabra y, con el viaje por Funnel, los 4 s se
+  pasaban en todos los turnos. Con 8 s el tope total queda en unos 24 s.
+
 ## BlackCode 1.32.6 (2026-11-30): el tubo de llamar, y About con autor
 
 - **El tubo de llamar (la cabecera del chat, Channels › Calls) es simétrico**,
