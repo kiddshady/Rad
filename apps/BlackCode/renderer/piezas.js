@@ -106,8 +106,13 @@ export const ICONOS = {
   // Relleno, como lo pidió Fran al verlo (el mismo tubo, lleno: se lee mejor
   // sobre el rojo del botón). El de trazo queda como `colgarTrazo`, para usar
   // en otra cosa.
-  colgar: svg('<path transform="rotate(135 8 8)" fill="currentColor" d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3a7.2 7.2 0 0 1-3.3-3.3l1.3-1.3z"/>'),
-  colgarTrazo: svg('<path transform="rotate(135 8 8)" d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3a7.2 7.2 0 0 1-3.3-3.3l1.3-1.3z"/>'),
+  // Simétrico (30/11/2026, elegido por Fran en S:\mockups\BlackCode\tubo-colgar.html):
+  // el tubo de `llamada` tiene las puntas distintas (cortes de 2,82 y 4,03) y el
+  // arco de adentro con otro centro que el de afuera, y girado se veía torcido.
+  // Este es la punta fina espejada sobre la otra, con los dos arcos concéntricos,
+  // y bajado 0,81 para que quede en el centro del botón.
+  colgar: svg('<path transform="translate(0 .81) rotate(135 8 8)" fill="currentColor" d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3A7.15 7.15 0 0 1 5.4 6.4l1.3-1.3z"/>'),
+  colgarTrazo: svg('<path transform="translate(0 .81) rotate(135 8 8)" d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3A7.15 7.15 0 0 1 5.4 6.4l1.3-1.3z"/>'),
   externo: svg('<path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/>'),
   candado: svg('<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>'),
   // la terminal: una ventana con su prompt
