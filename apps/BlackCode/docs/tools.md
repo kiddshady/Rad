@@ -273,6 +273,16 @@ Un navegador de verdad, en un panel, que comparten el usuario y el agente.
   app instalada que arranca sin él se relanza una vez con él
   (`apps/BlackCode/main.cjs`). Las scrollbars de la app no cambian: las dibuja
   el núcleo, y una con estilo nunca es flotante.
+- **Las de las páginas con estilo propio también son flotantes** (desde la
+  1.32.11). El flag solo alcanza a las barras sin estilo: las que la página
+  dibuja con `::-webkit-scrollbar`, como las de Drive y Gmail, seguían siendo
+  clásicas. El preload de las páginas (`chrome-preload.cjs`) busca las que
+  ocupan un carril y les pone `scrollbar-width: thin`, que hace que Chromium
+  ignore el estilo. Busca por medida y no con un CSS para todas: así no
+  aparecen las que la página escondió a propósito (los carruseles) ni cambian
+  las normales. Lo que la página agrega o muestra se revisa en el mismo cuadro,
+  antes de dibujarse, y una vez cada medio segundo pasa una revisión entera de
+  respaldo. Lo prueba `tools/test-blackcode-barras.mjs`.
 - Con `screenshot: true`, `browser_read` le manda al modelo una foto de la
   página, si el modelo ve (igual que `screen_capture`).
 

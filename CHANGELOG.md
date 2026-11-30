@@ -1,5 +1,21 @@
 # Changelog
 
+## BlackCode 1.32.11 (2026-11-30): las scrollbars de Drive, flotantes
+
+- **Las barras que las páginas dibujan con su propio estilo ahora también son
+  flotantes.** La de abajo de Drive, con carril blanco y pulgar gris, «se ve
+  horrenda»: el flag de las flotantes no alcanza a las que tienen
+  `::-webkit-scrollbar`. El preload de las páginas busca las que ocupan un
+  carril y las pasa a la flotante de Chromium (`scrollbar-width: thin`). Las
+  que la página escondió a propósito y las que ya eran flotantes no se tocan.
+- **Desde el primer cuadro.** La primera versión revisaba medio segundo
+  después del último cambio, y en Drive la fea se veía un segundo. Ahora lo que
+  la página agrega o muestra se revisa antes de que se dibuje. Una página
+  pesada que cambia de clase en cada cuadro no se nota más lenta (medido:
+  225 cuadros en 3 s contra 227 sin el preload). Fran: «quedaron perfectas!
+  arrancan directo».
+- Test nuevo, `tools/test-blackcode-barras.mjs`, en `npm test`.
+
 ## BlackCode 1.32.10 (2026-11-30): la barra del browser, a la izquierda
 
 - **«Search or type an address» va a la izquierda**, como en Chrome: centrada
