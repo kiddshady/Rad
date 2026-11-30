@@ -69,6 +69,13 @@ const TURNO_TOPE_MS = 10 * 60e3; // un turno que nunca terminó se cierra solo
 // habla en castellano: por eso no va en inglés como la interfaz.
 const NO_ATIENDE = 'Esta línea no atiende.';
 const NO_PUDE = 'No pude contestarte eso.';
+// Un turno que lleva ESPERA_MS sin decir nada dice una de estas (hasta tres por
+// turno). ElevenLabs da un intento por fallado si no le llega nada nuevo en su
+// plazo (`cascade_timeout_seconds`, 8 s desde el 30/11/2026), y al tercero corta
+// la llamada: con GLM-5.3 Flash pasó a mitad de una respuesta, 20 s pensando
+// después de leer una skill. Con esto nunca pasan 8 s callado.
+const ESPERA_MS = 6000;
+const ESPERAS = ['Sigo con esto.', 'Ya casi.', 'Un toque más.'];
 // Lo que se le dice al agente en un turno que vino de la llamada.
 const PHONE_NOTE = '[Voice call] The user is talking to you out loud in a live voice call: what they said was transcribed automatically (it may have small mistakes), and everything you write is read aloud by a text-to-speech voice as it arrives. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it: no markdown, no lists, no code, no URLs, no emoji; write numbers, units and abbreviations the way they are said. In this call your own tools can only read: you cannot change files or run commands on the PC (if the user asks for that, tell them it has to be done from BlackCode on the PC). The tools of connected services (MCP servers) work as usual: use them when asked. Before a tool that may take a while, say a few words, so the call is not silent. When the user says goodbye or the conversation is over, call hang_up and say a short goodbye.';
 
@@ -95,7 +102,7 @@ const ofreceColgar = (tools) => Array.isArray(tools) && tools.some((t) => (t?.fu
  * @param {Function} o.alTurno  ({ id, conversacion, agente, texto, n }) un turno nuevo para el agente
  * @param {Function} o.alCortado ({ id }) del otro lado dejaron de escuchar un turno que no terminó
  */
-function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () => {}, host = '127.0.0.1', respiroMs = RESPIRO_MS, ahora = Date.now } = {}) {
+function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () => {}, host = '127.0.0.1', respiroMs = RESPIRO_MS, esperaMs = ESPERA_MS, ahora = Date.now } = {}) {
   const sesiones = new Map(); // conversación → { clave, agente, nace, turnos: Map(n → turno) }
   const porId = new Map();    // id del turno → turno
   const e = { escuchando: false, puerto: 0, error: '', pedidos: 0, rechazados: 0, turnos: 0 };
@@ -160,19 +167,35 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
   // ---------- Los turnos ----------
   function nuevoTurno(s, conversacion, n, texto) {
     // (`nace`, `intentos`, `marcas`, `primerTramo`: los tiempos del turno, ver medir)
-    const t = { id: `t${++serie}-${nuevaClave().slice(0, 6)}`, conversacion, n, texto, tramos: [], fin: null, oyentes: new Set(), cortado: false, reloj: null, respiro: null, nace: ahora(), intentos: 1, marcas: [], primerTramo: null };
+    // (`ultimo`, `esperas`, `vigia`: el relleno de un turno callado, ver vigilar)
+    const t = { id: `t${++serie}-${nuevaClave().slice(0, 6)}`, conversacion, n, texto, tramos: [], fin: null, oyentes: new Set(), cortado: false, reloj: null, respiro: null, nace: ahora(), intentos: 1, marcas: [], primerTramo: null, ultimo: ahora(), esperas: 0, vigia: null };
     s.turnos.set(n, t);
     porId.set(t.id, t);
     t.reloj = setTimeout(() => { if (!t.fin) { decir1(t, NO_PUDE); terminar(t, {}); } }, TURNO_TOPE_MS);
     t.reloj.unref?.();
+    t.vigia = setInterval(() => vigilar(t), Math.max(50, Math.min(500, esperaMs / 4)));
+    t.vigia.unref?.();
     e.turnos++;
     return t;
   }
   const decir1 = (t, texto) => {
     if (t.primerTramo == null) t.primerTramo = ahora() - t.nace;
+    t.ultimo = ahora();
     t.tramos.push(texto);
     for (const res of t.oyentes) decir(res, texto);
   };
+  // El turno lleva esperaMs sin decir nada (ni el modelo ni un relleno): dice
+  // una de ESPERAS. Si lo último quedó a mitad de una oración, la corta con
+  // puntos suspensivos antes, para que no se pegue. Uno cortado no rellena.
+  function vigilar(t) {
+    if (t.fin || t.cortado) { clearInterval(t.vigia); return; }
+    if (ahora() - t.ultimo < esperaMs || t.esperas >= ESPERAS.length) return;
+    const antes = t.tramos.join('');
+    const pegado = antes && !/[.!?…:;]\s*$/.test(antes);
+    const frase = ESPERAS[t.esperas++];
+    marcar(t, 'espera');
+    decir1(t, `${pegado ? '… ' : antes && !/\s$/.test(antes) ? ' ' : ''}${frase} `);
+  }
   // Los tiempos de un turno, en ms desde que llegó el primer pedido de ElevenLabs:
   // sus reintentos, lo que marca la interfaz (cuándo salió al modelo, su primer
   // texto, cada tool y su fin, el relleno) y el primer pedazo que se le mandó.
@@ -188,6 +211,7 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     t.fin = { colgar: colgar === true };
     clearTimeout(t.reloj);
     clearTimeout(t.respiro);
+    clearInterval(t.vigia);
     for (const res of t.oyentes) cerrarRespuesta(res, t.fin);
     t.oyentes.clear();
     medir(t);

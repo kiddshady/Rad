@@ -213,6 +213,30 @@ ok('parado no atiende', despues.status === 0 && Boolean(despues.error), JSON.str
   await a.parar();
 }
 
+// Un turno callado dice un relleno cada `esperaMs` (hasta tres), para que
+// ElevenLabs no lo dé por fallado y corte la llamada (con GLM-5.3 Flash: 20 s
+// pensando a mitad de una respuesta, 30/11/2026).
+{
+  let responde = async () => {};
+  const c = telefono.crear({ config: () => ({ llave: LLAVE, puerto: 0 }), alTurno: (t) => responde(t), esperaMs: 120, respiroMs: 200 });
+  const { puerto: pc } = await c.escuchar();
+  const sc = c.abrirSesion({ conversacion: 'conv_espera' });
+  const pe = (charla) => pedir({ base: `http://127.0.0.1:${pc}`, llave: LLAVE, conversacion: 'conv_espera', clave: sc.clave, charla });
+  // callado del todo un buen rato: tres rellenos y no más, y después la respuesta
+  responde = async (t) => { await pausa(900); c.tramo(t.id, 'Listo.'); c.fin(t.id); };
+  const r1 = await pe(['uno']);
+  ok('espera: tres rellenos y la respuesta', r1.texto === 'Sigo con esto. Ya casi. Un toque más. Listo.', JSON.stringify(r1.texto));
+  // a mitad de una oración: la corta antes de rellenar, y la respuesta sigue después
+  responde = async (t) => { c.tramo(t.id, 'Las luces quedaron'); await pausa(200); c.tramo(t.id, ' en magenta.'); c.fin(t.id); };
+  const r2 = await pe(['uno', 'x', 'dos']);
+  ok('espera: a mitad de una oración la corta con puntos suspensivos', r2.texto.startsWith('Las luces quedaron… Sigo con esto. ') && r2.texto.endsWith('en magenta.'), JSON.stringify(r2.texto));
+  // uno que contesta a tiempo no dice nada de más
+  responde = async (t) => { await pausa(40); c.tramo(t.id, 'Hola.'); c.fin(t.id); };
+  const r3 = await pe(['uno', 'x', 'dos', 'x', 'tres']);
+  ok('espera: a tiempo, sin relleno', r3.texto === 'Hola.', JSON.stringify(r3.texto));
+  await c.parar();
+}
+
 if (failures.length) {
   console.error(`test-blackcode-telefono: ${failures.length} de ${hechas} fallaron:`);
   for (const f of failures) console.error(`  - ${f}`);

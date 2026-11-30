@@ -164,6 +164,18 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
   const convo = mensajes.map((m) => (m.rol === 'user' && m.imagenes?.length
     ? { role: 'user', content: [{ type: 'text', text: String(m.texto ?? '').trim() ? m.texto : 'Look at this image.' }, ...m.imagenes.map((u) => ({ type: 'image_url', image_url: { url: u } }))] }
     : { role: m.rol, content: m.texto }));
+  // Un turno de una LLAMADA de voz (main/telefono.cjs): lo que el modelo piensa
+  // es silencio en la llamada. GLM-5.3 Flash pensó 20 s después de leer una
+  // skill y ElevenLabs cortó (30/11/2026). Va sin razonar (`reasoning.enabled:
+  // false`, lo que recomienda la doc de Venice; un modelo que no puede dejar de
+  // razonar lo ignora) y con el mismo recordatorio corto que el de Anthropic al
+  // final de lo que dijo el usuario: sin él, GLM contestaba con emojis.
+  const enLlamada = Boolean(sesion?.run?.telefono);
+  const u = convo[convo.length - 1];
+  if (enLlamada && u?.role === 'user') {
+    const recordatorio = require('./anthropic.cjs').RECORDATORIO_LLAMADA;
+    u.content = Array.isArray(u.content) ? [...u.content, { type: 'text', text: recordatorio }] : `${u.content}\n\n${recordatorio}`;
+  }
   const system = conTools ? sesion.sistema(instrucciones) : instrucciones;
   if (system) convo.unshift({ role: 'system', content: system });
 
@@ -178,6 +190,7 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
       stream: true,
       stream_options: { include_usage: true },
       venice_parameters: { include_venice_system_prompt: false, strip_thinking_response: true },
+      ...(enLlamada ? { reasoning: { enabled: false } } : {}),
     };
     if (conTools && !final) body.tools = sesion.paraOpenAI();
 

@@ -148,13 +148,13 @@ const pedido = (modelo, extra = {}) => ({
   mensajes: [{ rol: 'user', texto: 'hola' }, { rol: 'assistant', texto: 'buenas' }, { rol: 'user', texto: 'seguí' }],
   ...extra,
 });
-const correr = async (p, { abortAfter, con = responder, key = KEY } = {}) => {
+const correr = async (p, { abortAfter, con = responder, key = KEY, sesion = null } = {}) => {
   const control = new AbortController();
   const textos = [];
   let pensando = 0;
   if (abortAfter) setTimeout(() => control.abort(), abortAfter);
   try {
-    const fin = await con(p, { key, signal: control.signal, onTexto: (t) => textos.push(t), onPensando: () => { pensando++; } });
+    const fin = await con(p, { key, signal: control.signal, onTexto: (t) => textos.push(t), onPensando: () => { pensando++; }, ...(sesion ? { sesion } : {}) });
     return { fin, textos, pensando };
   } catch (err) {
     return { err, textos, pensando };
@@ -290,6 +290,21 @@ const aVenice ={ con: deVenice.responder, key: KEY_VENICE };
   check(b.stream_options?.include_usage === true, 'venice: no pidió el uso');
   check(req.headers.authorization === `Bearer ${KEY_VENICE}`, 'venice: la llave no viajó en Authorization');
   check(!JSON.stringify(b).includes(KEY_VENICE) && !req.url.includes(KEY_VENICE), 'venice: la llave viajó en la dirección o en el cuerpo');
+  check(b.reasoning === undefined, 'venice: un turno común le apagó el razonamiento');
+}
+
+// 7b. Un turno de una llamada de voz: sin razonar (es silencio en la llamada) y
+//     con el recordatorio corto al final de lo que dijo el usuario. El chat
+//     guardado no cambia.
+{
+  mode = 'ok';
+  const p = pedido('alfa-2');
+  await correr(p, { ...aVenice, sesion: { run: { telefono: { actuar: false } } } });
+  const b = seen.at(-1).body;
+  check(b.reasoning?.enabled === false, `venice: en una llamada no apagó el razonamiento: ${JSON.stringify(b.reasoning)}`);
+  const ultimo = b.messages.at(-1);
+  check(ultimo.role === 'user' && ultimo.content.startsWith('seguí') && ultimo.content.includes('Voice call') && ultimo.content.includes('no emoji'), `venice: en una llamada el recordatorio no fue al final: ${JSON.stringify(ultimo)}`);
+  check(p.mensajes.at(-1).texto === 'seguí', 'venice: el recordatorio se metió en el chat guardado');
 }
 
 // 8. Sin instrucciones no manda un system vacío.

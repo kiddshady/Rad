@@ -255,4 +255,5 @@ function bloqueDeImagen(dataUrl) {
   return m ? { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } } : null;
 }
 
-module.exports = { responder, comprobar, MODELOS, MODELO_INICIAL };
+// (RECORDATORIO_LLAMADA: lo usa también venice.cjs, para que los dos digan lo mismo)
+module.exports = { responder, comprobar, MODELOS, MODELO_INICIAL, RECORDATORIO_LLAMADA };
