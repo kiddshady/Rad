@@ -282,9 +282,14 @@ function tarjetaAcerca() {
   const datos = h('dl', 'dm-datos');
   const fila = (k, v) => datos.append(h('dt', '', {}, k), h('dd', 'rad-mono', {}, v));
   fila('BlackCode', window.rad.app?.version ?? '');
+  // (quién la hizo, como firma Fran lo que publica; pedido suyo, 30/11/2026)
+  fila('Author', 'Kidd Shady · Umbrovex Systems');
   fila('Rad core', window.rad.core?.version ?? '');
   fila('Skin', window.rad.skin?.name ?? '');
-  fila('Providers', llave.simulado() ? 'Simulated (uses no API)' : PROVEEDORES.map((p) => p.nombre).join(' and '));
+  // (una lista como se dice: «Anthropic, Venice, ElevenLabs and Fish Audio», no
+  // «A and B and C and D», que era lo que salía al sumar proveedores; Fran, 30/11/2026.
+  // en-GB: sin la coma antes del «and» que pone en-US)
+  fila('Providers', llave.simulado() ? 'Simulated (uses no API)' : new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(PROVEEDORES.map((p) => p.nombre)));
 
   const rotulo = h('span', 'rad-swap');
   const boton = h('button', 'rad-button', { type: 'button', 'data-accion': 'actualizar' }, rotulo);

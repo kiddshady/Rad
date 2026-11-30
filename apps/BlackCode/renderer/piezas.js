@@ -99,7 +99,10 @@ export const ICONOS = {
   // (lo que llegó de Telegram: un avión de papel, el de un mensaje que se manda)
   avion: svg('<path d="M13.75 2.25 2.25 6.9l4.6 1.95 1.95 4.9z"/><path d="M13.75 2.25 6.85 8.85"/>'),
   // (lo dicho en una llamada de voz: el tubo de un teléfono)
-  llamada: svg('<path d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3a7.2 7.2 0 0 1-3.3-3.3l1.3-1.3z"/>'),
+  // Simétrico desde el 30/11/2026, como `colgar` (pedido de Fran, para que hagan
+  // juego): la punta fina espejada sobre la otra y los arcos concéntricos. Sin
+  // girar, su caja ya está centrada en (8, 8): no lleva corrimiento.
+  llamada: svg('<path d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3A7.15 7.15 0 0 1 5.4 6.4l1.3-1.3z"/>'),
   // (cortar la llamada: el MISMO tubo de `llamada`, girado hacia abajo, con su
   // trazo fino. El de antes era una forma cerrada que en chico parecía una
   // mancha rellena: Fran, 29/11/2026)
