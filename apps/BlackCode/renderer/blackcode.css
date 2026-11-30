@@ -1830,8 +1830,11 @@
      (text-align es discreto: con allow-discrete espera la demora); al salir,
      vuelve centrada en el acto y la invitación aparece fundiéndose. */
   .dm-nav-direccion:not([data-con-pagina]) .dm-nav-candado { width: 0; margin-right: calc(var(--rad-space-2) * -1); overflow: hidden; }
-  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url { transition: text-align 0s linear var(--rad-dur-fast) allow-discrete; }
-  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:placeholder-shown:not(:focus) { text-align: center; transition: text-align 0s allow-discrete; }
+  /* (y el cursor no se ve hasta que la alineación cambió: en el video de Fran se
+     veía centrado los dos primeros cuadros del fundido) */
+  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url { caret-color: var(--rad-text-1); transition: text-align 0s linear var(--rad-dur-fast) allow-discrete, caret-color 0s linear var(--rad-dur-fast); }
+  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:not(:focus) { caret-color: transparent; transition: text-align 0s allow-discrete, caret-color 0s; }
+  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:placeholder-shown:not(:focus) { text-align: center; }
   .dm-nav-url::placeholder { transition: color var(--rad-dur-fast) var(--rad-ease-out); }
   .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:focus::placeholder { color: transparent; transition: color var(--rad-dur-fast) var(--rad-ease-in); }
   /* recargar y parar ocupan el mismo botón y se relevan */
