@@ -30,7 +30,7 @@ import { toast } from '/@core/toast.js';
 import { openModal, confirm } from '/@core/modal.js';
 import { wireScroll } from '/@core/scroll.js';
 import { wireControls } from '/@core/controls.js';
-import { ms, swapText } from '/@core/motion.js';
+import { ms, swapText, raf2 } from '/@core/motion.js';
 import { h, icono } from './piezas.js';
 
 const pedir = (canal, ...args) => window.rad.invoke(canal, ...args);
@@ -136,7 +136,18 @@ export function montarNavegador({ escena, turnos, router }) {
       if (capa) {
         const jpeg = await pedir('browser:freeze').catch(() => null);
         if (turno !== turnoEclipse) return;
-        if (jpeg) { foto.src = jpeg; hueco.setAttribute('data-foto', ''); }
+        if (jpeg) {
+          // La foto tiene que estar PINTADA antes de apagar la capa, no solo
+          // puesta: un src recién cambiado todavía no se decodificó, y la capa
+          // se apagaba sobre un hueco vacío. Era el «pestañeo» de un cuadro
+          // que vio Fran al abrir los bookmarks (30/11/2026, medido en su video).
+          foto.src = jpeg;
+          await foto.decode().catch(() => {});
+          if (turno !== turnoEclipse) return;
+          hueco.setAttribute('data-foto', '');
+          await raf2();
+          if (turno !== turnoEclipse) return;
+        }
       }
       eclipsado = true;
       aplicarCapa();
