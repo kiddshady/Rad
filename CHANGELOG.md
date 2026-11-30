@@ -1,5 +1,25 @@
 # Changelog
 
+## BlackCode 1.32.8 (2026-11-30): la llamada aguanta a un modelo que piensa mucho
+
+Otra llamada de Fran con GLM-5.3 Flash, leída con el archivo de tiempos: «iba
+re bien y de la nada se cortó». Zac leyó una skill (BlackCode dijo «Dale, un
+segundo.», el arreglo de la 1.32.4) y GLM pensó 20 s sin escribir nada.
+ElevenLabs no recibió nada nuevo en tres intentos de 8 s y cortó.
+
+- **En una llamada, Venice no razona.** Lo que piensa un modelo es silencio en
+  la llamada: el turno va con `reasoning: { enabled: false }` (lo que recomienda
+  la documentación de Venice; un modelo que no puede dejar de razonar lo
+  ignora). Fuera de las llamadas, GLM piensa como siempre.
+- **Y lleva el mismo recordatorio que Anthropic** al final de lo que dijo el
+  usuario (una a tres frases dichas, sin listas ni emojis): con Venice faltaba.
+- **Un turno que pasa 6 s sin decir nada dice un relleno**: «Sigo con esto.»,
+  «Ya casi.», «Un toque más.» (hasta tres por turno). Si lo último quedó a mitad
+  de una oración, primero la corta con puntos suspensivos. Así nunca pasan los
+  8 s que ElevenLabs espera, sea cual sea el modelo.
+- Pruebas: el proveedor de Venice manda eso solo en una llamada; el teléfono
+  rellena, corta la oración y no rellena un turno que contesta a tiempo.
+
 ## BlackCode 1.32.7 (2026-11-30): en una llamada, los emojis no se dicen
 
 Una llamada de Fran con Zac en Venice (GLM-5.3 Flash), grabada con OBS y leída
