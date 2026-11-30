@@ -1,5 +1,16 @@
 # Changelog
 
+## BlackCode 1.32.10 (2026-11-30): la barra del browser, a la izquierda
+
+- **«Search or type an address» va a la izquierda**, como en Chrome: centrada
+  se veía rara. Sin página, el candado sigue sin ocupar lugar.
+- **Una pestaña nueva arranca con el cursor en la barra, sin la invitación.**
+  Antes la frase se veía un instante y después aparecía el cursor. La barra
+  queda vacía y enfocada en el mismo cuadro del clic, sin esperar al proceso
+  principal. La primera versión arrastraba la dirección de la pestaña
+  anterior (el foco rellenaba la barra con la de la activa): Fran lo grabó, y
+  con el arreglo: «comportamiento perfecto ya».
+
 ## BlackCode 1.32.9 (2026-11-30): la barra del browser, centrada en blanco
 
 - **En la página en blanco, «Search or type an address» va centrado y entero.**
