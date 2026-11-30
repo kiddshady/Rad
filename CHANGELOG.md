@@ -1,5 +1,37 @@
 # Changelog
 
+## BlackCode 1.32.4 (2026-11-30): llamadas que no se caen, el tubo derecho y el browser sin pestañeo
+
+Medido con dos llamadas que Fran grabó (OBS para su micrófono y la compu por
+separado, ShareX para la ventana), con Opus 5.5 y con Sonnet 5.5, cruzadas con
+las métricas de cada turno en ElevenLabs. ElevenLabs espera la primera palabra
+4 s (`cascade_timeout_seconds`), reintenta, y al tercer intento vacío corta la
+llamada con «custom_llm generation failed». Con Sonnet pasó: llamó a HomeDeck
+sin decir nada, las luces cambiaron y la llamada se cayó. Los dos modelos
+tardaron lo mismo en la primera palabra (2,0 y 2,1 s en un saludo; 5,4 s en
+una respuesta de charla): el modelo no es el cuello de botella.
+
+- **La llamada no queda muda antes de una tool.** Si el agente ya habló, la
+  frase se cierra con un espacio: ElevenLabs no dice una oración hasta ver qué
+  sigue al punto, y «Dale, apago todas.» salía recién con el resultado, doce
+  segundos después. Si no dijo nada, BlackCode dice «Dale, un segundo.» (una
+  vez por turno; colgar no cuenta). Va por código: la nota de la llamada ya se
+  lo pedía al modelo, y Sonnet no lo hizo.
+- **Cada turno de llamada deja sus tiempos** en `llamadas-tiempos.jsonl`, al
+  lado de los datos: reintentos de ElevenLabs, cuándo salió al modelo, su
+  primer texto, cada tool y su fin, el primer pedazo mandado y el fin. Sin nada
+  de lo dicho. Pasado 1 MB, el viejo queda como `.1`.
+- **El botón de cortar lleva un tubo simétrico y centrado** (elegido por Fran
+  en `S:\mockups\BlackCode\tubo-colgar.html`): el de `llamada` tenía las puntas
+  distintas (cortes de 2,82 y 4,03) y el cuello más grueso de un lado, y girado
+  quedaba 0,81 alto en el botón.
+- **Sin pestañeo al abrir un menú sobre el browser** (la lista de bookmarks):
+  la página se apagaba un cuadro antes de que su foto estuviera pintada, y
+  quedaba el hueco vacío. Medido cuadro por cuadro en un video de Fran; ahora
+  la foto se decodifica y se pinta antes. Lo probó en dev: «excelentísimo».
+- Pruebas: `test-blackcode-telefono` mide los turnos, y la prueba de la clave
+  equivocada ya no falla cuando la clave real termina en «x» (1 de cada 64).
+
 ## BlackCode 1.32.3 (2026-11-29): la manija del browser, sin tooltip
 
 - **La manija para estirar el panel del browser ya no muestra «Drag to
