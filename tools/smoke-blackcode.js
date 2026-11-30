@@ -6813,13 +6813,26 @@ await go('ajustes', 'about');
     const otro = datosF.modelosDe('anthropic').find((x) => x.id !== agenteF.modelo)?.id;
     await window.rad.invoke('telefono:guardar', { modeloLlamada: otro });
     if ((await estadoF()).modeloLlamada !== otro) fail('telefono: no quedó guardado el modelo de las llamadas');
+    // (sin proveedor, como lo guardaba la 1.32.4: es de Anthropic)
+    if ((await estadoF()).proveedorLlamada !== 'anthropic') fail('telefono: un modelo guardado sin proveedor no quedó como de Anthropic');
     const ses3 = await sim({ que: 'abrir', conversacion: 'conv_smoke_3' });
     const r = await pedirF({ conversacion: ses3.conversacion, clave: ses3.clave, charla: ['Which model?'] });
     if (!r.texto.includes('- model: `' + otro + '`')) fail('telefono: con un modelo elegido para las llamadas, contestó con otro: ' + r.texto.slice(0, 200));
+    // Uno de otro proveedor: la llamada va por ese proveedor (hasta la 1.32.4 iba siempre a Anthropic)
+    const deVenice = datosF.modelosDe('venice')[0]?.id;
+    if (!deVenice) fail('telefono: no hay modelos de Venice para probar el modelo de las llamadas');
+    else {
+      await window.rad.invoke('telefono:guardar', { proveedorLlamada: 'venice', modeloLlamada: deVenice });
+      if ((await estadoF()).proveedorLlamada !== 'venice') fail('telefono: no quedó guardado el proveedor de las llamadas');
+      const rv = await pedirF({ conversacion: ses3.conversacion, clave: ses3.clave, charla: ['Which model?', r.texto, 'And with Venice?'] });
+      if (!rv.texto.includes('- provider: venice') || !rv.texto.includes('- model: `' + deVenice + '`')) fail('telefono: con un modelo de Venice para las llamadas, no contestó Venice: ' + rv.texto.slice(0, 300));
+    }
     await window.rad.invoke('telefono:guardar', { modeloLlamada: '' });
-    const r2 = await pedirF({ conversacion: ses3.conversacion, clave: ses3.clave, charla: ['Which model?', r.texto, 'And now?'] });
+    if ((await estadoF()).proveedorLlamada !== '') fail('telefono: sin modelo de las llamadas quedó un proveedor');
+    const r2 = await pedirF({ conversacion: ses3.conversacion, clave: ses3.clave, charla: ['Which model?', r.texto, 'And with Venice?', 'x', 'And now?'] });
     if (agenteF.proveedor === 'anthropic' && !r2.texto.includes('- model: `' + agenteF.modelo + '`')) fail('telefono: sin modelo elegido no volvió el del agente: ' + r2.texto.slice(0, 200));
     if ((await window.rad.invoke('telefono:guardar', { modeloLlamada: 'NO VALE' })).ok !== false) fail('telefono: aceptó un modelo que no es un id');
+    if ((await window.rad.invoke('telefono:guardar', { proveedorLlamada: 'NO VALE', modeloLlamada: 'x' })).ok !== false) fail('telefono: aceptó un proveedor que no es un id');
     await sim({ que: 'cerrar', conversacion: 'conv_smoke_3' });
   }
 

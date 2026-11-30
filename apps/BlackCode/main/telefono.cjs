@@ -328,6 +328,9 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
 // La llave del endpoint nunca llega a la interfaz: «Copy key» la pone en el
 // portapapeles desde acá, para pegarla en ElevenLabs como secreto.
 const AGENTE_EL = /^agent_[A-Za-z0-9]{8,64}$/;
+// (los ids de modelo de Venice traen mayúsculas, guiones bajos o barras)
+const MODELO = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
+const PROVEEDOR = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /**
  * @param rad      el núcleo (store, handle, send)
@@ -343,13 +346,16 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   const laLlave = () => { const d = leer(); return typeof d.llave === 'string' && d.llave ? descifrar(d.llave) : null; };
   // (el agente de la llamada es el de la voz: Settings › Voice)
   const agenteDeVoz = () => { const v = rad.store.read('_voz'); return typeof v?.agente === 'string' ? v.agente : ''; };
-  // el modelo de las llamadas ('' = el del agente)
-  const modeloLlamada = () => { const m = leer().modeloLlamada; return typeof m === 'string' && /^[a-z0-9][a-z0-9.-]{0,79}$/.test(m) ? m : ''; };
+  // El modelo de las llamadas ('' = el del agente), con su proveedor. Hasta la
+  // 1.32.4 era solo un id de Anthropic: con Zac en Venice (30/11/2026) la
+  // llamada seguía yendo a Anthropic. Lo guardado sin proveedor es de Anthropic.
+  const modeloLlamada = () => { const m = leer().modeloLlamada; return typeof m === 'string' && MODELO.test(m) ? m : ''; };
+  const proveedorLlamada = () => { const p = leer().proveedorLlamada; return modeloLlamada() ? (typeof p === 'string' && PROVEEDOR.test(p) ? p : 'anthropic') : ''; };
 
   const tel = crear({
     config: () => ({ llave: laLlave(), puerto: taller ? 0 : PUERTO }),
     // (con el modelo de las llamadas, si se eligió uno: Settings › Calls)
-    alTurno: (t) => rad.send('telefono:turno', { ...t, modelo: modeloLlamada() }),
+    alTurno: (t) => rad.send('telefono:turno', { ...t, modelo: modeloLlamada(), proveedor: proveedorLlamada() }),
     alCortado: (t) => rad.send('telefono:cortado', t),
     // Los tiempos de cada turno, una línea JSON por turno, al lado de los datos
     // (solo tiempos y nombres de tools, sin nada de lo dicho). Pasado 1 MB, el
@@ -411,6 +417,7 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
       activo: d.activo === true, hayLlave: typeof d.llave === 'string' && d.llave.length > 0, escuchando: s.escuchando, puerto: s.puerto, error: s.error, sesiones: s.sesiones,
       agenteEl: typeof d.agenteEl === 'string' ? d.agenteEl : '',
       modeloLlamada: modeloLlamada(),
+      proveedorLlamada: proveedorLlamada(),
       funnel: { quiere: d.funnel === true, activo: fun.activo, url: fun.url, disponible: fun.disponible, error: funError || (d.funnel === true && !fun.activo ? fun.error : '') },
       hayLlaveEl: Boolean(taller ? LLAVE_EL_FALSA : llaveElevenlabs()),
       llamada: vistaLlamada(),
@@ -443,8 +450,12 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
       d.agenteEl = id;
     }
     if (typeof c.modeloLlamada === 'string') {
-      if (c.modeloLlamada && !/^[a-z0-9][a-z0-9.-]{0,79}$/.test(c.modeloLlamada)) return { ...vista(), ok: false, error: 'That is not a model.' };
+      if (c.modeloLlamada && !MODELO.test(c.modeloLlamada)) return { ...vista(), ok: false, error: 'That is not a model.' };
+      // (sin proveedor, como lo mandaba la 1.32.4, es de Anthropic)
+      const prov = typeof c.proveedorLlamada === 'string' && c.proveedorLlamada ? c.proveedorLlamada : 'anthropic';
+      if (c.modeloLlamada && !PROVEEDOR.test(prov)) return { ...vista(), ok: false, error: 'That is not a provider.' };
       d.modeloLlamada = c.modeloLlamada;
+      d.proveedorLlamada = c.modeloLlamada ? prov : '';
     }
     if (typeof c.activo === 'boolean') {
       d.activo = c.activo;

@@ -51,7 +51,7 @@ async function atender() {
     porTurno.set(t.id, c.id);
     marca(t.id, 'enviar');
     // (con el modelo de las llamadas, si se eligió uno: el mismo agente, otro motor)
-    mando = await datos.enviar(c.id, t.texto, null, { modo: 'auto', telefono: true, modelo: t.modelo ? { proveedor: 'anthropic', modelo: t.modelo } : null });
+    mando = await datos.enviar(c.id, t.texto, null, { modo: 'auto', telefono: true, modelo: t.modelo ? { proveedor: t.proveedor || 'anthropic', modelo: t.modelo } : null });
   } catch { mando = false; } finally { mandando = false; }
   if (!mando) { enCurso.delete(c.id); porTurno.delete(t.id); fin(t.id, { texto: NO_PUDE }); }
   if (cola.length) atender();
@@ -69,7 +69,7 @@ const corrioTool = async (chatId) => (await toolsDelTurno(chatId)).length > 0;
 export function montarTelefono() {
   window.rad.on('telefono:turno', (t) => {
     if (!t || typeof t.id !== 'string' || typeof t.texto !== 'string' || !t.texto.trim()) return;
-    cola.push({ id: t.id, texto: t.texto.trim(), conversacion: String(t.conversacion ?? ''), agente: String(t.agente ?? ''), modelo: typeof t.modelo === 'string' ? t.modelo : '' });
+    cola.push({ id: t.id, texto: t.texto.trim(), conversacion: String(t.conversacion ?? ''), agente: String(t.agente ?? ''), modelo: typeof t.modelo === 'string' ? t.modelo : '', proveedor: typeof t.proveedor === 'string' ? t.proveedor : '' });
     atender();
   });
   // Del otro lado dejaron de escuchar: si todavía no corrió nada, se frena.

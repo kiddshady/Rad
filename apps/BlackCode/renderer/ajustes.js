@@ -786,16 +786,24 @@ function tarjetaLlamada() {
   const estadoF = h('p', 'dm-estado', { role: 'status', 'data-estado': 'llamada-funnel' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), textoF);
   // El modelo de las llamadas (Fran, 29/11/2026: con Opus se oían mucho los
   // rellenos, piensa antes de contestar). Sigue siendo el mismo agente; solo
-  // cambia el motor mientras dura la llamada, y solo modelos de Anthropic.
+  // cambia el motor mientras dura la llamada. Cualquier proveedor: el valor
+  // del select es «proveedor|modelo» (hasta la 1.32.4 eran solo los de
+  // Anthropic, y con el agente en Venice la llamada seguía yendo a Anthropic).
   const huecoModelo = h('div', 'rad-field', {}, h('span', 'rad-field-label', { id: 'dm-llamada-rotulo-modelo' }, 'Model during calls'));
   const pistaModelo = h('span', 'rad-field-hint', {}, 'The same agent, with the same instructions, memory and tools: only the model changes while the call lasts. A faster one starts answering sooner.');
   huecoModelo.append(pistaModelo);
   let selModelo = null;
+  const valorDe = (x) => (x?.modeloLlamada ? `${x.proveedorLlamada || 'anthropic'}|${x.modeloLlamada}` : '');
+  const opcionesModelo = () => [{ value: '', label: 'The agent’s own model' },
+    ...datosApp.proveedores().flatMap((p) => datosApp.modelosDe(p.id).map((m) => ({ value: `${p.id}|${m.id}`, label: p.id === 'anthropic' ? m.nombre : `${p.nombre} · ${m.nombre}` })))];
   const armarModelo = () => {
-    const opciones = [{ value: '', label: 'The agent’s own model' }, ...datosApp.modelosDe('anthropic').map((m) => ({ value: m.id, label: m.nombre }))];
-    const valor = selModelo ? selModelo.value : (v?.modeloLlamada ?? '');
+    const opciones = opcionesModelo();
+    const valor = selModelo ? selModelo.value : valorDe(v);
     selModelo?.el.remove();
-    selModelo = createSelect({ options: opciones, value: opciones.some((o) => o.value === valor) ? valor : '', onChange: (id) => { pedir('telefono:guardar', { modeloLlamada: id }); } });
+    selModelo = createSelect({ options: opciones, value: opciones.some((o) => o.value === valor) ? valor : '', onChange: (val) => {
+      const i = val.indexOf('|');
+      pedir('telefono:guardar', i < 0 ? { modeloLlamada: '' } : { proveedorLlamada: val.slice(0, i), modeloLlamada: val.slice(i + 1) });
+    } });
     selModelo.el.setAttribute('aria-labelledby', 'dm-llamada-rotulo-modelo');
     selModelo.el.dataset.campo = 'llamada-modelo';
     huecoModelo.insertBefore(selModelo.el, pistaModelo);
@@ -840,7 +848,7 @@ function tarjetaLlamada() {
     nueva.disabled = !v.hayLlave;
     copiarUrl.disabled = !v.funnel?.activo;
     if (!selModelo) armarModelo();
-    else if (selModelo.value !== (v.modeloLlamada ?? '') && datosApp.modelosDe('anthropic').some((m) => m.id === v.modeloLlamada)) selModelo.value = v.modeloLlamada ?? '';
+    else if (selModelo.value !== valorDe(v) && opcionesModelo().some((o) => o.value === valorDe(v))) selModelo.value = valorDe(v);
     tarjeta.dataset.llamada = v.activo ? (v.escuchando ? 'escuchando' : 'prendido') : 'apagado';
   };
   const pedir = async (canal, arg) => {
