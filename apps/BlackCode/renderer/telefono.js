@@ -28,6 +28,14 @@ const NO_PUDE = 'No pude contestarte eso.';
 // decir nada, las luces cambiaron y la llamada se cayó. Va por código porque
 // la nota de la llamada ya se lo pide al modelo y no siempre lo hace.
 const UN_SEGUNDO = 'Dale, un segundo.';
+// Los emojis no se dicen: la voz los lee como puede (con GLM-5.3 Flash, «🔮»
+// salió como «Deep», 30/11/2026) y pegados a una oración demoran que
+// ElevenLabs la diga. La nota de la llamada ya le pide al modelo que no los
+// use; esto lo asegura. También los modificadores que los arman (tono de piel,
+// banderas, la unión de una familia) y una mitad de un par suelto, que en un
+// pedazo del streaming puede quedar cortada. Números, °C, €, comillas y rayas
+// quedan.
+const NO_SE_DICE = /[\p{Extended_Pictographic}\u{FE0F}\u{FE0E}\u{200D}\u{20E3}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\uD800-\uDFFF]/gu;
 
 const elAgente = (id) => datos.agente(id) ?? datos.listaAgentes()[0];
 const tramo = (turno, texto) => window.rad.invoke('telefono:tramo', { turno, texto }).catch(() => {});
@@ -94,6 +102,9 @@ export function montarTelefono() {
     if (e.dijo && e.ultimo !== mensaje.id && !/^\s/.test(nuevo)) nuevo = ` ${nuevo}`;
     e.enviado.set(mensaje.id, mensaje.texto.length);
     e.ultimo = mensaje.id;
+    // lo que no se puede decir no va a la voz (el chat lo guarda igual)
+    nuevo = nuevo.replace(NO_SE_DICE, '');
+    if (!nuevo) return;
     e.dijo = true;
     e.final = nuevo;
     if (!e.hablo) { e.hablo = true; marca(e.turno, 'texto'); }
