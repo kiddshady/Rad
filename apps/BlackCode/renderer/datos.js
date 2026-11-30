@@ -815,6 +815,7 @@ function alLlegar(ev) {
     if (fila) Object.assign(fila, { estado: ev.status, ms: ev.ms, salida: ev.out ?? '', cortada: ev.outCut === true });
     bajar(r);
     avisar('mensajes', { chat: chatId });
+    if (fila && !fila.sub) avisar('tool-hecha', { chat: chatId, tool: String(fila.tool ?? '') });
   } else if (ev.tipo === 'tool-imagenes') {
     const fila = r.doc.get().mensajes.find((m) => m.rol === 'tool' && m.id === ev.callId);
     if (fila && Array.isArray(ev.imagenes)) fila.imagenes = ev.imagenes.map(({ name, dataUrl, archivo }) => (archivo ? { name, archivo } : { name, dataUrl })); // (las de generate_image van por su archivo, no adentro del chat)
@@ -866,6 +867,9 @@ function alPedirTool(chatId, r, ev) {
   bajar(r);
   avisar('mensajes', { chat: chatId });
   avisar('respuesta', { chat: chatId });
+  // (una tool nueva del agente, no de un subagente: la llamada de voz la usa
+  // para no quedar muda mientras corre, ver telefono.js)
+  if (!existente && !ev.sub) avisar('tool-pedida', { chat: chatId, tool: String(ev.kind ?? '') });
 }
 
 function terminar(chatId, estado, nota, ev = null) {

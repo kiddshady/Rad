@@ -95,7 +95,7 @@ const ofreceColgar = (tools) => Array.isArray(tools) && tools.some((t) => (t?.fu
  * @param {Function} o.alTurno  ({ id, conversacion, agente, texto, n }) un turno nuevo para el agente
  * @param {Function} o.alCortado ({ id }) del otro lado dejaron de escuchar un turno que no terminó
  */
-function crear({ config, alTurno = () => {}, alCortado = () => {}, host = '127.0.0.1', respiroMs = RESPIRO_MS, ahora = Date.now } = {}) {
+function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () => {}, host = '127.0.0.1', respiroMs = RESPIRO_MS, ahora = Date.now } = {}) {
   const sesiones = new Map(); // conversación → { clave, agente, nace, turnos: Map(n → turno) }
   const porId = new Map();    // id del turno → turno
   const e = { escuchando: false, puerto: 0, error: '', pedidos: 0, rechazados: 0, turnos: 0 };
@@ -159,7 +159,8 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, host = '127.0
 
   // ---------- Los turnos ----------
   function nuevoTurno(s, conversacion, n, texto) {
-    const t = { id: `t${++serie}-${nuevaClave().slice(0, 6)}`, conversacion, n, texto, tramos: [], fin: null, oyentes: new Set(), cortado: false, reloj: null, respiro: null };
+    // (`nace`, `intentos`, `marcas`, `primerTramo`: los tiempos del turno, ver medir)
+    const t = { id: `t${++serie}-${nuevaClave().slice(0, 6)}`, conversacion, n, texto, tramos: [], fin: null, oyentes: new Set(), cortado: false, reloj: null, respiro: null, nace: ahora(), intentos: 1, marcas: [], primerTramo: null };
     s.turnos.set(n, t);
     porId.set(t.id, t);
     t.reloj = setTimeout(() => { if (!t.fin) { decir1(t, NO_PUDE); terminar(t, {}); } }, TURNO_TOPE_MS);
@@ -167,7 +168,21 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, host = '127.0
     e.turnos++;
     return t;
   }
-  const decir1 = (t, texto) => { t.tramos.push(texto); for (const res of t.oyentes) decir(res, texto); };
+  const decir1 = (t, texto) => {
+    if (t.primerTramo == null) t.primerTramo = ahora() - t.nace;
+    t.tramos.push(texto);
+    for (const res of t.oyentes) decir(res, texto);
+  };
+  // Los tiempos de un turno, en ms desde que llegó el primer pedido de ElevenLabs:
+  // sus reintentos, lo que marca la interfaz (cuándo salió al modelo, su primer
+  // texto, cada tool y su fin, el relleno) y el primer pedazo que se le mandó.
+  // Sin el texto de nadie: solo tiempos y nombres de tools.
+  const marcar = (t, que) => { if (t.marcas.length < 200) t.marcas.push([String(que).slice(0, 80), ahora() - t.nace]); };
+  function medir(t) {
+    try {
+      alMedir({ cuando: new Date(t.nace).toISOString(), conversacion: t.conversacion, turno: t.n, intentos: t.intentos, primerTramo: t.primerTramo, fin: ahora() - t.nace, cortado: t.cortado, colgar: t.fin?.colgar === true, marcas: t.marcas });
+    } catch (err) { console.warn('[telefono]', err?.message ?? err); }
+  }
   function terminar(t, { colgar = false } = {}) {
     if (t.fin) return;
     t.fin = { colgar: colgar === true };
@@ -175,6 +190,7 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, host = '127.0
     clearTimeout(t.respiro);
     for (const res of t.oyentes) cerrarRespuesta(res, t.fin);
     t.oyentes.clear();
+    medir(t);
     // (se olvida al rato: un reintento tardío todavía lo encuentra)
     setTimeout(() => porId.delete(t.id), 60e3).unref?.();
   }
@@ -182,6 +198,7 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, host = '127.0
     clearTimeout(t.respiro);
     if (t.fin || t.cortado) return;
     t.cortado = true;
+    marcar(t, 'cortado');
     try { alCortado({ id: t.id }); } catch { /* idem */ }
   }
   /** Un pedido escucha un turno: recibe lo que ya salió y lo que siga. */
@@ -238,7 +255,7 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, host = '127.0
     if (!n || !texto) { cerrarRespuesta(res); return; }
     // ¿un reintento de un turno que ya existe?
     const ya = s.turnos.get(n);
-    if (ya) { colgarDe(ya, req, res); return; }
+    if (ya) { ya.intentos++; marcar(ya, 'reintento'); colgarDe(ya, req, res); return; }
     // llegó el turno siguiente: los de antes que siguen corriendo se cortaron
     for (const t of s.turnos.values()) if (t.n < n && !t.fin) cortar(t);
     const t = nuevoTurno(s, conversacion, n, texto);
@@ -252,6 +269,13 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, host = '127.0
     const t = porId.get(String(id ?? ''));
     if (!t || t.fin || typeof texto !== 'string' || !texto) return false;
     decir1(t, texto);
+    return true;
+  }
+  /** Una marca de tiempo del turno, desde la interfaz (ver medir). */
+  function marca(id, que) {
+    const t = porId.get(String(id ?? ''));
+    if (!t || typeof que !== 'string' || !que) return false;
+    marcar(t, que);
     return true;
   }
   /** El turno terminó (`colgar`: que ElevenLabs corte la llamada). */
@@ -293,7 +317,7 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, host = '127.0
     return new Promise((r) => { srv.close(() => r()); srv.closeAllConnections?.(); });
   }
 
-  return { escuchar, parar, abrirSesion, cerrarSesion, tramo, fin, estado: () => ({ ...e, sesiones: sesiones.size }) };
+  return { escuchar, parar, abrirSesion, cerrarSesion, tramo, marca, fin, estado: () => ({ ...e, sesiones: sesiones.size }) };
 }
 
 // ---------- La app ----------
@@ -327,6 +351,16 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     // (con el modelo de las llamadas, si se eligió uno: Settings › Calls)
     alTurno: (t) => rad.send('telefono:turno', { ...t, modelo: modeloLlamada() }),
     alCortado: (t) => rad.send('telefono:cortado', t),
+    // Los tiempos de cada turno, una línea JSON por turno, al lado de los datos
+    // (solo tiempos y nombres de tools, sin nada de lo dicho). Pasado 1 MB, el
+    // archivo viejo queda como .1 y se empieza otro.
+    alMedir: (m) => {
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const archivo = path.join(rad.store.dir, 'llamadas-tiempos.jsonl');
+      try { if (fs.statSync(archivo).size > 1024 * 1024) fs.renameSync(archivo, `${archivo}.1`); } catch { /* todavía no existe */ }
+      fs.promises.appendFile(archivo, `${JSON.stringify(m)}\n`).catch((err) => console.warn('[telefono]', err?.message ?? err));
+    },
   });
 
   // ---------- Funnel ----------
@@ -396,6 +430,7 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
 
   rad.handle('telefono:estado', vista);
   rad.handle('telefono:tramo', (x) => tel.tramo(x?.turno, x?.texto));
+  rad.handle('telefono:marca', (x) => tel.marca(x?.turno, x?.que));
   rad.handle('telefono:fin', (x) => tel.fin(x?.turno, { colgar: x?.colgar === true, texto: typeof x?.texto === 'string' ? x.texto : '' }));
 
   // ---------- Settings ----------

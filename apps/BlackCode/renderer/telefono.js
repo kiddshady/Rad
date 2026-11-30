@@ -18,13 +18,22 @@ import * as datos from './datos.js';
 
 const cola = [];            // turnos que esperan (el chat todavía contestaba el anterior)
 let mandando = false;
-const enCurso = new Map();  // chat → { turno, enviado: Map(mensaje → largo), ultimo, dijo }
+const enCurso = new Map();  // chat → { turno, enviado: Map(mensaje → largo), ultimo, dijo, final, relleno, hablo }
 const porTurno = new Map(); // turno → chat
 const NO_PUDE = 'No pude contestarte eso.';
+// Lo que se dice cuando el agente arranca una tool sin haber dicho nada. Sin
+// esto la llamada queda muda: ElevenLabs espera la primera palabra 4 s, lo
+// vuelve a pedir y al tercer intento vacío corta la llamada («custom_llm
+// generation failed»). Pasó con Sonnet 5.5 el 30/11/2026: llamó a HomeDeck sin
+// decir nada, las luces cambiaron y la llamada se cayó. Va por código porque
+// la nota de la llamada ya se lo pide al modelo y no siempre lo hace.
+const UN_SEGUNDO = 'Dale, un segundo.';
 
 const elAgente = (id) => datos.agente(id) ?? datos.listaAgentes()[0];
 const tramo = (turno, texto) => window.rad.invoke('telefono:tramo', { turno, texto }).catch(() => {});
 const fin = (turno, extra = {}) => window.rad.invoke('telefono:fin', { turno, ...extra }).catch(() => {});
+// (los tiempos de cada turno, para medir dónde se va la demora: main/telefono.cjs)
+const marca = (turno, que) => window.rad.invoke('telefono:marca', { turno, que }).catch(() => {});
 
 async function atender() {
   if (mandando || !cola.length) return;
@@ -38,8 +47,9 @@ async function atender() {
   mandando = true;
   let mando = false;
   try {
-    enCurso.set(c.id, { turno: t.id, enviado: new Map(), ultimo: null, dijo: false });
+    enCurso.set(c.id, { turno: t.id, enviado: new Map(), ultimo: null, dijo: false, final: '', relleno: false, hablo: false });
     porTurno.set(t.id, c.id);
+    marca(t.id, 'enviar');
     // (con el modelo de las llamadas, si se eligió uno: el mismo agente, otro motor)
     mando = await datos.enviar(c.id, t.texto, null, { modo: 'auto', telefono: true, modelo: t.modelo ? { proveedor: 'anthropic', modelo: t.modelo } : null });
   } catch { mando = false; } finally { mandando = false; }
@@ -85,7 +95,36 @@ export function montarTelefono() {
     e.enviado.set(mensaje.id, mensaje.texto.length);
     e.ultimo = mensaje.id;
     e.dijo = true;
+    e.final = nuevo;
+    if (!e.hablo) { e.hablo = true; marca(e.turno, 'texto'); }
     tramo(e.turno, nuevo);
+  });
+  // El agente arrancó una tool: la llamada no puede quedar callada mientras corre.
+  // Si ya dijo algo, esa frase se cierra con un espacio: ElevenLabs no dice una
+  // oración hasta ver qué viene después del punto, y lo que dijo antes de la
+  // tool («Dale, apago todas.») salía recién con el resultado. Si no dijo nada,
+  // se dice UN_SEGUNDO (una sola vez por turno). Colgar no cuenta: ahí lo que
+  // queda es la despedida, y el fin del turno ya la cierra.
+  datos.on('tool-pedida', ({ chat, tool }) => {
+    const e = enCurso.get(chat);
+    if (!e) return;
+    marca(e.turno, `tool:${tool}`);
+    if (tool === 'hang_up') return;
+    if (!e.dijo) {
+      if (e.relleno) return;
+      e.relleno = true;
+      e.final = `${UN_SEGUNDO} `;
+      marca(e.turno, 'relleno');
+      tramo(e.turno, e.final);
+    } else if (!/\s$/.test(e.final)) {
+      const cierre = /[.!?…:;]$/.test(e.final) ? ' ' : '. ';
+      e.final += cierre;
+      tramo(e.turno, cierre);
+    }
+  });
+  datos.on('tool-hecha', ({ chat, tool }) => {
+    const e = enCurso.get(chat);
+    if (e) marca(e.turno, `tool-fin:${tool}`);
   });
   // Terminó un turno: si era de la llamada, la respuesta se cierra; y si había otro esperando, sale.
   datos.on('turno', async (t) => {

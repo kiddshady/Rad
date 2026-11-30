@@ -31,12 +31,14 @@ const LLAVE = 'llave-de-prueba-0123456789-abcdefghijklmnop';
 let llave = LLAVE;
 const turnos = [];
 const cortados = [];
+const medidas = [];
 // el «agente»: contesta en tramos, como una respuesta que llega de a poco
 let contestar = async (t) => { for (const x of ['Hola, ', 'acá ', 'Zac.']) { await pausa(30); srv.tramo(t.id, x); } srv.fin(t.id); };
 const srv = telefono.crear({
   config: () => ({ llave, puerto: 0 }),
   alTurno: (t) => { turnos.push(t); contestar(t); },
   alCortado: (t) => cortados.push(t.id),
+  alMedir: (m) => medidas.push(m),
   respiroMs: 200,
 });
 const { puerto } = await srv.escuchar();
@@ -78,7 +80,8 @@ const p = (o) => pedir({ base, llave: LLAVE, ...o });
 const s = srv.abrirSesion({ conversacion: 'conv_1', agente: 'zac' });
 ok('abrir una sesión da su clave', s.conversacion === 'conv_1' && typeof s.clave === 'string' && s.clave.length >= 30);
 {
-  const mala = await p({ conversacion: 'conv_1', clave: s.clave.slice(0, -1) + 'x', charla: ['hola'] });
+  // (el último carácter cambiado por otro: si ya era una «x», poner «x» la dejaba igual)
+  const mala = await p({ conversacion: 'conv_1', clave: s.clave.slice(0, -1) + (s.clave.endsWith('x') ? 'y' : 'x'), charla: ['hola'] });
   ok('con la clave de la sesión equivocada no atiende', mala.texto === telefono.NO_ATIENDE && turnos.length === 0);
   const otra = srv.abrirSesion({ conversacion: 'conv_2' });
   const cruzada = await p({ conversacion: 'conv_1', clave: otra.clave, charla: ['hola'] });
@@ -105,11 +108,20 @@ ok('abrir una sesión da su clave', s.conversacion === 'conv_1' && typeof s.clav
 // Un reintento del mismo turno no corre dos veces: el segundo se cuelga del primero
 {
   const antes = turnos.length;
-  contestar = async (t) => { for (const x of ['Me ', 'fijo ', 'y ', 'listo.']) { await pausa(80); srv.tramo(t.id, x); } srv.fin(t.id); };
+  contestar = async (t) => { srv.marca(t.id, 'enviar'); for (const x of ['Me ', 'fijo ', 'y ', 'listo.']) { await pausa(80); srv.tramo(t.id, x); } srv.fin(t.id); };
   const charla = ['a', 'x', 'b', 'x', 'c', 'x', 'otra vez'];
+  const medidasAntes = medidas.length;
   const [r1, r2] = await Promise.all([p({ conversacion: 'conv_1', clave: s.clave, charla }), pausa(120).then(() => p({ conversacion: 'conv_1', clave: s.clave, charla }))]);
   ok('reintento: un solo turno', turnos.length === antes + 1, `${turnos.length - antes} turnos`);
   ok('reintento: los dos reciben la respuesta entera', r1.texto === 'Me fijo y listo.' && r2.texto === 'Me fijo y listo.' && r1.done && r2.done, JSON.stringify([r1.texto, r2.texto]));
+  // Los tiempos del turno: una medida al terminar, con el reintento contado y sin nada de lo dicho
+  const m = medidas.at(-1);
+  ok('medir: una medida por turno terminado', medidas.length === medidasAntes + 1, `${medidas.length - medidasAntes} medidas`);
+  ok('medir: cuenta el reintento', m?.intentos === 2 && m.marcas.some(([q]) => q === 'reintento'), JSON.stringify(m));
+  ok('medir: guarda las marcas de la interfaz', m?.marcas.some(([q, ms]) => q === 'enviar' && ms >= 0), JSON.stringify(m?.marcas));
+  ok('medir: primer pedazo antes del fin', Number.isFinite(m?.primerTramo) && m.primerTramo >= 60 && m.fin >= m.primerTramo, JSON.stringify(m));
+  ok('medir: sin el texto de nadie', !/Me fijo|listo|otra vez/.test(JSON.stringify(m)), JSON.stringify(m));
+  ok('marca de un turno que no existe: no hace nada', srv.marca('t0-nada', 'x') === false);
   // y uno que llega cuando el turno ya terminó recibe lo mismo, sin correr nada
   const r3 = await p({ conversacion: 'conv_1', clave: s.clave, charla });
   ok('reintento tardío: lo mismo, sin otro turno', r3.texto === 'Me fijo y listo.' && turnos.length === antes + 1);
