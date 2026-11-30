@@ -1,5 +1,15 @@
 # Changelog
 
+## BlackCode 1.32.6 (2026-11-30): el tubo de llamar, y About con autor
+
+- **El tubo de llamar (la cabecera del chat, Channels › Calls) es simétrico**,
+  el mismo de puntas finas que el botón de cortar desde la 1.32.4, para que
+  hagan juego (pedido de Fran).
+- **About dice quién la hizo**: «Author: Kidd Shady · Umbrovex Systems».
+- **Y los proveedores van como una lista** («Anthropic, Venice, ElevenLabs and
+  Fish Audio») en vez de «A and B and C and D», que es lo que salía al sumar
+  proveedores. Fran lo miró todo en dev: «quedó cheto».
+
 ## BlackCode 1.32.5 (2026-11-30): el modelo de las llamadas, de cualquier proveedor
 
 - **«Model during calls» (Settings › Calls) acepta modelos de cualquier
