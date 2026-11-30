@@ -1,5 +1,16 @@
 # Changelog
 
+## BlackCode 1.32.9 (2026-11-30): la barra del browser, centrada en blanco
+
+- **En la página en blanco, «Search or type an address» va centrado y entero.**
+  El candado ocupaba su lugar aunque estuviera invisible: el texto quedaba
+  corrido 21 px y se cortaba. Sin página, el candado no ocupa lugar.
+- **Al enfocar la barra vacía, la invitación se funde y recién después el
+  cursor aparece, ya a la izquierda**; al salir, vuelve centrada fundiéndose.
+  La alineación y el cursor esperan al fundido con transiciones discretas
+  (`allow-discrete`). Fran lo grabó con ShareX: en la primera versión el cursor
+  se veía centrado dos cuadros. Con el arreglo: «te quedó óptimo».
+
 ## BlackCode 1.32.8 (2026-11-30): la llamada aguanta a un modelo que piensa mucho
 
 Otra llamada de Fran con GLM-5.3 Flash, leída con el archivo de tiempos: «iba
