@@ -1,5 +1,17 @@
 # Changelog
 
+## BlackCode 1.32.5 (2026-11-30): el modelo de las llamadas, de cualquier proveedor
+
+- **«Model during calls» (Settings › Calls) acepta modelos de cualquier
+  proveedor.** Guardaba solo un id y la llamada lo mandaba siempre como de
+  Anthropic: con Zac pasado a Venice (GLM-5.3 Flash, mientras se recargan los
+  créditos de Anthropic) la llamada seguía yendo a Anthropic. Ahora se guarda
+  con su proveedor y el selector lista los modelos de todos, como el formulario
+  del agente («Venice · …»). Lo que ya estaba guardado sin proveedor sigue
+  siendo de Anthropic.
+- Pruebas: el humo elige un modelo de Venice para las llamadas y comprueba que
+  la llamada contesta por Venice.
+
 ## BlackCode 1.32.4 (2026-11-30): llamadas que no se caen, el tubo derecho y el browser sin pestañeo
 
 Medido con dos llamadas que Fran grabó (OBS para su micrófono y la compu por
