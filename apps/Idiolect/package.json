@@ -1,7 +1,7 @@
 {
   "name": "idiolect",
   "productName": "Idiolect",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Idiolect: el glosario de las expresiones de Fran, exportado como glosario.md para Claude Code.",
   "author": "Kidd Shady · Umbrovex Systems",

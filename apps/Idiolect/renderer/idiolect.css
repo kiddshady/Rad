@@ -278,6 +278,11 @@
     padding-inline: 3px;
     border-radius: var(--rad-radius-pill);
     font: 600 9px/14px var(--rad-font-mono);
+    /* Es una celda de relevo (.rad-swap), y el núcleo alinea esas celdas al
+       inicio: el número quedaba 2 px a la izquierda del centro del círculo
+       (lo vio Fran). Centrado el carril y el número adentro. */
+    --rad-a-swap-align: center;
+    justify-content: center;
     text-align: center;
     color: var(--rad-on-accent);
     background-color: var(--rad-accent);
