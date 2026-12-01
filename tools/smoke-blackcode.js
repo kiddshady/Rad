@@ -1659,9 +1659,58 @@ else {
     if (nav.querySelector('.dm-nav-url').value !== '') fail('navegador: al llegar la pestaña nueva la barra dice «' + nav.querySelector('.dm-nav-url').value + '»');
     if (tabsN().length !== 2 || tabsN()[1].getAttribute('aria-selected') !== 'true') fail('navegador: la pestaña nueva no quedó abierta y activa (' + tabsN().length + ' pestañas)');
     if (!hueco.hasAttribute('data-vacio')) fail('navegador: una pestaña en blanco no muestra su texto de ayuda');
+    // (la que se cierra deja de verse activa al empezar a irse: si no, mientras
+    // se funde hay dos pestañas marcadas)
+    const sueltaElFondo = new Promise((ok) => {
+      // (el fondo a donde va, sin la transición: con la regla, transparente; sin ella, el de la activa)
+      const destino = (el) => { el.style.transition = 'none'; const bg = getComputedStyle(el).backgroundColor; el.style.transition = ''; return bg; };
+      const o = new MutationObserver((ms) => { for (const m of ms) if (m.target.hasAttribute?.('data-rad-leaving')) { o.disconnect(); ok(destino(m.target) === 'rgba(0, 0, 0, 0)'); return; } });
+      o.observe(nav.querySelector('.dm-nav-tabs'), { attributes: true, subtree: true, attributeFilter: ['data-rad-leaving'] });
+      setTimeout(() => { o.disconnect(); ok(null); }, 3000);
+    });
     tabsN()[1].querySelector('.dm-nav-tab-x').click();
     await until(() => tabsN().length === 1, 3000);
     if (tabsN().length !== 1) fail('navegador: cerrar la pestaña dejó ' + tabsN().length);
+    if ((await sueltaElFondo) !== true) fail('navegador: la pestaña que se cierra sigue marcada como activa mientras se va');
+
+    // Enter en la barra: lo escrito se queda hasta que llega la dirección
+    // (01/12/2026: el blur la reescribía con el estado viejo, en una pestaña
+    // en blanco vacía: asomaba la invitación un cuadro y la dirección volvía
+    // corrida por el candado). El candado se abre a lo ancho, no salta.
+    {
+      const u = nav.querySelector('.dm-nav-url');
+      const candado = nav.querySelector('.dm-nav-candado');
+      const dir = nav.querySelector('.dm-nav-direccion');
+      await until(() => !dir.hasAttribute('data-al-toque'), 2000);
+      if (dir.hasAttribute('data-al-toque')) fail('navegador: la marca de la pestaña nueva (data-al-toque) quedó puesta: la barra queda sin sus transiciones');
+      else if (!getComputedStyle(candado).transitionProperty.split(', ').includes('width')) fail('navegador: el candado no se pliega a lo ancho (transition: ' + getComputedStyle(candado).transitionProperty + '): la dirección salta 21 px');
+      nav.querySelector('[data-accion="nav-nueva"]').click();
+      await until(() => tabsN().length === 2 && hueco.hasAttribute('data-vacio'), 4000);
+      await sleep(dur('base'));
+      // (una dirección propia, que se borra del historial al final: la prueba
+      // del historial de más abajo cuenta las visitas de las otras dos)
+      const aca = SMOKE_URL + '?barra';
+      u.focus();
+      u.value = aca;
+      const valores = [];
+      let corre = true;
+      const mirar = () => { if (!corre) return; valores.push(u.value); requestAnimationFrame(mirar); };
+      requestAnimationFrame(mirar);
+      nav.querySelector('.dm-nav-direccion').requestSubmit();
+      // (sin el foco de Windows, el blur de la app no dispara el evento, y es
+      // ese evento el que borraba lo escrito: se lo manda a mano, como al
+      // enfocar en la pestaña nueva de arriba)
+      if (!document.hasFocus()) u.dispatchEvent(new FocusEvent('blur'));
+      for (let i = 0; i < 80 && (await estadoNav())?.url !== aca; i++) await sleep(50);
+      await sleep(dur('base'));
+      corre = false;
+      if (valores.some((v) => v === '')) fail('navegador: al dar Enter, lo escrito se borró y asomó la invitación (' + valores.map((v) => '«' + v.slice(-12) + '»').join(' ') + ')');
+      if (!u.value.endsWith('?barra')) fail('navegador: después de Enter la barra dice «' + u.value + '»');
+      tabsN()[1].querySelector('.dm-nav-tab-x').click();
+      await until(() => tabsN().length === 1, 3000);
+      await window.rad.invoke('browser:hist-remove', aca);
+      await sleep(dur('base'));
+    }
 
     // Eclipse: la página es una capa nativa que tapa todo. Cuando la app pone
     // algo encima (un modal) la capa se apaga y queda una foto en su lugar.
@@ -1675,6 +1724,79 @@ else {
     await closed();
     await until(() => !hueco.hasAttribute('data-foto'), 3000);
     if (hueco.hasAttribute('data-foto')) fail('navegador: al cerrarse el modal la foto siguió tapando la página');
+
+    // La página entra y sale CON el panel (auditoría estética, 01/12/2026).
+    // La capa nativa no se funde: se prende y se apaga entera. Antes, al
+    // cerrar se borraba en el primer cuadro y el panel se iba vacío; al abrir,
+    // aparecía de golpe al final; con un modal encima quedaba nítida sobre el
+    // velo unos cuadros; y al irse de Chat se apagaba con Chat todavía entera.
+    // Ahora todo eso pasa por la foto, que se pone ANTES de apagar la capa.
+    {
+      const fotoN2 = hueco.querySelector('.dm-nav-foto');
+      // (lo que hay en el primer cuadro en que cambia un atributo: el observador corre antes de pintar)
+      const alCambiar = (el, attr, cuando, leer) => new Promise((ok) => {
+        const o = new MutationObserver(() => { if (cuando()) { o.disconnect(); ok(leer()); } });
+        o.observe(el, { attributes: true, attributeFilter: [attr] });
+        setTimeout(() => { o.disconnect(); ok(null); }, 3000);
+      });
+      await sleep(dur('base') + 200);
+      // Cerrar: el panel se suelta con la foto ya puesta, y la foto se queda hasta que se fue.
+      const alCerrarN = alCambiar(nav, 'data-abierto', () => !nav.hasAttribute('data-abierto'), () => ({ foto: hueco.hasAttribute('data-foto') && fotoN2.src.startsWith('data:image/jpeg'), w: fotoN2.style.width, hw: Math.round(hueco.getBoundingClientRect().width) + 'px' }));
+      botonNav.click();
+      const vc = await alCerrarN;
+      if (!vc?.foto) fail('navegador: al cerrar, el panel se fue sin la foto de la página (la página se borraba de un cuadro y el panel se iba vacío)');
+      else if (vc.w !== vc.hw) fail('navegador: la foto no quedó clavada al tamaño del hueco (' + vc.w + ' contra ' + vc.hw + '): si el hueco cambia, se estira');
+      await sleep(dur('base') / 2);
+      if (!hueco.hasAttribute('data-foto')) fail('navegador: la foto se fue antes de que el panel terminara de irse');
+      await until(() => !escena.hasAttribute('data-panel'), 3000);
+      if (hueco.hasAttribute('data-foto')) fail('navegador: cerrado, la foto quedó puesta en el hueco');
+      // Abrir: entra con la foto desde el primer cuadro, y se destapa cuando la capa ya está.
+      const alAbrirN = alCambiar(nav, 'data-abierto', () => nav.hasAttribute('data-abierto'), () => hueco.hasAttribute('data-foto'));
+      botonNav.click();
+      if (!(await alAbrirN)) fail('navegador: al abrir, el panel entra vacío (la página aparecía de golpe al terminar de entrar)');
+      await until(() => !hueco.hasAttribute('data-foto'), 3000);
+      if (hueco.hasAttribute('data-foto')) fail('navegador: abierto y quieto, la foto siguió tapando la página');
+      await sleep(dur('base') + 200);
+      // Un modal encima: su entrada espera en el primer cuadro hasta que la foto está puesta.
+      {
+        const capasN = document.querySelector('.rad-overlays');
+        const vistoAntes = [];
+        let corre = true;
+        const mirar = () => { if (!corre) return; const s = capasN.querySelector('.rad-scrim'), m = capasN.querySelector('.rad-modal'); if (s || m) vistoAntes.push([+(s ? getComputedStyle(s).opacity : 0), +(m ? getComputedStyle(m).opacity : 0), hueco.hasAttribute('data-foto')]); requestAnimationFrame(mirar); };
+        requestAnimationFrame(mirar);
+        chatView.querySelector('[data-accion="canvas-biblioteca"]').click();
+        await until(() => modal() && hueco.hasAttribute('data-foto'), 3000);
+        await sleep(dur('slow'));
+        corre = false;
+        const antesDeLaFoto = vistoAntes.filter(([, , f]) => !f);
+        if (antesDeLaFoto.some(([s, m]) => s > 0.05 || m > 0.05)) fail('navegador: el modal empezó a entrar con la página todavía encima (' + antesDeLaFoto.map(([s, m]) => s.toFixed(2) + '/' + m.toFixed(2)).join(' ') + ')');
+        if (!vistoAntes.some(([s, , f]) => f && s > 0.05)) fail('navegador: con la foto puesta, el velo del modal no entró (' + vistoAntes.length + ' cuadros)');
+        modal()?.querySelector('.rad-button')?.click();
+        await closed();
+        await until(() => !hueco.hasAttribute('data-foto'), 3000);
+        await sleep(dur('base') + 200);
+      }
+      // Irse de Chat: el fundido de Chat espera a la foto, y la foto se va con la vista.
+      {
+        const vistaChat = document.querySelector('.rad-view[data-view="chat"]');
+        const cuadros = [];
+        let corre = true;
+        const mirar = () => { if (!corre) return; cuadros.push([+getComputedStyle(vistaChat).opacity, hueco.hasAttribute('data-foto')]); requestAnimationFrame(mirar); };
+        document.querySelector('.rad-tab[data-view="memoria"]').click();
+        requestAnimationFrame(mirar);
+        await sleep(dur('base') + 300);
+        corre = false;
+        const sinFoto = cuadros.filter(([, f]) => !f);
+        if (sinFoto.some(([op]) => op < 0.98)) fail('navegador: al irse de Chat, la vista se fundió antes de que estuviera la foto (' + sinFoto.map(([op]) => op.toFixed(2)).join(' ') + '): la página se apagaba con Chat entera');
+        if (!cuadros.some(([op, f]) => f && op < 0.9 && op > 0.05)) fail('navegador: al irse de Chat, la vista no se fundió con la foto puesta (' + cuadros.map(([op, f]) => op.toFixed(2) + (f ? 'f' : '')).join(' ') + ')');
+        document.querySelector('.rad-tab[data-view="chat"]').click();
+        await sleep(dur('base') + 120);
+        // de vuelta: la foto sigue hasta que la capa vuelve
+        await until(() => !hueco.hasAttribute('data-foto'), 3000);
+        if (hueco.hasAttribute('data-foto')) fail('navegador: de vuelta en Chat, la foto siguió tapando la página');
+      }
+      data.navegadorConFoto = 'la página entra y sale con el panel, el modal espera a la foto y el fundido de Chat también';
+    }
 
     // Estirarlo: la manija del borde izquierdo lo agranda por ENCIMA de la
     // conversación (no la empuja), entre el ancho de la casa y un techo que
@@ -1738,10 +1860,24 @@ else {
       if (Math.abs(anchoN() - (tope - 32)) > 2) fail('navegador: la flecha derecha sobre la manija no lo achicó un paso (' + Math.round(tope) + ' → ' + Math.round(anchoN()) + ')');
       // cerrar y volver a abrir lo conserva
       const guardado = anchoN();
+      // (01/12/2026: al cerrar, el recorte se suelta cuando el panel ya se fue;
+      // al abrir, va de un paso. Andando, la conversación se leía a través del
+      // vidrio: el panel y el recorte iban con curvas distintas.)
+      const corteAntes = Math.round(corte());
       botonNav.click();
+      await until(() => !nav.hasAttribute('data-abierto'), 3000);
+      await sleep(dur('base') / 2);
+      if (!getComputedStyle(conv).clipPath.includes(corteAntes + 'px')) fail('navegador: al cerrarlo estirado, la conversación se destapó con el panel todavía a la vista (' + getComputedStyle(conv).clipPath + ', se esperaba ' + corteAntes + ' px)');
       await until(() => !escena.hasAttribute('data-panel'), 3000);
       if (corte() !== 0) fail('navegador: cerrado, la conversación sigue recortada (' + corte() + ' px)');
+      const clipAlAbrir = new Promise((ok) => {
+        const o = new MutationObserver(() => { if (nav.hasAttribute('data-abierto')) { o.disconnect(); ok(getComputedStyle(conv).clipPath); } });
+        o.observe(nav, { attributes: true, attributeFilter: ['data-abierto'] });
+        setTimeout(() => { o.disconnect(); ok(''); }, 3000);
+      });
       botonNav.click();
+      const clipAbre = await clipAlAbrir;
+      if (!clipAbre.includes(corteAntes + 'px')) fail('navegador: al abrirlo estirado, el recorte llegó andando: en el primer cuadro era ' + clipAbre + ' (se esperaba ' + corteAntes + ' px)');
       await until(() => nav.hasAttribute('data-abierto'), 3000);
       await sleep(dur('base') + 160);
       if (Math.abs(corte() - (eR.right - nav.getBoundingClientRect().left)) > 1) fail('navegador: al reabrirlo estirado, la conversación no se volvió a recortar (' + corte() + ' px)');
@@ -1907,12 +2043,34 @@ else {
       data.historial = 'dos páginas con su título, volver sube, abrir desde la ventana, buscar, sacar una, vaciar con pregunta';
     }
 
+    // Un panel que releva a otro del mismo tamaño es UNA sola hoja (01/12/2026:
+    // del navegador a la terminal se cruzaban dos vidrios ~100 ms, con dos
+    // sombras y las cabeceras escritas una sobre otra). En el primer cuadro el
+    // que llega ya está entero y el que se va ya no tiene sombra.
+    // (se prueba con el canvas, que abre un agente acá abajo: la terminal tiene
+    // su propia sección que exige que nadie la haya abierto antes)
+    const lienzoP = chatView.querySelector('.dm-canvas');
+    const enElCuadro = (el, leer) => new Promise((ok) => {
+      const o = new MutationObserver(() => { if (el.hasAttribute('data-abierto')) { o.disconnect(); ok(leer()); } });
+      o.observe(el, { attributes: true, attributeFilter: ['data-abierto'] });
+      setTimeout(() => { o.disconnect(); ok(null); }, 9000);
+    });
+    await sleep(dur('base') + 200);
+
     // El hueco es uno solo: abrir un canvas cierra el navegador, y al revés.
+    const ida = enElCuadro(lienzoP, () => ({ releva: escena.hasAttribute('data-releva'), op: getComputedStyle(lienzoP).opacity, sombraDelOtro: getComputedStyle(nav).boxShadow, otroAbierto: nav.hasAttribute('data-abierto') }));
     await corre({ name: 'canvas', args: { action: 'create', title: 'Beside the browser', kind: 'document', content: 'x' } });
-    if (nav.hasAttribute('data-abierto') || escena.getAttribute('data-panel') !== 'canvas' || !chatView.querySelector('.dm-canvas').hasAttribute('data-abierto')) fail('navegador: abrir un canvas no cerró el navegador');
+    if (nav.hasAttribute('data-abierto') || escena.getAttribute('data-panel') !== 'canvas' || !lienzoP.hasAttribute('data-abierto')) fail('navegador: abrir un canvas no cerró el navegador');
+    const v1 = await ida;
+    if (!v1 || !v1.releva || v1.op !== '1' || v1.sombraDelOtro !== 'none' || v1.otroAbierto) fail('paneles: del navegador al canvas se cruzan dos vidrios (' + JSON.stringify(v1) + ')');
+    await sleep(dur('fast') + dur('base') + 200);
+    const vuelta = enElCuadro(nav, () => ({ releva: escena.hasAttribute('data-releva'), op: getComputedStyle(nav).opacity, sombraDelOtro: getComputedStyle(lienzoP).boxShadow }));
     botonNav.click();
-    await until(() => nav.hasAttribute('data-abierto') && !chatView.querySelector('.dm-canvas').hasAttribute('data-abierto'), 3000);
-    await sleep(dur('base') + 120);
+    const v2 = await vuelta;
+    if (!v2 || !v2.releva || v2.op !== '1' || v2.sombraDelOtro !== 'none') fail('paneles: del canvas al navegador se cruzan dos vidrios (' + JSON.stringify(v2) + ')');
+    else data.paneles = 'del navegador al canvas y de vuelta: una sola hoja, se releva lo de adentro';
+    await until(() => nav.hasAttribute('data-abierto') && !lienzoP.hasAttribute('data-abierto'), 3000);
+    await sleep(dur('fast') + dur('base') + 120);
     if (escena.getAttribute('data-panel') !== 'browser' || chatView.querySelector('.dm-canvas').hasAttribute('data-abierto')) fail('navegador: abrir el navegador no cerró el canvas (panel: ' + escena.getAttribute('data-panel') + ')');
     enIngles('con el navegador abierto');
     botonNav.click();

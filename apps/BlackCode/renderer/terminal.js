@@ -244,7 +244,9 @@ export function montarTerminal({ escena, turnos, router, carpeta = () => '' }) {
   let cerrando = null;
   async function abrir() {
     if (abierto()) { term?.focus(); return true; }
-    turnos.pedir('terminal');
+    // (se espera el turno: el navegador saca la foto de su página antes de irse)
+    await turnos.pedir('terminal');
+    if (abierto()) { term?.focus(); return true; }
     clearTimeout(cerrando);
     escena.setAttribute('data-panel', 'terminal');
     panel.setAttribute('data-abierto', '');

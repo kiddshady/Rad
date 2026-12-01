@@ -232,10 +232,29 @@ export function montarChat(el, { router }) {
   // la tapa (salvo el navegador cuando se lo estira).
   const escena = h('div', 'dm-escena rad-sheet');
   // El hueco de la escena es uno solo: abrir un panel cierra el otro.
+  // Un panel que releva a otro del mismo tamaño es UNA sola hoja (auditoría
+  // del 30/11/2026: del navegador a la terminal se cruzaban dos vidrios ~100
+  // ms, con dos sombras, los cantos corridos 8 px y las cabeceras escritas una
+  // sobre otra). Con `data-releva` en la escena, la hoja pasa de uno al otro en
+  // el mismo cuadro, sin transición, y solo se releva lo de adentro: lo viejo
+  // se va y lo nuevo entra cuando terminó (motion-timing §2, superficies de
+  // vidrio). El navegador estirado no mide lo mismo: ahí se cruzan como antes.
+  // Se espera al navegador: si su página se ve, primero saca la foto.
+  let finReleva = null;
   const turnos = {
-    pedir(quien) {
+    async pedir(quien) {
+      const yo = { canvas: lienzo, browser: nav, terminal: consola }[quien];
+      const otro = [lienzo, nav, consola].find((p) => p !== yo && p.abierto());
+      const mismoTamano = !(nav.estirado() && (otro === nav || yo === nav));
+      // (la marca va DESPUÉS de esperar la foto: puesta antes, el navegador
+      // todavía abierto tomaba la entrada del que llega y su barra se apagaba)
+      if (quien !== 'browser') await nav.cerrar();
+      if (otro && mismoTamano) {
+        escena.setAttribute('data-releva', '');
+        clearTimeout(finReleva);
+        finReleva = setTimeout(() => escena.removeAttribute('data-releva'), ms('dur-fast') + ms('dur-base') + 80);
+      }
       if (quien !== 'canvas') lienzo.cerrar({ rescatar: true });
-      if (quien !== 'browser') nav.cerrar();
       if (quien !== 'terminal') consola.cerrar();
     },
   };

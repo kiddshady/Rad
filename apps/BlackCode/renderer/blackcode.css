@@ -1418,6 +1418,21 @@
     visibility: inherit;
     transition: opacity var(--rad-dur-base) var(--rad-ease-out), transform var(--rad-dur-base) var(--rad-ease-out), visibility 0s;
   }
+  /* Un panel que releva a otro del mismo tamaño (turnos, en chat.js): UNA sola
+     hoja. El que llega está entero desde el primer cuadro, y el que se va
+     pierde su vidrio (fondo, sombra y canto) en ese mismo cuadro: la suma no
+     cambia nunca. Lo único que se mueve es lo de adentro, en orden: lo viejo
+     se funde (fast, in-out), arriba del todo, y lo nuevo entra cuando terminó.
+     Antes se cruzaban dos vidrios ~100 ms (auditoría del 30/11/2026). */
+  .dm-escena[data-releva] > :is(.dm-canvas, .dm-nav, .dm-term)[data-abierto] { transition: visibility 0s; z-index: 1; }
+  .dm-escena[data-releva] > :is(.dm-canvas, .dm-nav, .dm-term)[data-abierto] > * { animation: rad-fade-in var(--rad-dur-base) var(--rad-ease-out) var(--rad-dur-fast) both; }
+  .dm-escena[data-releva] > :is(.dm-canvas, .dm-nav, .dm-term):not([data-abierto]) {
+    z-index: 2;
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), visibility 0s linear var(--rad-dur-fast);
+  }
   .dm-canvas-cabeza {
     display: flex;
     align-items: center;
@@ -1713,8 +1728,11 @@
      queda la hoja, como en el ancho de la casa. Solo recorta el lado derecho;
      los otros tres van holgados para no cortar nada de la conversación. */
   .dm-escena > .dm-conv { clip-path: inset(-100vh var(--dm-conv-corte, 0px) -100vh -100vw); }
-  /* Al abrir y al cerrar, el recorte entra y sale con el panel. */
-  .dm-escena[data-relevo] > .dm-conv { transition: clip-path var(--rad-dur-base) var(--rad-ease-in-out); }
+  /* Al cerrar, el recorte se suelta de un paso cuando el panel terminó de
+     irse (antes salía andando en in-out mientras el panel se iba en ease-in,
+     y la conversación se veía a través del vidrio). Al abrir va de un paso,
+     sin esto: el panel arranca transparente. */
+  .dm-escena[data-relevo] > .dm-conv { transition: clip-path 0s linear var(--rad-dur-base); }
   /* El pulgar de la conversación, cuando un panel se abre o se cierra (Fran,
      27/11/2026: al cerrar el navegador la barra quedaba flotando en el aire).
      El hueco del panel se suelta recién cuando el panel terminó de irse, y
@@ -1797,6 +1815,9 @@
   }
   .dm-nav-tab:hover { background: var(--rad-tint-hover); color: var(--rad-text-2); }
   .dm-nav-tab[aria-selected='true'] { background: var(--rad-surface-2); color: var(--rad-text-1); }
+  /* La que se cierra deja de ser la activa al empezar a irse: si no, mientras
+     se funde hay dos pestañas marcadas. */
+  .dm-nav-tab[data-rad-leaving] { background: transparent; color: var(--rad-text-3); }
   .dm-nav-tab-nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
   .dm-nav-tab[data-cargando] .dm-nav-tab-nombre { color: var(--rad-text-3); }
   .dm-nav-tab-x { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--rad-radius-s); color: var(--rad-text-3); transition: background-color var(--rad-dur-fast) var(--rad-ease-out), color var(--rad-dur-fast) var(--rad-ease-out); }
@@ -1816,7 +1837,10 @@
     transition: box-shadow var(--rad-dur-fast) var(--rad-ease-out);
   }
   .dm-nav-direccion:focus-within { box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong); }
-  .dm-nav-candado { flex: none; width: 13px; height: 13px; color: var(--rad-text-3); opacity: 0; transition: opacity var(--rad-dur-fast) var(--rad-ease-out), color var(--rad-dur-fast) var(--rad-ease-out); }
+  /* El candado entra y sale plegándose a lo ancho: al llegar una página se
+     abre su lugar (el texto se desliza, no salta 21 px) y después se enciende;
+     al irse, primero se apaga y después se pliega (motion-timing §10). */
+  .dm-nav-candado { flex: none; width: 13px; height: 13px; color: var(--rad-text-3); opacity: 0; transition: width var(--rad-dur-fast) var(--rad-ease-in-out), margin-right var(--rad-dur-fast) var(--rad-ease-in-out), opacity var(--rad-dur-fast) var(--rad-ease-out) var(--rad-dur-fast), color var(--rad-dur-fast) var(--rad-ease-out); }
   .dm-nav-direccion[data-con-pagina] .dm-nav-candado { opacity: 1; }
   .dm-nav-direccion[data-inseguro] .dm-nav-candado { color: var(--rad-danger); }
   .dm-nav-url { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--rad-text-1); font: inherit; font-size: var(--rad-text-s); user-select: text; }
@@ -1827,7 +1851,9 @@
      «Search or type an addres» quedaba cortada). Al enfocar con el puntero, la
      invitación se funde y el cursor aparece recién al terminar, para no caer
      encima de la «S». */
-  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-candado { width: 0; margin-right: calc(var(--rad-space-2) * -1); overflow: hidden; }
+  .dm-nav-direccion:not([data-con-pagina]) .dm-nav-candado { width: 0; margin-right: calc(var(--rad-space-2) * -1); overflow: hidden; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), width var(--rad-dur-fast) var(--rad-ease-in-out) var(--rad-dur-fast), margin-right var(--rad-dur-fast) var(--rad-ease-in-out) var(--rad-dur-fast), color var(--rad-dur-fast) var(--rad-ease-out); }
+  /* (la pestaña nueva arranca con el cursor de una: ahí el candado no se pliega andando) */
+  .dm-nav-direccion[data-al-toque] .dm-nav-candado { transition: none; }
   .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url { caret-color: var(--rad-text-1); transition: caret-color 0s linear var(--rad-dur-fast); }
   .dm-nav-direccion:not([data-con-pagina]) .dm-nav-url:not(:focus) { caret-color: transparent; transition: caret-color 0s; }
   .dm-nav-url::placeholder { transition: color var(--rad-dur-fast) var(--rad-ease-out); }
@@ -1864,8 +1890,11 @@
   }
   .dm-nav-vacio { max-width: 34ch; padding: var(--rad-space-4); text-align: center; color: var(--rad-text-3); font-size: var(--rad-text-s); opacity: 0; transition: opacity var(--rad-dur-base) var(--rad-ease-in-out); }
   .dm-nav-hueco[data-vacio] .dm-nav-vacio { opacity: 1; }
-  /* La foto de la página, mientras la app tiene algo encima de la capa. */
-  .dm-nav-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; opacity: 0; visibility: hidden; }
+  /* La foto de la página: mientras la app tiene algo encima de la capa, y
+     mientras el panel entra o sale. Va clavada al tamaño que tenía el hueco al
+     sacarla (navegador.js le pone el ancho y el alto): si el hueco cambia con
+     la foto puesta, se recorta, no se estira (motion-timing §6). */
+  .dm-nav-foto { position: absolute; top: 0; left: 0; width: 100%; height: 100%; max-width: none; object-fit: fill; opacity: 0; visibility: hidden; }
   .dm-nav-hueco[data-foto] .dm-nav-foto { opacity: 1; visibility: inherit; }
 
   /* ---------- La memoria ---------- */

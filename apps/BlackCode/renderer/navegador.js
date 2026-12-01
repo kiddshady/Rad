@@ -55,6 +55,12 @@ export function montarNavegador({ escena, turnos, router }) {
   let eclipsado = false;
   let enChat = router.current === 'chat';
   let listo = false;      // el panel ya terminó de entrar
+  let esperaVista = false; // volviendo a Chat: la capa espera a que termine el fundido
+  // La foto que está en el <img>: de qué dirección es y qué medía el hueco
+  // cuando se sacó (se pinta clavada a ese tamaño, nunca estirada).
+  let fotoDe = '';
+  let tamFoto = null;
+  let enCamino = null;     // Enter en la barra: { antes, plazo } hasta que llega la dirección nueva
 
   // ---------- El panel ----------
   const boton = h('button', 'rad-iconbutton dm-nav-boton', { type: 'button', 'data-accion': 'navegador', 'aria-label': 'Browser', 'aria-pressed': 'false', 'data-rad-tip': 'Browser', 'data-rad-tip-key': 'Ctrl+B', 'data-rad-tip-side': 'bottom' }, icono('globo'));
@@ -101,13 +107,57 @@ export function montarNavegador({ escena, turnos, router }) {
     pedir('browser:bounds', { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
   }
   // ¿Se tiene que ver la página ahora? Solo con el panel abierto y asentado,
-  // la vista de chat al frente, una página cargada y nada de la app encima.
+  // la vista de chat al frente y quieta, una página cargada y nada de la app
+  // encima. Devuelve la promesa del pedido: quien tenga que esperar a que la
+  // capa ya no esté (soltar la entrada de un overlay) la espera.
+  // Al PRENDERLA, la foto que la tapaba se va recién cuando la capa ya volvió
+  // a pintarse encima (motion-timing §6: al destapar, primero lo de abajo).
   function aplicarCapa() {
-    const quiere = abierto() && listo && enChat && !eclipsado && !sinPagina(estado.url);
-    if (quiere === capa) return;
+    const quiere = abierto() && listo && enChat && !eclipsado && !esperaVista && !sinPagina(estado.url);
+    if (quiere === capa) return Promise.resolve();
     capa = quiere;
     if (quiere) mandarBounds();
-    pedir('browser:visible', quiere);
+    const pedido = pedir('browser:visible', quiere).catch(() => {});
+    if (quiere) pedido.then(() => setTimeout(() => { if (capa) hueco.removeAttribute('data-foto'); }, 140));
+    return pedido;
+  }
+
+  // La foto de la página, pintada en el hueco ANTES de apagar la capa: así
+  // nunca queda un cuadro con el hueco vacío. Sirve para todo lo que apaga la
+  // capa mientras algo se sigue viendo (un overlay encima, cerrar el panel,
+  // irse de Chat). `vencida()` dice si mientras tanto pasó otra cosa.
+  // Devuelve si quedó puesta.
+  const medidaHueco = () => { const r = hueco.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; };
+  async function sacarFoto(vencida = () => false) {
+    const t = medidaHueco();
+    const de = estado.url;
+    const jpeg = await pedir('browser:freeze').catch(() => null);
+    if (!jpeg || vencida()) return false;
+    // Tiene que estar PINTADA antes de apagar la capa, no solo puesta: un src
+    // recién cambiado todavía no se decodificó, y la capa se apagaba sobre un
+    // hueco vacío. Era el «pestañeo» de un cuadro que vio Fran al abrir los
+    // bookmarks (30/11/2026, medido en su video).
+    foto.src = jpeg;
+    await foto.decode().catch(() => {});
+    if (vencida()) return false;
+    // Clavada al tamaño que tenía el hueco: si el hueco cambia con la foto
+    // puesta (maximizar con Settings abierto), se recorta, no se estira
+    // (antes, con object-fit: cover, se agrandaba al 118 % y saltaba al volver).
+    foto.style.width = `${t.w}px`;
+    foto.style.height = `${t.h}px`;
+    tamFoto = t;
+    fotoDe = de;
+    hueco.setAttribute('data-foto', '');
+    await raf2();
+    return !vencida();
+  }
+  // La primera foto de la sesión tarda (~140 ms contra ~30): se saca una de
+  // ensayo apenas la página se ve, para que el primer overlay no espere.
+  let ensayada = false;
+  function ensayarFoto() {
+    if (ensayada) return;
+    ensayada = true;
+    setTimeout(() => { if (capa) pedir('browser:freeze').catch(() => {}); }, 400);
   }
 
   // El eclipse: algo de la app (lo que vive en .rad-overlays) cae sobre el hueco.
@@ -127,35 +177,40 @@ export function montarNavegador({ escena, turnos, router }) {
     }
     return false;
   }
+  // Uno solo a la vez: el observador llama con cada cambio de la capa de
+  // overlays, y una segunda llamada mientras la primera espera la foto la
+  // invalidaba, y esa primera soltaba la entrada del overlay antes de tiempo.
+  // La que está en camino termina y vuelve a mirar.
+  let eclipsando = false;
   async function revisarEclipse() {
+    if (eclipsando) return;
     const ahora = tapado();
     if (ahora === eclipsado) return;
     const turno = ++turnoEclipse;
     if (ahora) {
-      // primero la foto, después se apaga la capa: así no hay un cuadro vacío
-      if (capa) {
-        const jpeg = await pedir('browser:freeze').catch(() => null);
+      eclipsando = true;
+      // Primero la foto, después se apaga la capa. Mientras tanto, lo que llega
+      // a la capa de overlays ESPERA en su primer cuadro: la capa nativa tapa
+      // todo, y si el overlay arrancaba su entrada, la página quedaba nítida
+      // ENCIMA del velo y del modal unos 35 ms (140 la primera vez) y después
+      // se oscurecía de un salto (auditoría del 30/11/2026). Así entra ~35 ms
+      // más tarde, pero entero y por encima de todo. Se suelta pase lo que pase.
+      const enEspera = capa ? capas.getAnimations({ subtree: true }).filter((a) => a.playState === 'running') : [];
+      for (const a of enEspera) a.pause();
+      try {
+        if (capa) await sacarFoto(() => turno !== turnoEclipse);
         if (turno !== turnoEclipse) return;
-        if (jpeg) {
-          // La foto tiene que estar PINTADA antes de apagar la capa, no solo
-          // puesta: un src recién cambiado todavía no se decodificó, y la capa
-          // se apagaba sobre un hueco vacío. Era el «pestañeo» de un cuadro
-          // que vio Fran al abrir los bookmarks (30/11/2026, medido en su video).
-          foto.src = jpeg;
-          await foto.decode().catch(() => {});
-          if (turno !== turnoEclipse) return;
-          hueco.setAttribute('data-foto', '');
-          await raf2();
-          if (turno !== turnoEclipse) return;
-        }
+        eclipsado = true;
+        await aplicarCapa();
+      } finally {
+        for (const a of enEspera) if (a.playState === 'paused') a.play();
+        eclipsando = false;
       }
-      eclipsado = true;
-      aplicarCapa();
+      // (si el overlay se fue mientras se sacaba la foto, la capa vuelve)
+      revisarEclipse();
     } else {
       eclipsado = false;
       aplicarCapa();
-      // la foto se va cuando la capa ya volvió a pintarse encima
-      setTimeout(() => { if (turno === turnoEclipse && !eclipsado) hueco.removeAttribute('data-foto'); }, 140);
     }
   }
   const capas = document.querySelector('.rad-overlays') ?? document.body;
@@ -197,16 +252,21 @@ export function montarNavegador({ escena, turnos, router }) {
   // estirarlo cambiaba de color: dejaba de ser el vidrio de los otros paneles),
   // se recorta la conversación donde el panel la pisa. Debajo queda la hoja,
   // igual que en el ancho de la casa. Recortar no remaqueta nada.
-  // `relevo`: al abrir y al cerrar, el recorte entra y sale andando, junto con
-  // el panel; mientras se arrastra va pegado al borde, sin transición.
+  // `relevo`: al cerrar, el recorte se suelta recién cuando el panel terminó
+  // de irse (antes, un recorte que salía andando destapaba la conversación
+  // debajo del vidrio que todavía se veía). Al abrir y al arrastrar va de un
+  // paso, pegado al borde.
   let finRelevo = null;
   function recortar({ relevo = false } = {}) {
     const pisa = abierto() && ancho > 0;
     const corte = pisa ? Math.round(escena.getBoundingClientRect().right - casaEl.getBoundingClientRect().right + ancho) : 0;
+    clearTimeout(finRelevo);
     if (relevo) {
       escena.setAttribute('data-relevo', '');
-      clearTimeout(finRelevo);
       finRelevo = setTimeout(() => escena.removeAttribute('data-relevo'), ms('dur-base') + 60);
+    } else {
+      // (reabierto enseguida: el recorte no espera la salida de un cierre que ya no corre)
+      escena.removeAttribute('data-relevo');
     }
     escena.style.setProperty('--dm-conv-corte', `${corte}px`);
   }
@@ -276,7 +336,35 @@ export function montarNavegador({ escena, turnos, router }) {
     else if (e.key === 'Home') { e.preventDefault(); volver(); }
   });
 
-  router.on('change', ({ id }) => { enChat = id === 'chat'; aplicarCapa(); });
+  // Cambiar de vista con el navegador abierto. La capa nativa no se funde con
+  // la vista: se prende y se apaga entera. Antes, al irse de Chat se apagaba
+  // en el primer cuadro con Chat todavía entera, y al volver se prendía antes
+  // que Chat, flotando sola sobre Notes unos 150 ms (auditoría del 30/11/2026).
+  //   - Al irse: el fundido de Chat espera en su primer cuadro a la foto, y la
+  //     foto se va con la vista.
+  //   - Al volver: la foto sigue puesta (se ve con Chat a medida que aparece)
+  //     y la capa se prende recién cuando el fundido terminó.
+  let turnoVista = 0;
+  router.on('change', ({ id }) => {
+    const venia = enChat;
+    enChat = id === 'chat';
+    const turno = ++turnoVista;
+    if (venia && !enChat && capa) {
+      const enEspera = (router.viewEl('chat')?.getAnimations() ?? []).filter((a) => a.playState === 'running');
+      for (const a of enEspera) a.pause();
+      sacarFoto(() => turno !== turnoVista)
+        .then(() => aplicarCapa())
+        .finally(() => { for (const a of enEspera) if (a.playState === 'paused') a.play(); });
+      return;
+    }
+    if (!venia && enChat && abierto()) {
+      esperaVista = true;
+      setTimeout(() => { if (turno !== turnoVista) return; esperaVista = false; aplicarCapa(); }, ms('dur-base') + 40);
+      return;
+    }
+    esperaVista = false;
+    aplicarCapa();
+  });
 
   // ---------- Pintar ----------
   function ponerTab(nodo, t) {
@@ -313,8 +401,10 @@ export function montarNavegador({ escena, turnos, router }) {
     bRecargar.toggleAttribute('data-cargando', Boolean(estado.loading));
     bRecargar.setAttribute('aria-label', estado.loading ? 'Stop' : 'Reload');
     bRecargar.setAttribute('data-rad-tip', estado.loading ? 'Stop' : 'Reload');
-    // lo que el usuario está escribiendo en la barra no se le pisa
-    if (document.activeElement !== url) url.value = paraLaBarra(estado.url);
+    // lo que el usuario está escribiendo en la barra no se le pisa, ni lo que
+    // acaba de mandar mientras la dirección nueva no llegó
+    if (enCamino && estado.url !== enCamino.antes) { clearTimeout(enCamino.plazo); enCamino = null; }
+    if (document.activeElement !== url && !enCamino) url.value = paraLaBarra(estado.url);
     barraUrl.toggleAttribute('data-inseguro', inseguro(estado.url));
     barraUrl.toggleAttribute('data-con-pagina', !sinPagina(estado.url));
     hueco.toggleAttribute('data-vacio', sinPagina(estado.url));
@@ -332,17 +422,35 @@ export function montarNavegador({ escena, turnos, router }) {
   }
 
   // ---------- Abrir y cerrar ----------
+  // La página entra y sale CON el panel (auditoría del 30/11/2026: al cerrar
+  // se borraba entera a los 13–19 ms y el panel se iba vacío, un fogonazo con
+  // una página clara; al abrir entraba un panel vacío y la página aparecía de
+  // golpe a los ~300 ms). La capa nativa no se puede fundir, así que el panel
+  // lleva la foto: al cerrar se saca antes de apagar la capa y se va con él; al
+  // abrir, entra con la última si calza con el hueco, y se destapa cuando la
+  // capa ya está encima. La primera vez de la sesión no hay foto: la página
+  // aparece al terminar de entrar el panel, como siempre.
   let cerrando = null;
+  let cierre = null; // un cierre esperando su foto
   async function abrir() {
     if (abierto()) return true;
-    turnos.pedir('browser');
+    await turnos.pedir('browser');
+    if (abierto()) return true;
     clearTimeout(cerrando);
+    // (relevando a otro panel, su contenido se va primero: ver turnos en chat.js)
+    const releva = escena.hasAttribute('data-releva');
     escena.setAttribute('data-panel', 'browser');
     panel.setAttribute('data-abierto', '');
     panel.removeAttribute('aria-hidden');
     panel.inert = false;
     boton.setAttribute('aria-pressed', 'true');
-    recortar({ relevo: true });
+    // El recorte de la conversación (estirado) va de un paso: el panel arranca
+    // transparente, no hay nada que destapar. Con transición, el panel llegaba
+    // casi opaco antes que el recorte y el texto se leía a través del vidrio.
+    recortar();
+    const t = medidaHueco();
+    const calza = foto.src && tamFoto && fotoDe === estado.url && !sinPagina(estado.url) && Math.abs(tamFoto.w - t.w) <= 2 && Math.abs(tamFoto.h - t.h) <= 2;
+    hueco.toggleAttribute('data-foto', Boolean(calza));
     listo = false;
     const st = await pedir('browser:attach').catch((err) => ({ open: false, error: String(err?.message || err) }));
     if (st?.open === false) {
@@ -356,17 +464,26 @@ export function montarNavegador({ escena, turnos, router }) {
     await pedir('browser:panel', true);
     // La capa aparece cuando el panel terminó de entrar. Con un temporizador
     // y no con el fin de la transición: con la ventana tapada no hay cuadros.
+    // Relevando a otro panel, lo de adentro entra después (dur-fast más).
     setTimeout(() => {
       if (!abierto()) return;
       listo = true;
       mandarBounds();
       revisarEclipse();
-      aplicarCapa();
-    }, ms('dur-base') + 40);
+      aplicarCapa().then(() => { if (capa) ensayarFoto(); });
+    }, ms('dur-base') + 40 + (releva ? ms('dur-fast') : 0));
     return true;
   }
+  /** Cierra el panel. Si la página se está viendo, primero la foto (unos 30
+   *  ms): la promesa se cumple cuando el panel ya empezó a irse. */
   function cerrar() {
-    if (!abierto()) return;
+    if (!abierto()) return Promise.resolve();
+    if (cierre) return cierre;
+    if (!capa) { soltarPanel(); return Promise.resolve(); }
+    cierre = sacarFoto(() => !abierto()).then(() => { cierre = null; if (abierto()) soltarPanel(); });
+    return cierre;
+  }
+  function soltarPanel() {
     listo = false;
     capa = false;
     pedir('browser:panel', false); // también apaga la capa
@@ -375,12 +492,15 @@ export function montarNavegador({ escena, turnos, router }) {
     panel.inert = true;
     boton.setAttribute('aria-pressed', 'false');
     recortar({ relevo: true });
-    hueco.removeAttribute('data-foto');
     clearTimeout(cerrando);
+    // la foto y el hueco se sueltan cuando el panel terminó de irse
     cerrando = setTimeout(() => {
-      if (!abierto() && escena.getAttribute('data-panel') === 'browser') escena.removeAttribute('data-panel');
+      if (abierto()) return;
+      hueco.removeAttribute('data-foto');
+      if (escena.getAttribute('data-panel') === 'browser') escena.removeAttribute('data-panel');
     }, ms('dur-base') + 40);
   }
+  const estirado = () => ancho > 0;
 
   // ---------- Los controles ----------
   boton.addEventListener('click', () => (abierto() ? cerrar() : abrir()));
@@ -400,22 +520,35 @@ export function montarNavegador({ escena, turnos, router }) {
   bAdelante.addEventListener('click', () => pedir('browser:forward'));
   bRecargar.addEventListener('click', () => pedir(estado.loading ? 'browser:stop' : 'browser:reload'));
   bAfuera.addEventListener('click', () => pedir('browser:external'));
+  // Enter: lo escrito se queda en la barra hasta que llega la dirección nueva.
+  // Antes el blur la reescribía con el estado VIEJO (en una pestaña en blanco,
+  // vacía): lo escrito se borraba, asomaba la invitación un cuadro y la
+  // dirección volvía corrida por el candado (auditoría del 30/11/2026).
   barraUrl.addEventListener('submit', async (e) => {
     e.preventDefault();
     const texto = url.value.trim();
     if (!texto) return;
+    const marca = { antes: estado.url, plazo: 0 };
+    enCamino = marca;
     const r = await pedir('browser:navigate', texto);
-    if (r?.ok === false) toast({ text: `Could not open that: ${r.error ?? 'not a valid address'}`, kind: 'danger' });
-    else url.blur();
+    if (r?.ok === false) {
+      if (enCamino === marca) enCamino = null;
+      toast({ text: `Could not open that: ${r.error ?? 'not a valid address'}`, kind: 'danger' });
+      return;
+    }
+    // (si la dirección no cambia, la misma página otra vez, no llega nada nuevo)
+    marca.plazo = setTimeout(() => { if (enCamino !== marca) return; enCamino = null; if (document.activeElement !== url) url.value = paraLaBarra(estado.url); }, 2000);
+    url.blur();
   });
   // (con una pestaña nueva en camino, `estado` es todavía la anterior: la barra
   // queda vacía, no con su dirección)
   url.addEventListener('focus', () => {
     if (barraUrl.hasAttribute('data-al-toque')) return;
+    if (enCamino) { clearTimeout(enCamino.plazo); enCamino = null; }
     url.value = sinPagina(estado.url) ? '' : estado.url;
     url.select();
   });
-  url.addEventListener('blur', () => { url.value = paraLaBarra(estado.url); });
+  url.addEventListener('blur', () => { if (!enCamino) url.value = paraLaBarra(estado.url); });
   url.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); url.blur(); } });
   bEstrella.addEventListener('click', async () => {
     const r = await pedir('browser:fav-toggle', { url: estado.url, title: estado.title });
@@ -529,5 +662,5 @@ export function montarNavegador({ escena, turnos, router }) {
   // Una tool del navegador lo necesita abierto: lo abre el agente.
   window.rad.on('browser:open', () => { abrir(); });
 
-  return { panel, boton, abierto, abrir, cerrar };
+  return { panel, boton, abierto, abrir, cerrar, estirado };
 }

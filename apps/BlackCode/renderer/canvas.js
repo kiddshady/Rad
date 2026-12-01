@@ -171,8 +171,10 @@ export function montarCanvas({ escena, turnos }) {
 
   // ---------- Abrir y cerrar ----------
   let cerrando = null;
-  function mostrar(c) {
-    turnos?.pedir('canvas'); // el hueco es uno solo: el navegador se cierra
+  // (el hueco es uno solo: el otro panel se cierra. Se espera su turno: el
+  // navegador saca la foto de su página antes de irse, ver turnos en chat.js)
+  async function mostrar(c) {
+    await turnos?.pedir('canvas');
     clearTimeout(cerrando);
     activo = c;
     llegado = null;
@@ -190,7 +192,7 @@ export function montarCanvas({ escena, turnos }) {
     if (activo?.id !== id && !(await puedeCerrar())) return false;
     const c = await pedir('canvas:abrir', id);
     if (!c) { toast({ text: 'That canvas is gone.', kind: 'danger' }); await cargarBarra(); return false; }
-    mostrar(c);
+    await mostrar(c);
     return true;
   }
 

@@ -1,5 +1,46 @@
 # Changelog
 
+## BlackCode 1.33.0 (2026-12-01): el browser entra y sale con su página
+
+El lote 1 de la auditoría estética del 30/11/2026, todo medido en vivo con
+capturas de pantalla, porque la página es una capa nativa que `capturePage` no
+ve junto con el DOM.
+
+- **Abrir y cerrar el browser ya no corta la página de un cuadro.** Antes, al
+  cerrar, la página se borraba a los 13–19 ms y el panel se iba vacío: con una
+  página clara, un fogonazo de blanco a negro. Al abrir entraba un panel vacío y
+  la página aparecía de golpe a los ~300 ms. Ahora el panel lleva la foto de la
+  página. Al cerrar, la foto se saca antes de apagar la capa y se va con el panel
+  (brillo 235 → 229 → 208 → 155 → 94 → 60 → 33). Al abrir, el panel entra con la
+  última foto y se destapa cuando la capa ya está encima. La primera vez de la
+  sesión no hay foto, y la página aparece como antes.
+- **Cambiar de vista con el browser abierto.** De Notes a Chat, la página
+  aparecía antes que Chat y flotaba sola sobre Notes ~150 ms. Ahora la foto se ve
+  con Chat mientras entra, y la capa se prende cuando el fundido terminó. Al
+  irse de Chat, el fundido espera la foto (~40 ms) y la foto se va con la vista.
+- **Settings, History y Bookmarks encima de la página.** La página quedaba
+  nítida sobre el velo y el modal 30–35 ms (140 la primera vez) y después se
+  oscurecía de un salto, y el menú Bookmarks nacía escondido detrás. Ahora la
+  entrada del overlay espera en su primer cuadro a que la foto esté puesta, y
+  entra por encima de todo. Además hay una foto de ensayo al abrir, porque la
+  primera de la sesión tardaba.
+- **Del browser a la terminal o al canvas, una sola hoja.** Se cruzaban dos
+  vidrios ~100 ms: dos sombras, los cantos corridos 8 px y las cabeceras
+  escritas una sobre otra. Ahora la hoja pasa de un panel al otro en el mismo
+  cuadro y solo se releva lo de adentro, en orden. El browser estirado no mide
+  lo mismo y se cruza como antes.
+- **Abrir el browser estirado:** el recorte de la conversación va de un paso.
+  Antes el texto y el pulgar se leían a través del vidrio ~100 ms. Al cerrar,
+  el recorte se suelta cuando el panel ya se fue.
+- **Enter en la barra:** lo escrito se queda hasta que llega la dirección. Antes
+  se borraba, asomaba «Search or type an address» un cuadro y la dirección
+  volvía corrida 21 px. El candado se abre a lo ancho y después se enciende.
+- **La foto de la página no se estira:** va clavada al tamaño del hueco. Si
+  maximizás con Settings abierto se recorta, en vez de agrandarse al 118 % y
+  saltar al cerrar.
+- **Cerrar una pestaña:** la que se va deja de verse activa al empezar a irse.
+- Pruebas nuevas en el humo para cada una, probadas al revés.
+
 ## BlackCode 1.32.11 (2026-11-30): las scrollbars de Drive, flotantes
 
 - **Las barras que las páginas dibujan con su propio estilo ahora también son
