@@ -90,6 +90,10 @@ export function openMenu({ anchor, at, items, side = 'bottom', align = 'start', 
   if (at instanceof DOMRect) place(el, at, { side, align });
   else if (at) place(el, new DOMRect(at.x, at.y, 0, 0), { side, align, gap: 0 });
   else place(el, anchor, { side, align });
+  // (al cambiar el tamaño de la ventana se cierra, pero antes vuelve a su
+  // ancla: si no, se esfumaba en el lugar viejo, lejos de su botón y hasta
+  // fuera de un modal que ya se había corrido al centro nuevo; core 0.23.0)
+  const replace = () => { if (!at && anchor instanceof Element && anchor.isConnected) place(el, anchor, { side, align }); };
   present(el);
   anchor?.setAttribute('aria-expanded', 'true');
   anchor?.setAttribute('aria-controls', el.id);
@@ -134,6 +138,7 @@ export function openMenu({ anchor, at, items, side = 'bottom', align = 'start', 
     close({ restoreFocus: false });
   };
   const onBlur = () => close({ restoreFocus: false });
+  const onResize = () => { replace(); close({ restoreFocus: false }); };
   // Con un menú abierto, lo de atrás no se mueve. La rueda fuera del menú no
   // scrollea la página (el menú es fijo: quedaba flotando lejos de su botón
   // mientras la vista corría por debajo), y adentro pasa solo si el menú
@@ -152,7 +157,7 @@ export function openMenu({ anchor, at, items, side = 'bottom', align = 'start', 
     document.removeEventListener('pointerdown', onOutside, true);
     document.removeEventListener('wheel', onWheel, true);
     window.removeEventListener('blur', onBlur);
-    window.removeEventListener('resize', onBlur);
+    window.removeEventListener('resize', onResize);
     anchor?.setAttribute('aria-expanded', 'false');
     if (openMenuHandle === handle) openMenuHandle = null;
     const hadFocus = el.contains(document.activeElement);
@@ -193,7 +198,7 @@ export function openMenu({ anchor, at, items, side = 'bottom', align = 'start', 
   // (no pasivo: tiene que poder frenar el scroll)
   document.addEventListener('wheel', onWheel, { capture: true, passive: false });
   window.addEventListener('blur', onBlur);
-  window.addEventListener('resize', onBlur);
+  window.addEventListener('resize', onResize);
   el.focus({ preventScroll: true });
   if (activate === 'first') edge(false);
   else if (activate === 'last') edge(true);

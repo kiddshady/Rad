@@ -674,7 +674,9 @@
     visibility: hidden;
     pointer-events: none;
     transform: translate(-50%, 8px) scale(0.9);
-    transition: opacity var(--rad-dur-base) var(--rad-ease-in-out), transform var(--rad-dur-base) var(--rad-ease-out), visibility 0s linear var(--rad-dur-base),
+    /* (se va en fast e in-out, las dos cosas a la par: con el transform en
+       ease-out se achicaba de golpe y después se esfumaba) */
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), transform var(--rad-dur-fast) var(--rad-ease-in-out), visibility 0s linear var(--rad-dur-fast),
       color var(--rad-dur-fast) var(--rad-ease-out), box-shadow var(--rad-dur-fast) var(--rad-ease-out);
   }
   .dm-al-final[data-visible] {
@@ -939,9 +941,14 @@
   /* Mientras se arrastra un archivo sobre la conversación. */
   .dm-redactor { transition: background-color var(--rad-dur-fast) var(--rad-ease-out), box-shadow var(--rad-dur-fast) var(--rad-ease-out); }
   .dm-redactor[data-soltar] { background: var(--rad-surface-3); box-shadow: var(--rad-shadow-1), inset 0 0 0 var(--rad-line-width) var(--rad-line-strong), 0 0 0 3px var(--rad-accent-soft); }
-  .dm-redactor-nota { margin: 0; padding: 0 var(--rad-space-3); color: var(--rad-warning); font-size: var(--rad-text-xs); }
-  .dm-redactor:not([data-con-nota]) .dm-redactor-nota { display: none; }
-  .dm-redactor[data-con-nota] .dm-redactor-nota { padding-bottom: var(--rad-space-1); }
+  .dm-redactor-nota { margin: 0; padding: 0 var(--rad-space-3) var(--rad-space-1); color: var(--rad-warning); font-size: var(--rad-text-xs); }
+  /* Su renglón se despliega: al abrir crece la caja y después entra el texto;
+     al cerrar se va el texto y después se pliega (antes era display, de un
+     cuadro: el campo saltaba 21 px). */
+  .dm-redactor-pliegue { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-in-out) calc(var(--rad-dur-fast) * 0.7); }
+  .dm-redactor[data-con-nota] .dm-redactor-pliegue { grid-template-rows: 1fr; transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-out); }
+  .dm-redactor-pliegue-in { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out); }
+  .dm-redactor[data-con-nota] .dm-redactor-pliegue-in { opacity: 1; transition-delay: calc(var(--rad-dur-fast) / 2); }
 
   /* La carpeta de trabajo del chat: un renglón debajo del campo, alineado con
      él. Se lee como un dato (mono, tenue) y se enciende al acercarse. */
@@ -1157,14 +1164,16 @@
   }
   .dm-enviar { border-radius: calc(var(--rad-radius-l) - var(--rad-space-1)); color: var(--rad-text-1); }
   .dm-enviar:disabled { color: var(--rad-text-3); pointer-events: none; }
-  /* Enviar y frenar viven en la misma celda y se relevan por opacidad. */
+  /* Enviar y frenar viven en la misma celda y se relevan por opacidad: el que
+     llega espera ~80 ms al que se va (relevo con espera; antes se cruzaban al
+     50 % los dos dibujos, auditoría del 30/11/2026). */
   .dm-enviar-iconos { display: grid; }
   .dm-enviar-iconos > * {
     grid-area: 1 / 1;
-    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), transform var(--rad-dur-base) var(--rad-ease-in-out);
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out) calc(var(--rad-dur-fast) * 0.6), transform var(--rad-dur-base) var(--rad-ease-in-out);
   }
   .dm-enviar[data-modo='enviar'] .dm-ic-frenar,
-  .dm-enviar[data-modo='frenar'] .dm-ic-enviar { opacity: 0; transform: scale(0.7); }
+  .dm-enviar[data-modo='frenar'] .dm-ic-enviar { opacity: 0; transform: scale(0.7); transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), transform var(--rad-dur-base) var(--rad-ease-in-out); }
 
   /* ---------- Las tools ---------- */
 
@@ -1248,13 +1257,17 @@
   .dm-tool[data-estado='error'] .dm-tool-icono, .dm-tool[data-estado='error'] .dm-tool-estado { color: var(--rad-danger); }
   .dm-tool[data-estado='blocked'] .dm-tool-icono, .dm-tool[data-estado='blocked'] .dm-tool-estado,
   .dm-tool[data-estado='declined'] .dm-tool-icono, .dm-tool[data-estado='declined'] .dm-tool-estado { color: var(--rad-warning); }
-  /* Lo que devolvió: se despliega debajo. */
+  /* Lo que devolvió: se despliega debajo. Al plegarse, primero se apaga lo de
+     adentro y la caja se pliega cuando ya casi no se ve (antes arrancaban
+     juntas: a 80 ms la caja ya había perdido el 23 % con el contenido todavía
+     al 29 %, recortándolo). Al abrir, la caja crece en ease-out y lo de adentro
+     entra después (motion-timing §10). */
   .dm-tool-salida {
     display: grid;
     grid-template-rows: 0fr;
-    transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-in-out);
+    transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-in-out) calc(var(--rad-dur-fast) * 0.7);
   }
-  .dm-tool[data-abierto] .dm-tool-salida { grid-template-rows: 1fr; }
+  .dm-tool[data-abierto] .dm-tool-salida { grid-template-rows: 1fr; transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-out); }
   .dm-tool-salida-in {
     min-height: 0;
     overflow: hidden;
@@ -1453,13 +1466,15 @@
   .dm-canvas-sub { font-size: var(--rad-text-xs); color: var(--rad-text-3); }
   .dm-canvas-titulo.rad-swap, .dm-canvas-sub.rad-swap { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
   .dm-canvas-titulo > *, .dm-canvas-sub > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* Los botones de leer y los de editar ocupan el mismo lugar y se relevan. */
+  /* Los botones de leer y los de editar ocupan el mismo lugar y se relevan EN
+     ORDEN: el grupo que llega entra cuando el otro se fue (antes arrancaban
+     juntos, y «Cancel» y «Save» se leían encima de los íconos). */
   .dm-canvas-acciones {
     flex: none;
     display: flex;
     align-items: center;
     gap: var(--rad-space-1);
-    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), visibility 0s;
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out) var(--rad-dur-fast), visibility 0s;
   }
   .dm-canvas-acciones-edicion { position: absolute; right: var(--rad-space-2); gap: var(--rad-space-2); }
   .dm-canvas:not([data-editando]) .dm-canvas-acciones-edicion,
@@ -1526,7 +1541,8 @@
     color: var(--rad-text-2);
     font-size: var(--rad-text-s);
     transition: background-color var(--rad-dur-fast) var(--rad-ease-out), color var(--rad-dur-fast) var(--rad-ease-out), box-shadow var(--rad-dur-fast) var(--rad-ease-out);
-    animation: rad-fade-in var(--rad-dur-base) var(--rad-ease-out) both;
+    /* (sin entrada propia: la da reconcile; con las dos, una tarjeta nueva
+       entraba con dos animaciones a la vez y mover una le reiniciaba la de CSS) */
   }
   .dm-canvas-tarjeta:hover { background: var(--rad-surface-3); color: var(--rad-text-1); }
   .dm-canvas-tarjeta[data-activa] { color: var(--rad-text-1); box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong); }
@@ -1577,7 +1593,8 @@
     pointer-events: none;
     opacity: 0;
     transform: translate(-50%, calc(var(--rad-space-1) * -1)) scale(0.96);
-    transition: opacity var(--rad-dur-base) var(--rad-ease-in), transform var(--rad-dur-base) var(--rad-ease-in);
+    /* (se va en fast e in-out: en base y ease-in quedaba casi opaca hasta el final) */
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), transform var(--rad-dur-fast) var(--rad-ease-in-out);
   }
   .dm-llamada[data-visible] {
     opacity: 1;
@@ -1972,6 +1989,43 @@
   }
   .dm-skill-fila:hover { background: var(--rad-tint-hover); }
   .dm-skill-fila [hidden] { display: none; }
+  /* Botones de una fila que aparecen y se van (01/12/2026; antes, con hidden,
+     cambiaban de un cuadro: Run now ↔ Stop, y al aprobar una skill, Review por
+     el interruptor y Change). Lo que esconde la app sigue siendo `hidden`;
+     adentro de estas cajas no sale del layout: se apaga en su lugar. */
+  .dm-skill-fila :is(.dm-celda-boton, .dm-pliegue-x) [hidden] { display: revert-layer; }
+  /* Dos botones del mismo tamaño en una celda: el que se va se apaga y el
+     que llega entra ~80 ms después (relevo con espera, motion-timing §2). */
+  .dm-celda-boton { display: inline-grid; flex: none; }
+  .dm-celda-boton > * { grid-area: 1 / 1; display: inline-grid; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out) calc(var(--rad-dur-fast) * 0.6), visibility 0s; }
+  .dm-celda-boton > :has(> [hidden]) { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), visibility 0s linear var(--rad-dur-fast); }
+  /* Algo que aparece o se va al costado de otros: se pliega a lo ancho. Al
+     irse, primero se apaga y después se pliega; al llegar, se abre y después
+     se enciende (motion-timing §10). Cerrada se come el gap de la fila. */
+  .dm-pliegue-x {
+    display: inline-grid;
+    flex: none;
+    grid-template-columns: 1fr;
+    transition: grid-template-columns var(--rad-dur-base) var(--rad-ease-out) var(--rad-dur-fast), margin-left var(--rad-dur-base) var(--rad-ease-out) var(--rad-dur-fast);
+  }
+  .dm-pliegue-x > * {
+    display: flex;
+    align-items: center;
+    gap: var(--rad-space-2);
+    min-width: 0;
+    /* (recorta para plegarse, pero deja ver el anillo de foco) */
+    overflow: clip;
+    overflow-clip-margin: padding-box var(--rad-space-2);
+    visibility: inherit;
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out) calc(var(--rad-dur-fast) + var(--rad-dur-base)), visibility 0s;
+  }
+  .dm-pliegue-x:has([hidden]) {
+    grid-template-columns: 0fr;
+    margin-left: calc(var(--rad-space-2) * -1);
+    transition: grid-template-columns var(--rad-dur-base) var(--rad-ease-in-out) calc(var(--rad-dur-fast) * 0.7), margin-left var(--rad-dur-base) var(--rad-ease-in-out) calc(var(--rad-dur-fast) * 0.7);
+  }
+  /* (plegado tampoco se alcanza con Tab: visibility, cuando terminó de plegarse) */
+  .dm-pliegue-x:has([hidden]) > * { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), visibility 0s linear calc(var(--rad-dur-fast) * 0.7 + var(--rad-dur-base)); }
   /* (una skill en revisión no lleva ninguna marca de color: el botón Review y su pie ya lo dicen) */
   .dm-skill-textos { flex: 1; min-width: 0; display: grid; gap: calc(var(--rad-space-1) / 2); }
   .dm-skill-nombre { color: var(--rad-text-1); font-size: var(--rad-text-s); user-select: text; transition: color var(--rad-dur-fast) var(--rad-ease-out); }
@@ -2014,9 +2068,9 @@
     border-radius: var(--rad-radius-pill);
     background: var(--rad-accent-strong);
     opacity: 0;
-    transition: opacity var(--rad-dur-base) var(--rad-ease-out);
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out);
   }
-  .dm-tarea-resultado-fila[data-sin-leer] .dm-tarea-nuevo { opacity: 1; }
+  .dm-tarea-resultado-fila[data-sin-leer] .dm-tarea-nuevo { opacity: 1; transition: opacity var(--rad-dur-base) var(--rad-ease-out); }
   .dm-tarea-resultado-fila:not([data-sin-leer]) .dm-skill-nombre { color: var(--rad-text-2); }
   /* El resultado entero, en su ventana. */
   .rad-modal:has(.dm-tarea-resultado) { --rad-modal-width: 720px; }
@@ -2070,11 +2124,17 @@
      desplegándose (el que no va queda en alto 0, inerte). */
   .rad-modal:has(.dm-mcp-form) { --rad-modal-width: 600px; }
   .dm-mcp-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--rad-space-3); min-width: 0; }
-  /* (align-self: con el margen negativo, estirada en su fila mediria lo que el margen le saca) */
-  .dm-mcp-parte { display: grid; align-self: start; grid-template-rows: 0fr; margin-top: calc(var(--rad-space-3) * -1); transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-in-out), margin-top var(--rad-dur-base) var(--rad-ease-in-out); }
-  .dm-mcp-parte[data-abierto] { grid-template-rows: 1fr; margin-top: 0; }
+  /* (align-self: con el margen negativo, estirada en su fila mediria lo que el margen le saca)
+     Las dos cajas se relevan EN ORDEN, como las de los motores de la voz: la
+     que se va apaga lo de adentro (fast), después se pliega (base), después
+     se abre la otra (base) y al final aparece lo suyo (fast). Antes se
+     plegaba una mientras se abría la otra, vacía: a mitad de camino había
+     dos cajas a medio abrir, una sobre otra (auditoría del 30/11/2026). Lo
+     usan el formulario de un servidor MCP y el «When» de una tarea. */
+  .dm-mcp-parte { display: grid; align-self: start; grid-template-rows: 0fr; margin-top: calc(var(--rad-space-3) * -1); transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-in-out) var(--rad-dur-fast), margin-top var(--rad-dur-base) var(--rad-ease-in-out) var(--rad-dur-fast); }
+  .dm-mcp-parte[data-abierto] { grid-template-rows: 1fr; margin-top: 0; transition-delay: calc(var(--rad-dur-fast) + var(--rad-dur-base)); }
   .dm-mcp-parte-in { min-height: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--rad-space-3); opacity: 0; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out); }
-  .dm-mcp-parte[data-abierto] .dm-mcp-parte-in { opacity: 1; transition-delay: calc(var(--rad-dur-base) / 2); }
+  .dm-mcp-parte[data-abierto] .dm-mcp-parte-in { opacity: 1; transition-delay: calc(var(--rad-dur-fast) + var(--rad-dur-base) * 2); }
   .dm-mcp-area, .dm-mcp-json { resize: none; font-size: var(--rad-text-s); line-height: 1.55; white-space: pre; overflow-wrap: normal; }
   .dm-mcp-json { height: min(300px, 44vh); }
   /* (la aclaración del interruptor es una frase, no nombres de tools: va en la fuente de la interfaz) */
@@ -2103,7 +2163,11 @@
      de arriba del pie. Se va el margen: quedan el esfumado y el gap, 36 px
      (con 24, sin el gap, a Fran le pareció que bajó demasiado). */
   .rad-modal:has(.dm-biblio) .rad-modal-actions { margin-top: 0; }
-  .dm-biblio { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--rad-space-3); min-width: 0; }
+  /* (columna flex y no grilla: el renglón de «Nothing matches.» se pliega y,
+     cerrado, se come el gap con un margen negativo, que en una grilla no
+     achica la fila) */
+  .dm-biblio { display: flex; flex-direction: column; gap: var(--rad-space-3); min-width: 0; }
+  .dm-biblio > * { min-width: 0; }
   .dm-biblio-lista { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--rad-space-1); max-height: 46vh; min-height: 120px; align-content: start; --rad-a-scroll-inset: var(--rad-space-1); }
   .dm-biblio-fila { display: flex; align-items: center; gap: var(--rad-space-1); min-width: 0; border-radius: var(--rad-radius-m); transition: background-color var(--rad-dur-fast) var(--rad-ease-out); }
   .dm-biblio-fila:hover { background: var(--rad-tint-hover); }
@@ -2115,8 +2179,24 @@
   .dm-biblio-detalle { font-size: var(--rad-text-xs); color: var(--rad-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dm-biblio-fila[data-papelera] .dm-biblio-nombre { color: var(--rad-text-3); text-decoration: line-through; }
   .dm-biblio-vacio { color: var(--rad-text-3); font-size: var(--rad-text-s); }
-  /* sin nada que decir no ocupa lugar (un relevo vacío deja su celda) */
-  .dm-biblio-vacio:not(:has(> :not(.rad-swap-out):not(:empty))) { display: none; }
+  /* Un renglón que aparece y desaparece según haya algo que decir («Nothing
+     matches.», «No notes yet.»): se pliega en vez de pasar a display: none. Con
+     display, la frase que se iba se borraba de un cuadro y la lista saltaba
+     38 px; la que llegaba abría el hueco vacío ~150 ms antes (auditoría del
+     30/11/2026). Al cerrar, la frase se va (swapText) y la caja se pliega
+     cuando ya casi no se ve; al abrir, crece en ease-out. Cerrada se come el
+     gap del contenedor (--dm-pliegue-gap). Lo prende la app con data-abierto. */
+  .dm-pliegue {
+    display: grid;
+    grid-template-rows: 0fr;
+    align-self: start;
+    margin-top: calc(var(--dm-pliegue-gap, 0px) * -1);
+    transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-in-out) calc(var(--rad-dur-fast) * 0.7), margin-top var(--rad-dur-base) var(--rad-ease-in-out) calc(var(--rad-dur-fast) * 0.7);
+  }
+  .dm-pliegue[data-abierto] { grid-template-rows: 1fr; margin-top: 0; transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-out), margin-top var(--rad-dur-base) var(--rad-ease-out); }
+  .dm-pliegue > * { min-height: 0; overflow: hidden; }
+  .dm-biblio > .dm-pliegue { --dm-pliegue-gap: var(--rad-space-3); align-self: stretch; }
+  .dm-lado > .dm-pliegue { --dm-pliegue-gap: var(--rad-space-2); align-self: stretch; }
 
   /* El historial del navegador: la misma ventana que la biblioteca, con un
      renglón por día. La X de cada fila aparece al acercarse (o con el teclado). */
@@ -2137,7 +2217,7 @@
   .dm-notas-nueva { flex: 1; justify-content: flex-start; padding-inline: var(--rad-space-3); }
   .dm-notas-lista { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: var(--rad-space-1) 0 var(--rad-space-3); --rad-a-scroll-inset: var(--rad-space-3); }
   .dm-notas-vacia { padding: 0 var(--rad-space-3) var(--rad-space-3); color: var(--rad-text-3); font-size: var(--rad-text-s); }
-  .dm-notas-vacia:not(:has(> :not(.rad-swap-out):not(:empty))) { display: none; }
+  /* (aparece y desaparece en un .dm-pliegue: ver la biblioteca) */
 
   .dm-notas-carpeta { display: flex; align-items: center; gap: var(--rad-space-1); min-width: 0; margin-top: var(--rad-space-2); }
   .dm-notas-carpeta:first-child { margin-top: 0; }
@@ -2213,7 +2293,7 @@
     padding: var(--rad-space-3) var(--rad-space-4) var(--rad-space-2) var(--rad-space-6);
     opacity: 0;
     visibility: hidden;
-    transition: opacity var(--rad-dur-base) var(--rad-ease-in-out), visibility 0s linear var(--rad-dur-base);
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), visibility 0s linear var(--rad-dur-fast);
   }
   .dm-notas-hoja[data-con-nota] .dm-notas-cabeza { opacity: 1; visibility: inherit; transition: opacity var(--rad-dur-base) var(--rad-ease-in-out), visibility 0s; }
   .dm-notas-icono { color: var(--rad-text-3); }
@@ -2409,13 +2489,21 @@
     pointer-events: none;
     opacity: 0;
     transform: translate(-50%, calc(var(--rad-space-1) * -1)) scale(0.96);
-    transition: opacity var(--rad-dur-base) var(--rad-ease-in), transform var(--rad-dur-base) var(--rad-ease-in);
+    /* (se va en fast e in-out: en base y ease-in quedaba casi opaca hasta el final) */
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), transform var(--rad-dur-fast) var(--rad-ease-in-out);
   }
   .dm-isla[data-visible] {
     opacity: 1;
     transform: translate(-50%, 0) scale(1);
     transition: opacity var(--rad-dur-base) var(--rad-ease-out), transform var(--rad-dur-base) var(--rad-ease-out);
   }
+  /* La isla de la voz y la pastilla de la llamada van en el mismo lugar: si
+     una entra mientras la otra se va (empieza una llamada con la voz abierta,
+     o termina y la voz vuelve), espera a que la otra se haya ido. Antes, a
+     140 ms estaban las dos al 84 y al 88 %, una sobre la otra (auditoría del
+     30/11/2026). */
+  .rad-overlays:has(.dm-isla:not([data-visible])) .dm-llamada[data-visible],
+  .rad-overlays:has(.dm-llamada:not([data-visible])) .dm-isla[data-visible] { transition-delay: var(--rad-dur-fast); }
   .dm-isla-micro { width: 14px; height: 14px; color: var(--rad-text-1); }
   .dm-isla-barras { display: flex; align-items: center; gap: 2px; height: 14px; }
   /* cada barra mide entera y se achica con scaleY (nunca se anima el alto):

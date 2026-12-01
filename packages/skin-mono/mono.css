@@ -29,9 +29,14 @@
   background-color: var(--skin-lit-strong);
   box-shadow: var(--skin-lit-rim), 0 0 14px #ffffff3d;
 }
+/* El brillo del pulgar se prende y se apaga andando, con el pulgar (antes iba
+   en 0 ms: el núcleo no transiciona la sombra, y con un inset de un lado y no
+   del otro tampoco habría interpolado). Las dos sombras con la misma forma
+   que las de glass: el canto de arriba, transparente acá. */
+.rad-switch-track::after { transition: transform var(--rad-dur-base) var(--rad-ease-in-out), background-color var(--rad-dur-base) var(--rad-ease-in-out), box-shadow var(--rad-dur-base) var(--rad-ease-in-out); }
 .rad-switch > input:checked + .rad-switch-track::after {
   background-color: var(--rad-accent-strong);
-  box-shadow: 0 0 8px #ffffff8c;
+  box-shadow: inset 0 1px 0 #ffffff00, 0 0 8px #ffffff8c;
 }
 
 /* El check y el radio sí se llenan: son chicos, y vacíos no se leerían. */

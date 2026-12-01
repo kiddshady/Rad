@@ -235,13 +235,15 @@
     stroke-width: 1;
   }
   .rad-winbtn-swap { display: grid; }
+  /* (el que llega espera ~80 ms al que se va: antes se cruzaban al 50 %,
+     core 0.23.0) */
   .rad-winbtn-swap > svg {
     grid-area: 1 / 1;
-    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out);
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out) calc(var(--rad-dur-fast) * 0.6);
   }
-  .rad-ic-restore { opacity: 0; }
-  .rad-titlebar[data-maximized] .rad-ic-max { opacity: 0; }
-  .rad-titlebar[data-maximized] .rad-ic-restore { opacity: 1; }
+  .rad-winbtn-swap > .rad-ic-restore,
+  .rad-titlebar[data-maximized] .rad-winbtn-swap > .rad-ic-max { opacity: 0; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out); }
+  .rad-titlebar[data-maximized] .rad-winbtn-swap > .rad-ic-restore { opacity: 1; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out) calc(var(--rad-dur-fast) * 0.6); }
 
   /* Rail */
   .rad-rail {

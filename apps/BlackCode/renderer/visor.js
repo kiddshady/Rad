@@ -193,8 +193,14 @@ export async function abrirVisor({ src, nombre = 'Image', menu = null, origen = 
   if (menu) contextMenu(lienzo, () => menu());
 
   // La ventana cambia de tamaño: si estaba entera, sigue entera; si no, se
-  // queda donde estaba sin dejar hueco.
-  const ro = new ResizeObserver(() => { if (ajustada) ponerEntera(); else { medirEntera(); pintar(); } });
+  // queda donde estaba sin dejar hueco. Y se reencaja QUIETA (data-quieto):
+  // con su transición, al maximizar la imagen viajaba 260 px desde su lugar
+  // viejo hasta el centro nuevo (auditoría del 30/11/2026).
+  const ro = new ResizeObserver(() => {
+    lienzo.setAttribute('data-quieto', '');
+    if (ajustada) ponerEntera(); else { medirEntera(); pintar(); }
+    raf2().then(() => lienzo.removeAttribute('data-quieto'));
+  });
   ro.observe(lienzo);
   m.closed.then(() => ro.disconnect());
 

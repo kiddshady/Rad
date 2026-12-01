@@ -121,7 +121,9 @@ export function montarSkills(el) {
     const quitar = h('button', 'rad-iconbutton', { type: 'button', 'data-accion': 'skill-borrar', 'aria-label': 'Delete', 'data-rad-tip': 'Delete' }, icono('tacho'));
     const nodo = h('div', 'dm-skill-fila', { role: 'listitem' },
       h('div', 'dm-skill-textos', {}, h('span', 'dm-skill-nombre rad-mono'), h('span', 'dm-skill-descripcion'), h('span', 'dm-memoria-de')),
-      bRevisar, interruptor, editar, quitar);
+      // (Review y el par interruptor + Change aparecen y se van plegándose a lo
+      // ancho, no de un cuadro: ver .dm-pliegue-x en blackcode.css)
+      h('span', 'dm-pliegue-x', {}, h('span', null, {}, bRevisar)), h('span', 'dm-pliegue-x', {}, h('span', null, {}, interruptor, editar)), quitar);
     bRevisar.addEventListener('click', () => { const x = yo(); if (x) revisar(x.nombre); });
     activa.addEventListener('change', () => { const x = yo(); if (x) pedir('skills:activar', { nombre: x.nombre, activa: activa.checked }); });
     editar.addEventListener('click', () => { const x = yo(); if (x) abrirSkill(x); });

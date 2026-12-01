@@ -199,7 +199,7 @@ export function montarTareas(el, { router }) {
     const quitar = h('button', 'rad-iconbutton', { type: 'button', 'data-accion': 'tarea-borrar', 'aria-label': 'Delete', 'data-rad-tip': 'Delete' }, icono('tacho'));
     const nodo = h('div', 'dm-skill-fila dm-tarea-fila', { role: 'listitem' },
       h('div', 'dm-skill-textos', {}, h('span', 'dm-skill-nombre'), h('span', 'dm-skill-descripcion rad-swap'), h('span', 'dm-memoria-de')),
-      h('label', 'rad-switch', { 'data-rad-tip': 'On' }, activa, h('span', 'rad-switch-track')), correr, frenar, editar, quitar);
+      h('label', 'rad-switch', { 'data-rad-tip': 'On' }, activa, h('span', 'rad-switch-track')), h('span', 'dm-celda-boton', {}, h('span', null, {}, correr), h('span', null, {}, frenar)), editar, quitar);
     activa.addEventListener('change', () => { const x = yo(); if (x) pedir('tareas:activar', { id: x.id, activa: activa.checked }); });
     correr.addEventListener('click', async () => {
       const x = yo();

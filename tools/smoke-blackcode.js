@@ -82,6 +82,13 @@ const pick = async (label) => {
 const closed = async () => { await until(() => ![...document.querySelectorAll('.rad-modal-layer')].some((l) => !l.querySelector('.dm-ajustes-modal')), 2000); await sleep(60); };
 
 const chatView = view('chat');
+// Settings se arma de antemano, oculto, con la app ociosa (01/12/2026): armado
+// recién al abrir, sus tarjetas cargaban sus valores mientras el modal entraba
+// (un switch corría solo, puntos que pasaban de gris a verde).
+{
+  await until(() => document.querySelector('.dm-ajustes-guardado .dm-ajustes'), 5000);
+  if (!document.querySelector('.dm-ajustes-guardado .dm-ajustes')) fail('ajustes: Settings no se armó de antemano: la primera vez carga sus valores mientras entra');
+}
 const cards = () => alive(view('agentes').querySelectorAll('.dm-tarjeta'));
 const rows = () => alive(chatView.querySelectorAll('.dm-fila'));
 const threads = () => [...chatView.querySelectorAll('.dm-hilo-celda > .dm-hilo')];
@@ -7338,6 +7345,98 @@ await go('ajustes', 'about');
   data.fugas = `${vistas.length} vistas y ${pestanas.length} pestañas recorridas`;
 }
 // </fugas>
+
+// <lote3>
+// Lote 3 de la auditoría estética (01/12/2026): pliegues en orden, renglones
+// que se pliegan en vez de pasar a display, celdas de dos estados que se
+// relevan con espera, salidas cortas, y lo abierto al maximizar. Casi todo se
+// mide en las reglas que quedan aplicadas (un elemento armado con la misma
+// anatomía, sin transiciones de por medio): cada una dice el tiempo o la espera
+// que el arreglo pone, y sin el arreglo no está.
+{
+  const caja = document.createElement('div');
+  caja.setAttribute('aria-hidden', 'true');
+  document.body.append(caja);
+  const arma = (html) => { caja.innerHTML = html; return caja; };
+  const regla = (sel, prop, pseudo) => getComputedStyle(caja.querySelector(sel), pseudo).getPropertyValue(prop).trim();
+  const s = (n) => parseFloat(n) || 0;
+  const fast = dur('fast') / 1000;
+  const cerca = (a, b) => Math.abs(a - b) < 0.006;
+  // Dos cajas que se cambian (New task, Add server): la que llega se abre
+  // recién cuando la otra se plegó, y lo suyo aparece al final.
+  arma('<div class="dm-mcp-parte" data-abierto><div class="dm-mcp-parte-in"></div></div>');
+  if (!(s(regla('.dm-mcp-parte', 'transition-delay')) > fast) || !(s(regla('.dm-mcp-parte-in', 'transition-delay')) > s(regla('.dm-mcp-parte', 'transition-delay')))) fail(`lote3: las cajas de New task y Add server no se relevan en orden (espera ${regla('.dm-mcp-parte', 'transition-delay')} / ${regla('.dm-mcp-parte-in', 'transition-delay')})`);
+  // Al plegarse, primero se va lo de adentro: la caja espera.
+  for (const [html, sel, quien] of [
+    ['<div class="dm-tool"><div class="dm-tool-salida"><div class="dm-tool-salida-in"></div></div></div>', '.dm-tool-salida', 'la salida de una tool'],
+    ['<form class="dm-redactor"><div class="dm-redactor-pliegue"><div class="dm-redactor-pliegue-in"></div></div></form>', '.dm-redactor-pliegue', 'el aviso de imágenes'],
+    ['<div class="dm-biblio"><div class="dm-pliegue"><div></div></div></div>', '.dm-pliegue', '«Nothing matches.»'],
+  ]) {
+    arma(html);
+    if (!(s(regla(sel, 'transition-delay')) > 0.05)) fail(`lote3: ${quien} se pliega cortando lo que todavía se ve (la caja no espera: ${regla(sel, 'transition-delay')})`);
+  }
+  if (!chatView.querySelector('.dm-redactor > .dm-redactor-pliegue .dm-redactor-nota')) fail('lote3: el aviso de que el modelo no ve imágenes no va en su pliegue');
+  if (!view('notas').querySelector('.dm-pliegue .dm-notas-vacia')) fail('lote3: «Nothing matches.» de Notes no va en un pliegue');
+  // Celdas de dos estados: lo que llega espera ~80 ms a lo que se va.
+  arma('<button class="dm-enviar" data-modo="enviar"><span class="dm-enviar-iconos"><i class="dm-ic-enviar"></i><i class="dm-ic-frenar"></i></span></button>');
+  if (!(s(regla('.dm-ic-enviar', 'transition-delay')) > 0.05) || s(regla('.dm-ic-frenar', 'transition-delay')) !== 0) fail(`lote3: Enviar y Frenar se cruzan (espera del que llega ${regla('.dm-ic-enviar', 'transition-delay')})`);
+  const maxIc = document.querySelector('.rad-titlebar .rad-ic-max');
+  if (maxIc && !(s(getComputedStyle(maxIc).transitionDelay) > 0.05)) fail(`lote3: el ícono de maximizar y el de restaurar se cruzan (espera ${getComputedStyle(maxIc).transitionDelay})`);
+  arma('<aside class="dm-canvas"><div class="dm-canvas-acciones"></div></aside>');
+  if (!cerca(s(regla('.dm-canvas-acciones', 'transition-delay')), fast)) fail(`lote3: los botones de leer y de editar del canvas se ven encimados (espera ${regla('.dm-canvas-acciones', 'transition-delay')})`);
+  arma('<div class="dm-skill-fila"><span class="dm-celda-boton"><span><button class="rad-iconbutton" hidden></button></span><span><button class="rad-iconbutton"></button></span></span></div>');
+  {
+    const [a, b] = caja.querySelectorAll('.dm-celda-boton > span');
+    if (getComputedStyle(a.firstElementChild).display === 'none' || getComputedStyle(a).opacity !== '0' || !(s(getComputedStyle(b).transitionDelay) > 0.05)) fail('lote3: Run now y Stop no se relevan en su celda (el escondido sale del layout, o el que llega no espera)');
+  }
+  // Salidas cortas, en in-out: la isla, la pastilla, «Jump to latest».
+  for (const cls of ['dm-isla', 'dm-llamada', 'dm-al-final']) {
+    arma(`<div class="${cls}"></div>`);
+    if (!cerca(s(regla('.' + cls, 'transition-duration')), fast)) fail(`lote3: .${cls} se va en ${regla('.' + cls, 'transition-duration')} (tiene que ser fast: la salida, más corta que la entrada)`);
+  }
+  // La isla y la pastilla, en el mismo lugar: la que entra espera a la otra.
+  {
+    const capa = document.querySelector('.rad-overlays');
+    const isla = document.createElement('div'); isla.className = 'dm-isla';
+    const pastilla = document.createElement('div'); pastilla.className = 'dm-llamada'; pastilla.setAttribute('data-visible', '');
+    capa.append(isla, pastilla);
+    const espera = getComputedStyle(pastilla).transitionDelay;
+    isla.remove(); pastilla.remove();
+    if (!(s(espera) > 0.05)) fail(`lote3: con la isla de la voz yéndose, la pastilla de la llamada entra encima (espera ${espera})`);
+  }
+  // El brillo del switch de mono se prende andando.
+  arma('<label class="rad-switch"><input type="checkbox"><span class="rad-switch-track"></span></label>');
+  if (!regla('.rad-switch-track', 'transition-property', '::after').includes('box-shadow')) fail('lote3: el brillo del switch se prende de un cuadro');
+  // Las tarjetas del canvas: una sola entrada (la de reconcile).
+  arma('<div class="dm-canvas-tarjeta"></div>');
+  if (regla('.dm-canvas-tarjeta', 'animation-name') !== 'none') fail('lote3: las tarjetas del canvas entran con dos animaciones a la vez');
+  caja.remove();
+
+  // Un menú abierto cuando cambia el tamaño de la ventana se va desde su ancla,
+  // no desde donde estaba (antes quedaba esfumándose en el lugar viejo, lejos
+  // de su botón). Se mueve el ancla y se avisa el resize.
+  {
+    const { openMenu } = await import('/@core/menu.js');
+    const ancla = document.createElement('button');
+    ancla.textContent = 'ancla';
+    ancla.style.position = 'fixed';
+    ancla.style.left = '100px';
+    ancla.style.top = '100px';
+    document.body.append(ancla);
+    const m = openMenu({ anchor: ancla, items: [{ id: 'a', label: 'A' }] });
+    // (abierto del todo, como cuando se maximiza con un menú a la vista)
+    await settle();
+    ancla.style.left = '420px';
+    window.dispatchEvent(new Event('resize'));
+    const x = m.el.getBoundingClientRect().left;
+    const xa = ancla.getBoundingClientRect().left;
+    await settle();
+    ancla.remove();
+    if (Math.abs(x - xa) > 24) fail(`lote3: al cambiar el tamaño de la ventana, el menú se fue desde su lugar viejo (x ${Math.round(x)}, su ancla en ${Math.round(xa)})`);
+  }
+  data.lote3 = 'pliegues en orden, renglones que se pliegan, celdas con espera, salidas cortas, la isla y la pastilla, el switch, las tarjetas y el menú al cambiar de tamaño';
+}
+// </lote3>
 
 // Para la captura y para la pasada 2: de vuelta en el chat.
 await go('chat');

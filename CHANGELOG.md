@@ -1,5 +1,53 @@
 # Changelog
 
+## BlackCode 1.35.0 · núcleo 0.24.0 · mono 0.1.4 · violeta 0.1.1 (2026-12-01): pliegues, celdas y salidas
+
+El lote 3 de la auditoría estética del 30/11/2026: cosas chicas que cambiaban
+de golpe. Medido en vivo, cuadro a cuadro.
+
+- **New task y Add server: las dos cajas se relevan en orden.** Primero se
+  apaga lo de adentro, después se pliega la caja, después se abre la otra y al
+  final aparece lo suyo, como las cajas de los motores de la voz. Antes, a los
+  84 ms había dos cajas a medio abrir, una sobre otra.
+- **Renglones que se pliegan en vez de pasar a `display: none`:**
+  - El aviso «This model can’t see images». El campo saltaba 21 px y el texto
+    llegaba a los ~200 ms.
+  - «Nothing matches.» / «No notes yet.» en Notes, la biblioteca de canvases
+    y el historial del browser. La lista saltaba 38 px.
+  - Un pliegue genérico nuevo, `.dm-pliegue`.
+- **Pliegues que ya no recortan lo que todavía se ve:** la salida de una tool
+  se apaga primero y la caja se pliega después. Al abrir, crece en ease-out.
+- **Celdas de dos estados, con espera:**
+  - Run now ↔ Stop en Tasks, en una celda: el que llega entra cuando el otro
+    va por el 8 %.
+  - Enviar ↔ Frenar y el ícono de maximizar/restaurar (núcleo): antes se
+    cruzaban al 50 %.
+  - Los botones de leer y de editar del canvas, en orden.
+  - Al aprobar una skill, Review y el par interruptor + Change se pliegan a
+    lo ancho, en orden, sin mover la fila (`.dm-pliegue-x`).
+- **Salidas cortas, en in-out:** «Jump to latest» (se achicaba de golpe), el
+  punto de Tasks, la cabecera de la nota, la isla de la voz y la pastilla de
+  la llamada. La isla y la pastilla, que van en el mismo lugar, se esperan una
+  a otra: antes, al empezar una llamada con la voz abierta, estaban las dos al
+  84 y al 88 %.
+- **Maximizar con algo abierto** (núcleo): un menú, un select o un tooltip se
+  va desde su ancla. Antes se esfumaba en el lugar viejo, 260 px corrido y
+  fuera de un modal. El visor reencaja la imagen quieta, sin el viaje de
+  260 px hasta el centro nuevo.
+- **El título del chat** deja de ocupar lugar recién cuando su frase terminó
+  de irse. **La carpeta** se ajusta sin relevo cuando cambia el ancho: antes
+  titilaba en cada paso de un arrastre del borde.
+- **Settings se arma de antemano**, oculto, con la app ociosa. La primera vez
+  ya no carga sus valores mientras entra (un switch corría solo y los puntos
+  pasaban de gris a verde).
+- **Detalles:**
+  - el brillo del switch de mono se prende andando (mono 0.1.4). Violeta tiene su
+    propia copia de esa regla y recibe el mismo arreglo con la luz de
+    `--skin-halo` (violeta 0.1.1; la avisó la sesión de Idiolect);
+  - las tarjetas del canvas tienen una sola entrada;
+  - la fecha de una nota cambia con un relevo.
+- Pruebas nuevas en el humo (`<lote3>` y Settings armado de antemano).
+
 ## Idiolect 0.4.1 (2026-12-01): el contador centrado y un rótulo que se duplicaba
 
 Las dos las vio Fran:

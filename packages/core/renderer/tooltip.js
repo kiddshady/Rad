@@ -40,10 +40,11 @@ function show(target) {
     el.append(kbd);
   }
   layer().append(el);
-  place(el, target, { side: target.getAttribute('data-rad-tip-side') || 'top', align: 'center' });
+  const opts = { side: target.getAttribute('data-rad-tip-side') || 'top', align: 'center' };
+  place(el, target, opts);
   present(el);
   target.setAttribute('aria-describedby', el.id);
-  current = { el, target };
+  current = { el, target, opts };
 }
 
 export function hideTooltip() {
@@ -89,4 +90,9 @@ for (const type of ['pointerdown', 'wheel', 'keydown']) {
   document.addEventListener(type, () => hideTooltip(), true);
 }
 window.addEventListener('blur', hideTooltip);
-window.addEventListener('resize', hideTooltip);
+// (al cambiar el tamaño de la ventana se va, pero antes vuelve a su botón: si
+// no, se esfumaba flotando donde el botón ya no estaba; core 0.23.0)
+window.addEventListener('resize', () => {
+  if (current?.target.isConnected) place(current.el, current.target, current.opts);
+  hideTooltip();
+});

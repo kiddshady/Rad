@@ -582,7 +582,9 @@ export function montarNavegador({ escena, turnos, router }) {
     const buscar = h('input', 'rad-input', { type: 'search', placeholder: 'Search by title or address', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search the history', 'data-autofocus': true });
     const lista = h('div', 'dm-biblio-lista dm-hist-lista rad-scroll', { role: 'list' });
     const vacio = h('p', 'dm-biblio-vacio rad-swap');
-    const cuerpo = h('div', 'dm-biblio dm-hist', {}, h('label', 'rad-field', {}, buscar), lista, vacio);
+    // (se pliega según haya algo que decir: ver .dm-pliegue en blackcode.css)
+    const pliegueVacio = h('div', 'dm-pliegue', {}, h('div', null, {}, vacio));
+    const cuerpo = h('div', 'dm-biblio dm-hist', {}, h('label', 'rad-field', {}, buscar), lista, pliegueVacio);
     wireScroll(lista);
     wireControls(cuerpo);
     const ventana = openModal({
@@ -645,7 +647,9 @@ export function montarNavegador({ escena, turnos, router }) {
         create: (it) => { const nodo = it.dia ? filaDia() : filaPagina(it); ponerFila(nodo, it); return nodo; },
         update: ponerFila,
       });
-      swapText(vacio, visibles.length ? '' : todo.length ? 'Nothing matches.' : 'No history yet. The pages you and your agents open in this browser show up here.');
+      const dice = visibles.length ? '' : todo.length ? 'Nothing matches.' : 'No history yet. The pages you and your agents open in this browser show up here.';
+      swapText(vacio, dice);
+      pliegueVacio.toggleAttribute('data-abierto', Boolean(dice));
       if (bVaciar) bVaciar.disabled = !todo.length;
     }
     buscar.addEventListener('input', pintarLista);

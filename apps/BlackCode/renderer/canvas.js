@@ -331,7 +331,9 @@ export function montarCanvas({ escena, turnos }) {
     const buscar = h('input', 'rad-input', { type: 'search', placeholder: 'Search by title or chat', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search canvases', 'data-autofocus': true });
     const lista = h('div', 'dm-biblio-lista rad-scroll', { role: 'list' });
     const vacio = h('p', 'dm-biblio-vacio rad-swap');
-    const cuerpoModal = h('div', 'dm-biblio', {}, h('label', 'rad-field', {}, buscar), lista, vacio);
+    // (se pliega según haya algo que decir: ver .dm-pliegue en blackcode.css)
+    const pliegueVacio = h('div', 'dm-pliegue', {}, h('div', null, {}, vacio));
+    const cuerpoModal = h('div', 'dm-biblio', {}, h('label', 'rad-field', {}, buscar), lista, pliegueVacio);
     wireScroll(lista);
     wireControls(cuerpoModal);
     const modal = openModal({ title: 'All canvases', body: cuerpoModal, actions: [{ id: 'cerrar', label: 'Close' }] });
@@ -382,7 +384,9 @@ export function montarCanvas({ escena, turnos }) {
         create: fila,
         update: ponerFila,
       });
-      swapText(vacio, visibles.length ? '' : todos.length ? 'Nothing matches.' : 'No canvases yet. An agent with the Canvas tool creates them.');
+      const dice = visibles.length ? '' : todos.length ? 'Nothing matches.' : 'No canvases yet. An agent with the Canvas tool creates them.';
+      swapText(vacio, dice);
+      pliegueVacio.toggleAttribute('data-abierto', Boolean(dice));
     }
     buscar.addEventListener('input', pintarLista);
     pintarLista();

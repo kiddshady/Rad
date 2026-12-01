@@ -109,6 +109,8 @@ export function montarNotas(el, { router }) {
   const campoBuscar = h('label', 'rad-field', {}, buscar);
   const lista = h('div', 'dm-notas-lista rad-scroll', { role: 'list' });
   const vacia = h('p', 'dm-notas-vacia rad-swap');
+  // (se pliega según haya algo que decir: ver .dm-pliegue en blackcode.css)
+  const pliegueVacia = h('div', 'dm-pliegue', {}, h('div', null, {}, vacia));
   wireScroll(lista);
   // Seleccionar y borrar varias, como en Chats (1.13.1, pedido de Fran): la
   // casilla de al lado de la búsqueda entra a seleccionar, y los botones de
@@ -125,7 +127,7 @@ export function montarNotas(el, { router }) {
   let seleccionando = false;
   const elegidas = new Set(); // ids de las notas marcadas
   const lado = h('aside', 'dm-lado dm-notas-lado rad-sheet', { 'data-rad-chrome': '' },
-    h('div', 'dm-lado-cabeza', {}, acciones, barraSel), h('div', 'dm-buscar-fila', {}, campoBuscar, botonSeleccionar), lista, vacia);
+    h('div', 'dm-lado-cabeza', {}, acciones, barraSel), h('div', 'dm-buscar-fila', {}, campoBuscar, botonSeleccionar), lista, pliegueVacia);
   wireControls(lado);
 
   // ---------- La hoja: la nota abierta ----------
@@ -280,7 +282,8 @@ export function montarNotas(el, { router }) {
     const n = it.nota;
     nodo.querySelector('.dm-notas-nota-titulo').textContent = tituloDe(n.content);
     nodo.querySelector('.dm-notas-nota-resumen').textContent = resumenDe(n.content);
-    nodo.querySelector('.dm-notas-nota-fecha').textContent = fecha(n.updated_at);
+    // (la fecha cambia en su lugar con un relevo: «yesterday» → «now»)
+    swapText(nodo.querySelector('.dm-notas-nota-fecha'), fecha(n.updated_at));
     nodo.toggleAttribute('data-fijada', Boolean(n.pinned));
     nodo.toggleAttribute('data-adentro', Boolean(it.adentro));
     nodo.setAttribute('aria-current', String(abierta?.id === n.id));
@@ -309,7 +312,7 @@ export function montarNotas(el, { router }) {
     const marca = h('span', 'rad-check dm-fila-marca', { 'aria-hidden': 'true' }, h('input', '', { type: 'checkbox', tabindex: '-1' }), h('span', 'rad-check-box'));
     const nodo = h('button', 'dm-notas-nota', { type: 'button', role: 'listitem' },
       marca,
-      h('span', 'dm-notas-nota-arriba', {}, h('span', 'dm-notas-nota-titulo'), icono('pin', 'dm-notas-nota-pin'), h('span', 'dm-notas-nota-fecha')),
+      h('span', 'dm-notas-nota-arriba', {}, h('span', 'dm-notas-nota-titulo'), icono('pin', 'dm-notas-nota-pin'), h('span', 'dm-notas-nota-fecha rad-swap')),
       h('span', 'dm-notas-nota-resumen'));
     wireControls(marca);
     nodo.addEventListener('click', (e) => {
@@ -324,7 +327,9 @@ export function montarNotas(el, { router }) {
     const lo = items();
     reconcile(lista, lo, { key: (it) => it.k, create: crearItem, update: ponerItem });
     const hay = lo.some((it) => it.tipo === 'nota');
-    swapText(vacia, hay ? '' : busqueda.trim() ? 'Nothing matches.' : notas.length ? '' : 'No notes yet.');
+    const dice = hay ? '' : busqueda.trim() ? 'Nothing matches.' : notas.length ? '' : 'No notes yet.';
+    swapText(vacia, dice);
+    pliegueVacia.toggleAttribute('data-abierto', Boolean(dice));
     ponerSeleccion();
   }
 

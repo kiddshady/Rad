@@ -199,8 +199,11 @@ export function montarChat(el, { router }) {
   const adjuntos = crearAdjuntos({ alCambiar: () => ponerRedactor() });
   const mas = h('button', 'rad-iconbutton dm-mas', { type: 'button', 'data-accion': 'adjuntar', 'aria-label': 'Attach files or photos', 'data-rad-tip': 'Attach files or photos', 'data-rad-tip-key': 'Ctrl+U', 'data-rad-tip-side': 'top' }, icono('mas'));
   const selectorArchivos = h('input', 'dm-selector', { type: 'file', multiple: true, accept: ACEPTA, tabindex: '-1', 'aria-hidden': 'true' });
-  const sinOjos = h('p', 'dm-redactor-nota rad-swap', { role: 'status' });
-  const redactor = h('form', 'dm-redactor', {}, adjuntos.tira, sinOjos, h('div', 'dm-redactor-fila', {}, mas, area, boton), selectorArchivos);
+  // El aviso de que el modelo no ve imágenes: siempre la misma frase, en un
+  // renglón que se despliega (antes entraba con display y un relevo desde
+  // vacío: el campo saltaba 21 px y el texto llegaba a los ~200 ms).
+  const sinOjos = h('p', 'dm-redactor-nota rad-swap', { role: 'status' }, h('span', null, {}, 'This model can’t see images: they will stay in the chat, but it won’t get them.'));
+  const redactor = h('form', 'dm-redactor', {}, adjuntos.tira, h('div', 'dm-redactor-pliegue', {}, h('div', 'dm-redactor-pliegue-in', {}, sinOjos)), h('div', 'dm-redactor-fila', {}, mas, area, boton), selectorArchivos);
   // La escena: la conversación y, a su derecha, el panel que esté abierto (el
   // canvas, el navegador o la terminal). El panel empuja a la conversación; no
   // la tapa (salvo el navegador cuando se lo estira).
@@ -298,8 +301,17 @@ export function montarChat(el, { router }) {
   };
   const carpetaActual = () => { const c = datos.chatActual(); return c ? datos.carpetaDe(c.id) : datos.carpetaInicio(); };
   const escribirCarpeta = () => swapText(carpetaTexto, acortar(carpetaActual(), entran()));
-  // (al cambiar el ancho de la ventana, o al abrirse un panel, entra más o menos)
-  new ResizeObserver(escribirCarpeta).observe(filaCarpeta);
+  // Al cambiar el ancho (la ventana, un panel que se abre) entra más o menos
+  // de la ruta: eso es geometría, no un valor nuevo, así que el texto se
+  // ajusta en su lugar, sin relevo. Con relevo titilaba en cada paso de un
+  // arrastre del borde (8 relevos encimados; auditoría del 30/11/2026).
+  const ajustarCarpeta = () => {
+    const vivo = carpetaTexto.querySelector(':scope > :not(.rad-swap-out)');
+    if (!vivo) { escribirCarpeta(); return; }
+    const t = acortar(carpetaActual(), entran());
+    if (vivo.textContent !== t) vivo.textContent = t;
+  };
+  new ResizeObserver(ajustarCarpeta).observe(filaCarpeta);
   let turnoCarpeta = 0;
   const ponerCarpeta = async () => {
     const ruta = carpetaActual();
@@ -832,7 +844,6 @@ export function montarChat(el, { router }) {
     // Con imágenes adjuntas y un modelo que no ve, se dice antes de mandar.
     const a = datos.agenteActual();
     const ciego = adjuntos.cuantas().imagenes > 0 && !datos.modeloVe(a.proveedor, a.modelo);
-    swapText(sinOjos, ciego ? 'This model can’t see images: they will stay in the chat, but it won’t get them.' : '');
     redactor.toggleAttribute('data-con-nota', ciego);
   };
 
@@ -932,7 +943,11 @@ export function montarChat(el, { router }) {
     // (en la pantalla de inicio no hay chat que nombrar)
     swapText(titulo, c?.titulo ?? '');
     // (sin nombre que mostrar, tampoco ocupa su lugar: lo que sigue queda contra el margen)
-    titulo.toggleAttribute('data-vacio', !c);
+    // La celda deja de ocupar lugar recién cuando la frase terminó de irse:
+    // antes se escondía en el mismo cuadro y el título desaparecía de golpe.
+    clearTimeout(ponerCabeza.vaciar);
+    if (c) titulo.removeAttribute('data-vacio');
+    else ponerCabeza.vaciar = setTimeout(() => { if (!datos.chatActual()) titulo.setAttribute('data-vacio', ''); }, ms('dur-fast') + 40);
     const n = datos.toolsQueViajan(a);
     swapText(toolsTexto, n ? `${n} tool${n === 1 ? '' : 's'}` : datos.modeloConTools(a.proveedor, a.modelo) ? 'Tools: off' : 'Tools: not supported');
     botonTools.toggleAttribute('data-prendidas', n > 0);

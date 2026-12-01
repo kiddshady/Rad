@@ -2024,6 +2024,15 @@ function armar() {
   return { raiz, mostrar, comprobarTodas, bCerrar, actual: () => actual };
 }
 
+/** Arma Settings de antemano, oculto (la app lo llama al quedar ociosa después
+ *  de arrancar). Armado recién al abrir, sus tarjetas cargaban sus valores
+ *  mientras el modal entraba: un switch corría solo, los puntos pasaban de
+ *  gris a verde y un renglón mostraba dos textos (auditoría del 30/11/2026).
+ *  Así la primera vez se abre con todo asentado, como las demás. */
+export function prepararAjustes() {
+  armado ??= armar();
+}
+
 /** Cierra Settings, si está abierto (la app lo llama cuando algo lleva a una vista). */
 export function cerrarAjustes() {
   abierto?.close('dismiss');

@@ -11,7 +11,7 @@ import { montarNotas } from './notas.js';
 import { montarMemoria } from './memoria.js';
 import { montarSkills, revisarSkill } from './skills.js';
 import { toast } from '/@core/toast.js';
-import { abrirAjustes, cerrarAjustes } from './ajustes.js';
+import { abrirAjustes, cerrarAjustes, prepararAjustes } from './ajustes.js';
 import { montarTareas, ponerPunto, abrirResultado } from './tareas.js';
 import { ICONOS } from './piezas.js';
 import { montarVoz, estadoDeVoz, estadoDeHabla } from './voz.js';
@@ -118,3 +118,7 @@ montarLlamada();
 wireUpdates({ name: 'BlackCode' });
 
 release();
+
+// Settings se arma de antemano, oculto, cuando la app quedó ociosa: así la
+// primera vez que se abre ya tiene sus valores (ver prepararAjustes).
+requestIdleCallback(() => prepararAjustes(), { timeout: 3000 });
