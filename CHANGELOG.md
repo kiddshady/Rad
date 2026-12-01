@@ -1,5 +1,12 @@
 # Changelog
 
+## Idiolect 0.4.2 (2026-12-01): con el núcleo 0.24.0 y violeta 0.1.1
+
+Sin cambios propios: publica lo de abajo para la Idiolect instalada. El brillo del
+switch prendido se funde en vez de aparecer de golpe (violeta 0.1.1); el menú, el
+select y el tooltip se van de su ancla al cambiar el tamaño de la ventana, y los
+íconos de maximizar y restaurar se relevan con espera (núcleo 0.24.0).
+
 ## BlackCode 1.35.0 · núcleo 0.24.0 · mono 0.1.4 · violeta 0.1.1 (2026-12-01): pliegues, celdas y salidas
 
 El lote 3 de la auditoría estética del 30/11/2026: cosas chicas que cambiaban
