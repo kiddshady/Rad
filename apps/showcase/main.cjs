@@ -11,6 +11,7 @@ const SKINS = {
   classic: require('@rad/skin-classic'),
   glass: require('@rad/skin-glass'),
   mono: require('@rad/skin-mono'),
+  violeta: require('@rad/skin-violeta'),
 };
 const DEFAULT_SKIN = 'classic';
 

@@ -1,0 +1,325 @@
+/* Idiolect · lo propio de la app. Todo va por tokens de Rad: la piel
+   (violeta) pone el color; acá solo forma, reparto y lo que es del glosario. */
+@layer app {
+
+  /* ---------- Las tres hojas ---------- */
+
+  .id-hojas {
+    height: 100%;
+    display: grid;
+    grid-template-columns: minmax(300px, 0.82fr) minmax(0, 1fr) minmax(0, 1.08fr);
+    gap: var(--rad-space-2);
+    min-height: 0;
+  }
+  .id-hojas > .rad-sheet { display: flex; flex-direction: column; min-height: 0; }
+
+  .id-cabeza {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--rad-space-3);
+    padding: var(--rad-space-4) var(--rad-space-4) var(--rad-space-3);
+  }
+  .id-cabeza-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .id-titulo {
+    font: var(--rad-weight-strong) var(--rad-text-xl)/1.15 var(--rad-font-display);
+    letter-spacing: -0.015em;
+    color: var(--rad-text-1);
+  }
+  .id-sub { font-size: var(--rad-text-s); color: var(--rad-text-3); min-width: 0; }
+  .id-sub.rad-swap > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .id-cabeza-acciones { flex: none; display: flex; align-items: center; gap: var(--rad-space-2); }
+
+  /* La búsqueda: el ícono adentro del campo. */
+  .id-buscar { position: relative; display: block; width: 168px; }
+  .id-buscar > .rad-icon {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    translate: 0 -50%;
+    width: 14px;
+    height: 14px;
+    color: var(--rad-text-3);
+    pointer-events: none;
+    transition: color var(--rad-dur-fast) var(--rad-ease-out);
+  }
+  .id-buscar:focus-within > .rad-icon { color: var(--rad-accent); }
+  .id-buscar-campo { width: 100%; padding-left: 30px; }
+
+  /* La nueva: vidrio encendido, como la acción primaria. */
+  .id-nueva {
+    color: var(--rad-accent-strong);
+    background-color: var(--skin-lit, var(--rad-accent-soft));
+    box-shadow: var(--skin-lit-rim, none);
+    transition: background-color var(--rad-dur-fast) var(--rad-ease-out), box-shadow var(--rad-dur-base) var(--rad-ease-out), color var(--rad-dur-fast);
+  }
+  .id-nueva:hover {
+    background-color: var(--skin-lit-strong, var(--rad-accent-soft));
+    box-shadow: var(--skin-lit-rim, none), var(--skin-glow, none);
+  }
+
+  /* ---------- Etiquetas ---------- */
+
+  .id-chips {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 var(--rad-space-4) var(--rad-space-3);
+  }
+  .id-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding-inline: 10px;
+    border-radius: var(--rad-radius-pill);
+    font-size: var(--rad-text-s);
+    color: var(--rad-text-2);
+    background-color: var(--rad-surface-1);
+    box-shadow: inset 0 0 0 1px var(--rad-line);
+    transition: color var(--rad-dur-fast) var(--rad-ease-out), background-color var(--rad-dur-base) var(--rad-ease-out), box-shadow var(--rad-dur-base) var(--rad-ease-out);
+  }
+  .id-chip:hover { color: var(--rad-text-1); background-color: var(--rad-surface-3); }
+  .id-chip-n {
+    font: 500 10.5px/1 var(--rad-font-mono);
+    color: var(--rad-text-3);
+    font-variant-numeric: tabular-nums;
+    transition: color var(--rad-dur-fast);
+  }
+  .id-chip[aria-pressed='true'] {
+    color: var(--rad-text-1);
+    background-color: var(--skin-lit, var(--rad-accent-soft));
+    box-shadow: var(--skin-lit-rim, none), 0 0 14px color-mix(in srgb, var(--skin-halo, var(--rad-accent)) 22%, transparent);
+  }
+  .id-chip[aria-pressed='true'] .id-chip-n { color: var(--rad-accent-strong); }
+  .id-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding-inline: 7px;
+    border-radius: var(--rad-radius-pill);
+    font-size: var(--rad-text-xs);
+    color: var(--rad-text-3);
+    box-shadow: inset 0 0 0 1px var(--rad-line);
+    white-space: nowrap;
+  }
+
+  /* ---------- La lista ---------- */
+
+  .id-lista-scroll {
+    flex: 1;
+    min-height: 0;
+    border-top: var(--rad-line-width) solid var(--rad-line);
+    padding-inline: var(--rad-space-2);
+    padding-top: var(--rad-space-2);
+  }
+  .id-filas { display: flex; flex-direction: column; gap: 1px; }
+  .id-fila {
+    display: grid;
+    grid-template-columns: 12px minmax(0, 1fr) auto;
+    gap: var(--rad-space-3);
+    align-items: center;
+    padding: 9px var(--rad-space-3);
+    border-radius: var(--rad-radius-m);
+    cursor: pointer;
+    transition: background-color var(--rad-dur-fast) var(--rad-ease-out), box-shadow var(--rad-dur-base) var(--rad-ease-out);
+  }
+  .id-fila:hover { background-color: var(--rad-tint-hover); }
+  .id-fila[aria-selected='true'] { background-color: var(--rad-surface-3); box-shadow: var(--skin-rim, none); }
+  .id-fila-main { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+  .id-fila-t {
+    font-weight: var(--rad-weight-strong);
+    color: var(--rad-text-1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: color var(--rad-dur-fast) var(--rad-ease-out);
+  }
+  .id-fila[aria-selected='true'] .id-fila-t { color: var(--rad-accent-strong); }
+  .id-fila-vacia { color: var(--rad-text-3); font-weight: var(--rad-weight-regular); }
+  .id-fila-s { font-size: var(--rad-text-s); color: var(--rad-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .id-fila-tags { display: flex; gap: 4px; }
+
+  /* La marca: un punto apagado para las confirmadas; uno de luz, con latido,
+     para los borradores de Claude. */
+  .id-marca { position: relative; width: 8px; height: 8px; justify-self: center; }
+  .id-marca::before { content: ''; position: absolute; border-radius: 50%; }
+  .id-marca:not([data-borrador])::before { inset: 2.5px; background: var(--rad-text-3); opacity: 0.45; }
+  .id-marca[data-borrador]::before {
+    inset: 0;
+    background: var(--rad-accent);
+    box-shadow: 0 0 8px var(--rad-accent);
+    animation: id-latido 2.4s var(--rad-ease-in-out) infinite;
+  }
+  @keyframes id-latido { 50% { opacity: 0.35; } }
+
+  .id-vacio {
+    display: grid;
+    padding: var(--rad-space-5) var(--rad-space-3);
+    color: var(--rad-text-3);
+    font-size: var(--rad-text-s);
+  }
+
+  /* ---------- La ficha ---------- */
+
+  .id-ficha-host { position: relative; flex: 1; min-height: 0; }
+  .id-ficha { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
+  .id-ficha-cabeza {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--rad-space-3);
+    padding: var(--rad-space-4) var(--rad-space-4) var(--rad-space-3);
+  }
+  .id-ficha-cabeza-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .id-ficha-titulo {
+    min-height: 26px;
+    font: var(--rad-weight-strong) 22px/1.15 var(--rad-font-display);
+    letter-spacing: -0.02em;
+    color: var(--rad-text-1);
+    overflow-wrap: anywhere;
+  }
+  .id-ficha-titulo:empty::before { content: 'Expresión nueva'; color: var(--rad-text-3); }
+  .id-ficha-meta { font-size: var(--rad-text-xs); color: var(--rad-text-3); }
+  .id-ficha-cuerpo {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--rad-space-4);
+    padding-inline: var(--rad-space-4);
+    border-top: var(--rad-line-width) solid var(--rad-line);
+  }
+  .id-ficha-cuerpo > * { flex: none; }
+  .id-area { field-sizing: content; min-height: calc(var(--rad-control-height) + 8px); max-height: 260px; line-height: 1.5; }
+
+  .id-borrador {
+    display: flex;
+    flex-direction: column;
+    gap: var(--rad-space-3);
+    padding: var(--rad-space-3);
+    border-radius: var(--rad-radius-m);
+    background-color: var(--rad-accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rad-accent) 30%, transparent);
+    font-size: var(--rad-text-s);
+    color: var(--rad-text-2);
+  }
+  .id-borrador b { color: var(--rad-accent-strong); font-weight: var(--rad-weight-strong); }
+  .id-borrador-acciones { display: flex; gap: var(--rad-space-2); }
+  .id-borrador-acciones .rad-icon { width: 14px; height: 14px; }
+
+  .id-conf { display: flex; flex-direction: column; gap: 4px; }
+  .id-conf-nota { font-size: var(--rad-text-xs); color: var(--rad-text-3); padding-left: 2px; }
+
+  .id-ficha-nada {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: var(--rad-space-3);
+    padding: var(--rad-space-5);
+    color: var(--rad-text-3);
+    font-size: var(--rad-text-s);
+    text-align: center;
+  }
+  .id-ficha-nada > .rad-icon { width: 28px; height: 28px; stroke-width: 1; }
+
+  /* ---------- Así le llega a Claude ---------- */
+
+  .id-md-meta {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px var(--rad-space-3);
+    padding: 0 var(--rad-space-4) var(--rad-space-3);
+    font: 11px/1.4 var(--rad-font-mono);
+    color: var(--rad-text-3);
+  }
+  .id-md-meta b { color: var(--rad-text-2); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .id-md-aviso { flex-basis: 100%; display: grid; font-family: var(--rad-font-ui); font-size: var(--rad-text-xs); color: var(--rad-warning); }
+  .id-md-archivo {
+    flex: 1;
+    min-height: 0;
+    padding-inline: var(--rad-space-4) var(--rad-space-3);
+    font: 11.5px/1.62 var(--rad-font-mono);
+    color: var(--rad-text-2);
+    border-top: var(--rad-line-width) solid var(--rad-line);
+  }
+  .id-md-l {
+    padding: 2px 8px;
+    margin-inline: -8px;
+    border-radius: var(--rad-radius-s);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    transition: background-color var(--rad-dur-base) var(--rad-ease-out), box-shadow var(--rad-dur-base) var(--rad-ease-out);
+  }
+  .id-md-l[data-elegida] { background-color: var(--rad-accent-soft); box-shadow: inset 2px 0 0 var(--rad-accent); }
+  .id-md-hueco { height: 10px; }
+  .id-md-renglones { display: flex; flex-direction: column; }
+  .md-b { color: var(--rad-accent-strong); font-weight: 600; }
+  .md-d { color: var(--rad-text-3); }
+  .md-q { color: var(--rad-text-1); }
+  .md-t { color: var(--rad-accent); }
+  .md-u { color: var(--rad-warning); }
+  .md-h { color: var(--rad-text-1); font-weight: 600; }
+  .md-c { color: var(--rad-text-3); }
+
+  /* ---------- El contador de Por revisar, en su pestaña ---------- */
+
+  .rad-tab[data-view='revisar'] { position: relative; }
+  .id-badge {
+    /* arriba a la derecha del ícono, sin taparlo (plegada, la pestaña mide 32) */
+    position: absolute;
+    top: 2px;
+    right: -4px;
+    min-width: 14px;
+    height: 14px;
+    padding-inline: 3px;
+    border-radius: var(--rad-radius-pill);
+    font: 600 9px/14px var(--rad-font-mono);
+    text-align: center;
+    color: var(--rad-on-accent);
+    background-color: var(--rad-accent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--skin-halo, var(--rad-accent)) 55%, transparent);
+    pointer-events: none;
+    transition: opacity var(--rad-dur-base) var(--rad-ease-out), scale var(--rad-dur-base) var(--rad-ease-out);
+  }
+  .id-badge[data-cero] { opacity: 0; scale: 0.6; }
+
+  /* ---------- Ajustes ---------- */
+
+  .rad-modal.id-modal-ajustes { --rad-modal-width: 520px; }
+  .id-ajustes { display: flex; flex-direction: column; gap: var(--rad-space-5); }
+  .id-aj-grupo { display: flex; flex-direction: column; gap: var(--rad-space-3); }
+  .id-aj-h {
+    font-size: var(--rad-text-xs);
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--rad-text-3);
+  }
+  .id-ruta { display: flex; align-items: center; gap: var(--rad-space-2); min-width: 0; }
+  .id-ruta-t {
+    flex: 1;
+    min-width: 0;
+    height: var(--rad-control-height);
+    display: flex;
+    align-items: center;
+    padding-inline: var(--rad-space-3);
+    border-radius: var(--rad-radius-m);
+    background-color: var(--skin-well, var(--rad-surface-1));
+    box-shadow: var(--skin-well-shadow, none);
+    font: 12px/1 var(--rad-font-mono);
+    color: var(--rad-text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .id-aj-archivos { display: flex; flex-direction: column; gap: 6px; list-style: none; font-size: var(--rad-text-s); color: var(--rad-text-3); }
+  .id-aj-archivos li { display: flex; align-items: center; gap: var(--rad-space-2); }
+  .id-aj-archivos .rad-icon { width: 14px; height: 14px; color: var(--rad-accent); }
+  .id-aj-archivos b { font: 500 12px/1 var(--rad-font-mono); color: var(--rad-text-2); }
+  .id-aj-fila { display: flex; align-items: center; gap: var(--rad-space-3); flex-wrap: wrap; }
+  .id-aj-msg { font-size: var(--rad-text-s); color: var(--rad-text-3); }
+}

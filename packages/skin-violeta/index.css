@@ -1,0 +1,23 @@
+/*
+  Rad · piel violeta
+  Mono, con la luz violeta. La misma física que glass (el telón, las hojas
+  que lo dejan pasar, el vidrio que esmerila lo que flota) y la misma ley que
+  mono: las superficies y los textos no tienen color; lo que tiene color es
+  la LUZ. En mono la luz es blanca; acá es amatista.
+
+  Lo que cambia respecto de mono:
+    - el telón: el campo de arriba a la izquierda es luz casi blanca con un
+      tinte lila; el de abajo a la derecha es el que más violeta toma, y el
+      de arriba a la derecha tira a índigo. Las hojas lo dejan pasar, así que
+      el violeta llega a todo sin que ninguna superficie esté teñida;
+    - el acento, el foco, la selección, los halos, el vidrio encendido y la
+      cabeza del anillo de carga son violeta;
+    - los grises, el texto y el vidrio que flota quedan neutros, como en mono;
+    - los colores de estado, a pleno, como en mono.
+
+  Hereda de glass (un solo nivel: mono ya hereda de glass), y lo propio de
+  mono que hace falta está repetido en violeta.css.
+*/
+@import url('/@base/index.css') layer(rad.skin);
+@import url('tokens.css') layer(rad.skin);
+@import url('violeta.css') layer(rad.skin);

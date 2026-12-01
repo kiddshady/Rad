@@ -1,0 +1,15 @@
+{
+  "name": "@rad/skin-violeta",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Violeta: mono con la luz violeta. Vidrio oscuro sin color, y toda la luz es amatista.",
+  "author": "Kidd Shady · Umbrovex Systems",
+  "main": "skin.cjs",
+  "exports": {
+    ".": "./skin.cjs",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@rad/skin-glass": "*"
+  }
+}

@@ -1,0 +1,55 @@
+/* Rad · violeta · tokens. Solo los que cambian respecto de glass: forma,
+   espacio, tipografía, elevación, medidas y movimiento son los de la base.
+   Los violetas salen de OKLCH con tono 300 (amatista): la luz es
+   oklch(0.76 0.15 300), lo fuerte oklch(0.88 0.085 300). */
+:root {
+  /* Superficies: negro neutro, como mono. Los velos (1 a 3) son los de glass. */
+  --rad-surface-0: #0a0a0a;
+  --rad-scrim: #05050557;
+
+  /* Texto: los grises de mono, sin temperatura. */
+  --rad-text-1: #f0f0f0;
+  --rad-text-2: #b9b9b9;
+  --rad-text-3: #878787;
+
+  /* Acento: luz violeta. */
+  --rad-accent: #c099ff;
+  --rad-accent-strong: #e0cbff;
+  --rad-accent-soft: #b58bf929;
+  --rad-on-accent: #0d0b11;
+  --rad-focus: #cbaaff;
+  --rad-selection: #9867e16b;
+
+  /* Estado: los de mono, a pleno. */
+  --rad-danger: #ef4f58;
+  --rad-success: #2fc27a;
+  --rad-warning: #eca21f;
+  --skin-danger-fill: #c92a35;
+  --skin-danger-fill-hover: #d5343f;
+
+  /* ---------- Lo propio ---------- */
+
+  /* El telón: los tres campos de glass. Arriba a la izquierda, luz casi
+     blanca con un tinte lila; abajo a la derecha, el violeta; arriba a la
+     derecha, un índigo leve. La esquina de abajo a la izquierda queda en el
+     base (el humo la mide). */
+  --skin-field-a: radial-gradient(ellipse 90% 110% at 0% -10%, #dfcdff2e 0%, #dfcdff25 22%, #dfcdff1b 42%, #dfcdff11 60%, #dfcdff08 74%, transparent 88%);
+  --skin-field-b: radial-gradient(ellipse 86% 104% at 108% 112%, #8a4ada75 0%, #8a4ada5b 24%, #8a4ada41 44%, #8a4ada23 62%, #8a4ada10 76%, transparent 90%);
+  --skin-field-c: radial-gradient(ellipse 60% 64% at 76% -16%, #848cf333 0%, #848cf31a 40%, #848cf30b 62%, transparent 82%);
+
+  /* El vidrio que flota, sin tinte (el de mono). */
+  --skin-float: #1a1a1a9e;
+  --skin-float-solid: #1c1c1cb3;
+  --skin-frost: blur(26px) saturate(1.4);
+  --skin-frost-soft: blur(14px) saturate(1.2);
+
+  /* La luz. */
+  --skin-glow: 0 0 22px #a76ef85c, 0 0 5px #d1b0ff4d;
+  --skin-glow-strong: 0 0 30px #a76ef880, 0 0 6px #d1b0ff66;
+  --skin-halo: #a76ef8;
+  --skin-busy-tail: #7233bb;
+  /* Vidrio encendido: lo prendido y la acción primaria. */
+  --skin-lit: #a97cf038;
+  --skin-lit-strong: #b180fc57;
+  --skin-lit-rim: inset 0 1px 0 #ebdbff99, inset 0 0 0 1px #cbaaff57;
+}

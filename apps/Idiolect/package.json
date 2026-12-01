@@ -1,0 +1,52 @@
+{
+  "name": "idiolect",
+  "productName": "Idiolect",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Idiolect: el glosario de las expresiones de Fran, exportado como glosario.md para Claude Code.",
+  "author": "Kidd Shady · Umbrovex Systems",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --win dir --publish never",
+    "build": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "@rad/core": "*",
+    "@rad/skin-violeta": "*"
+  },
+  "build": {
+    "appId": "com.umbrovex.idiolect",
+    "productName": "Idiolect",
+    "copyright": "Copyright © 2026 Kidd Shady · Umbrovex Systems",
+    "electronVersion": "44.10.1",
+    "directories": {
+      "output": "dist"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "kiddshady",
+      "repo": "Idiolect",
+      "releaseType": "release"
+    },
+    "files": [
+      "main.cjs",
+      "main/**/*",
+      "renderer/**/*",
+      "build/icon.ico",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Idiolect-Setup-${version}.${ext}"
+    }
+  }
+}

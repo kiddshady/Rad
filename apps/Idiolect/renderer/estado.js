@@ -1,0 +1,176 @@
+// Idiolect · el estado: las entradas, el glosario real y el guardado.
+//
+// Las dos vistas (Glosario y Por revisar) son dos paneles sobre las MISMAS
+// entradas: esto es lo que comparten. Avisa con dos eventos:
+//   'cambio'  cambió la lista (se guardó, se borró, llegó algo de afuera);
+//   'vivo'    una entrada cambió mientras se escribe (todavía sin guardar).
+//
+// Guardado: se escribe en la ficha y se guarda solo, medio segundo después
+// de la última tecla (y en el acto al salir del campo o cambiar de entrada).
+// Los guardados de una misma entrada van en cola: dos seguidos no se pisan
+// (lo cazó el humo de la versión Onyx).
+//
+// Lo que llega de afuera (el CLI de Claude, un JSON tocado a mano) entra por
+// el vigía del main. Lo que se está editando no se pisa: una entrada con
+// cambios sin guardar se queda con los de la ficha.
+
+import { limpia, etiquetasDe } from './formato.js';
+
+const ESPERA_MS = 500;
+const eventos = new EventTarget();
+const emitir = (tipo, detail) => eventos.dispatchEvent(new CustomEvent(tipo, { detail }));
+export const on = (tipo, fn) => {
+  const l = (e) => fn(e.detail);
+  eventos.addEventListener(tipo, l);
+  return () => eventos.removeEventListener(tipo, l);
+};
+
+let entradas = [];
+let glosario = { texto: '', escrito: null, datos: '', archivo: '', agentes: '', version: '' };
+// id -> { timer, cola: Promise, sucias: boolean }
+const pendientes = new Map();
+// La entrada nueva que todavía no se guardó nunca (no tiene expresión).
+let nueva = null;
+
+export const todas = () => entradas;
+export const una = (id) => entradas.find((e) => e.id === id) ?? null;
+export const borradores = () => entradas.filter((e) => !e.confirmada);
+export const info = () => glosario;
+export const esNueva = (id) => nueva === id;
+
+export async function abrir() {
+  const [lista, g] = await Promise.all([window.rad.invoke('entradas:listar'), window.rad.invoke('glosario:info')]);
+  entradas = lista;
+  glosario = g;
+  window.rad.on('entradas:cambio', () => recargar());
+}
+
+async function recargar() {
+  const [lista, g] = await Promise.all([window.rad.invoke('entradas:listar'), window.rad.invoke('glosario:info')]);
+  glosario = g;
+  const locales = new Map(entradas.map((e) => [e.id, e]));
+  const vistas = new Set();
+  const nuevaLista = lista.map((disco) => {
+    vistas.add(disco.id);
+    const local = locales.get(disco.id);
+    return local && pendientes.get(disco.id)?.sucias ? local : disco;
+  });
+  // La nueva sin guardar no está en disco, pero sigue.
+  if (nueva && !vistas.has(nueva) && locales.get(nueva)) nuevaLista.unshift(locales.get(nueva));
+  entradas = nuevaLista;
+  emitir('cambio', { origen: 'afuera' });
+}
+
+/** Cambia campos de una entrada mientras se escribe, y agenda el guardado. */
+export function editar(id, cambios) {
+  const e = una(id);
+  if (!e) return;
+  Object.assign(e, cambios);
+  if ('etiquetas' in cambios) e.etiquetas = etiquetasDe(cambios.etiquetas);
+  e.updatedAt = Date.now();
+  const p = pendiente(id);
+  p.sucias = true;
+  clearTimeout(p.timer);
+  p.timer = setTimeout(() => guardar(id), ESPERA_MS);
+  emitir('vivo', { id });
+}
+
+function pendiente(id) {
+  if (!pendientes.has(id)) pendientes.set(id, { timer: null, cola: Promise.resolve(), sucias: false });
+  return pendientes.get(id);
+}
+
+/** Guarda ya lo que haya sin guardar de esa entrada. */
+export function guardar(id) {
+  const p = pendientes.get(id);
+  if (!p) return Promise.resolve();
+  clearTimeout(p.timer);
+  p.timer = null;
+  if (!p.sucias) return p.cola;
+  const e = una(id);
+  // Una nueva sin expresión todavía no es nada: no se escribe.
+  if (!e || !limpia(e).expresion) return p.cola;
+  p.sucias = false;
+  if (nueva === id) nueva = null;
+  p.cola = p.cola.then(async () => {
+    const r = await window.rad.invoke('entradas:guardar', { ...e });
+    glosario = r.glosario;
+    // Lo que se tecleó mientras viajaba gana: solo se toma lo de disco si no
+    // hay cambios nuevos.
+    if (!p.sucias) {
+      const local = una(id);
+      if (local) Object.assign(local, { createdAt: r.entrada.createdAt, updatedAt: r.entrada.updatedAt, origen: r.entrada.origen });
+    }
+    emitir('cambio', { origen: 'guardado', id });
+  }).catch((err) => {
+    p.sucias = true;
+    emitir('error', { id, error: err?.message || String(err) });
+  });
+  return p.cola;
+}
+
+export function guardarTodo() {
+  return Promise.all([...pendientes.keys()].map(guardar));
+}
+
+/** Prende o apaga «confirmada» y guarda en el acto. */
+export function confirmar(id, si) {
+  const e = una(id);
+  if (!e) return Promise.resolve();
+  e.confirmada = si;
+  e.updatedAt = Date.now();
+  pendiente(id).sucias = true;
+  emitir('vivo', { id });
+  return guardar(id);
+}
+
+/** Una entrada nueva, vacía. No se guarda hasta que tenga expresión. */
+export async function crear(base = {}) {
+  descartarNueva();
+  const id = await window.rad.invoke('entradas:nuevo-id');
+  const e = {
+    id, expresion: '', significa: '', ejemplo: '', notas: '', etiquetas: [],
+    confirmada: true, origen: 'fran', createdAt: Date.now(), updatedAt: Date.now(),
+    ...base,
+  };
+  entradas.unshift(e);
+  nueva = id;
+  if (base.expresion) {
+    pendiente(id).sucias = true;
+    await guardar(id);
+  } else {
+    emitir('cambio', { origen: 'nueva', id });
+  }
+  return e;
+}
+
+/** La nueva que quedó vacía no se guarda: se descarta al irse de ella. */
+export function descartarNueva(salvo) {
+  if (!nueva || nueva === salvo) return false;
+  const e = una(nueva);
+  const id = nueva;
+  nueva = null;
+  if (e && !limpia(e).expresion) {
+    entradas = entradas.filter((x) => x.id !== id);
+    pendientes.delete(id);
+    emitir('cambio', { origen: 'descarte', id });
+    return true;
+  }
+  return false;
+}
+
+export async function borrar(id) {
+  const p = pendientes.get(id);
+  if (p) { clearTimeout(p.timer); p.sucias = false; await p.cola; }
+  pendientes.delete(id);
+  const estaba = nueva === id;
+  if (estaba) nueva = null;
+  entradas = entradas.filter((x) => x.id !== id);
+  if (!estaba) {
+    const r = await window.rad.invoke('entradas:borrar', id);
+    glosario = r.glosario;
+  }
+  emitir('cambio', { origen: 'borrado', id });
+}
+
+window.addEventListener('beforeunload', () => { guardarTodo(); });

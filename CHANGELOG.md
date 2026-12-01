@@ -1,5 +1,33 @@
 # Changelog
 
+## Idiolect 0.4.0 y la piel violeta (2026-12-01): Idiolect pasa a Rad
+
+Idiolect deja la plantilla Onyx (su repo `kiddshady/Idiolect` queda solo para
+los releases) y vive en `apps/Idiolect`, con una piel nueva.
+
+- **Piel `violeta`** (`packages/skin-violeta`): mono con la luz amatista. Las
+  superficies, el texto y el vidrio que flota siguen sin color; lo que tiene
+  color es la luz: el acento, el foco, la selección, los halos, el vidrio
+  encendido y el telón, con el violeta abajo a la derecha y un índigo leve
+  arriba. Hereda de glass y no de mono, porque el núcleo admite un solo nivel de
+  herencia y mono ya hereda de glass: lo de mono que hace falta está repetido en
+  `violeta.css`. Registrada en la vitrina.
+- **Idiolect en hojas.** Pestañas en la titlebar (Glosario y Por revisar, con
+  el contador de borradores en la pestaña) y Ajustes en un modal. Cada vista
+  son tres hojas: la lista con búsqueda y etiquetas, la ficha y **«Así le llega
+  a Claude»**, el glosario.md real con la línea elegida marcada, que cambia
+  mientras se escribe y cuenta los tokens que cuesta por sesión. La ficha se
+  releva en orden y se guarda sola medio segundo después de la última tecla. Al
+  cerrar, la app espera lo que se está escribiendo.
+- **Los datos no se mueven**: siguen en `S:\tools\Idiolect\data`, que importa el
+  CLAUDE.md global y leen los agentes de BlackCode. El CLI ahora es
+  `apps/Idiolect/tools/anotar.cjs`, y el glosario lo nombra así.
+- Pruebas: `tools/test-idiolect-glosario.mjs` (el CLI, el render, y que el
+  renglón que arma el renderer sea idéntico al del archivo) y
+  `tools/smoke-idiolect.mjs` (dos pasadas: las hojas, el .md en vivo, el relevo
+  de la ficha, una nueva, confirmar un borrador, Ajustes, y una entrada que anota
+  el CLI con la app abierta). `npm run control:idiolect` corre las dos.
+
 ## BlackCode 1.33.0 (2026-12-01): el browser entra y sale con su página
 
 El lote 1 de la auditoría estética del 30/11/2026, todo medido en vivo con

@@ -16,7 +16,8 @@
     "@rad/core": "*",
     "@rad/skin-classic": "*",
     "@rad/skin-glass": "*",
-    "@rad/skin-mono": "*"
+    "@rad/skin-mono": "*",
+    "@rad/skin-violeta": "*"
   },
   "build": {
     "appId": "com.umbrovex.rad.showcase",
