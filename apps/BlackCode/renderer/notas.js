@@ -28,7 +28,7 @@ import { openModal, confirm } from '/@core/modal.js';
 import { menuButton, contextMenu, openMenu } from '/@core/menu.js';
 import { toast } from '/@core/toast.js';
 import { reconcile } from '/@core/list.js';
-import { swapText } from '/@core/motion.js';
+import { swapText, relay } from '/@core/motion.js';
 import { wireScroll } from '/@core/scroll.js';
 import { wireControls, setFieldError } from '/@core/controls.js';
 import { pintar } from './markdown.js';
@@ -136,7 +136,8 @@ export function montarNotas(el, { router }) {
   const bMover = ib('nota-mover', 'carpeta', 'Move to a folder');
   const bBorrar = ib('nota-borrar', 'tacho', 'Delete');
   const bEditar = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'nota-editar' }, icono('lapiz'), h('span', 'dm-notas-editar-texto rad-swap'));
-  const cuerpo = h('div', 'dm-notas-cuerpo rad-scroll', { 'data-rad-line': 'top' });
+  // (una celda de relevo: la nota que se va y la que llega en el mismo lugar)
+  const cuerpo = h('div', 'dm-notas-cuerpo rad-scroll rad-relay', { 'data-rad-line': 'top' });
   wireScroll(cuerpo);
   const hueco = h('p', 'dm-notas-hueco', {}, 'Pick a note, or write a new one. Agents with the Notepad tools can read and write these too.');
   const hoja = h('section', 'dm-notas-hoja rad-sheet', {},
@@ -144,7 +145,8 @@ export function montarNotas(el, { router }) {
     cuerpo, hueco);
   el.append(lado, hoja);
 
-  const area = () => cuerpo.querySelector('.dm-notas-area');
+  // (la viva: la que se está yendo en un relevo sigue en el DOM un instante)
+  const area = () => cuerpo.querySelector(':scope > .dm-notas-area:not([data-rad-leaving])');
   const texto = () => (editando ? area()?.value ?? '' : abierta?.content ?? '');
   const sucia = () => Boolean(abierta) && editando && texto() !== guardado;
   const nombreCarpeta = (id) => carpetas.find((c) => c.id === id)?.name ?? null;
@@ -194,8 +196,10 @@ export function montarNotas(el, { router }) {
     pintarFijar();
     for (const b of [bFijar, bMover, bBorrar]) b.disabled = !abierta?.id;
     cuerpo._md = null;
-    cuerpo.replaceChildren();
-    if (!abierta) { decir(''); return; }
+    // Lo que había se va del todo y recién después entra lo nuevo (relay, del
+    // núcleo). Antes se borraba en el primer cuadro y solo entraba lo nuevo:
+    // al cambiar de nota y con Edit/Done (auditoría del 30/11/2026).
+    if (!abierta) { relay(cuerpo, null, { scroller: cuerpo }); decir(''); return; }
     if (editando) {
       const a = h('textarea', 'rad-input dm-notas-area', { spellcheck: 'false', 'aria-label': 'Note', placeholder: 'Write here. The first line is the title.' });
       a.value = abierta.content;
@@ -204,14 +208,14 @@ export function montarNotas(el, { router }) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); guardar(); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); terminar(); }
       });
-      cuerpo.append(a);
+      relay(cuerpo, a, { scroller: cuerpo });
       wireControls(cuerpo);
       requestAnimationFrame(() => { a.focus(); a.setSelectionRange(a.value.length, a.value.length); });
     } else {
       const doc = h('div', 'dm-notas-doc dm-md');
       pintar(doc, abierta.content);
       doc.addEventListener('dblclick', () => { if (!getSelection()?.toString()) editar(); });
-      cuerpo.append(doc);
+      relay(cuerpo, doc, { scroller: cuerpo });
     }
   }
   function editar() { if (!abierta || editando) return; editando = true; pintarHoja(); }

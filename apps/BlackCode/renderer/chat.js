@@ -7,7 +7,7 @@ import { openModal, confirm } from '/@core/modal.js';
 import { setBusy } from '/@core/busy.js';
 import { wireScroll } from '/@core/scroll.js';
 import { wireControls, setFieldError } from '/@core/controls.js';
-import { swapText, ms, token, opacityNow, cancelAll, whenDone, SAFETY_MS } from '/@core/motion.js';
+import { swapText, ms, token, opacityNow, whenDone, SAFETY_MS, relay } from '/@core/motion.js';
 import * as datos from './datos.js';
 import * as llave from './llave.js';
 import { pintar } from './markdown.js';
@@ -33,32 +33,6 @@ const PEGADO_PX = 48;
 // cuánto se le da al scroll suave para llegar (después llega de una).
 const LEJOS_PX = 140;
 const BAJADA_MS = 700;
-
-/**
- * Relevo de una superficie de texto: lo viejo se esfuma y recién entonces
- * entra lo nuevo, las dos en la misma celda. No es el fundido con calco de
- * una vista entera: la conversación es texto sobre la misma hoja, sin fondo
- * propio que tape, así que entre una y otra se ve la hoja, no un hueco.
- */
-function relevar(celda, nuevo) {
-  const viejo = celda.querySelector(':scope > :not([data-rad-leaving])');
-  if (!viejo) { celda.append(nuevo); return; }
-  const from = opacityNow(viejo);
-  cancelAll(viejo);
-  viejo.setAttribute('data-rad-leaving', '');
-  viejo.inert = true;
-  const fuera = ms('dur-fast') * from;
-  const out = viejo.animate([{ opacity: from }, { opacity: 0 }], { duration: fuera, easing: token('ease-in-out'), fill: 'forwards' });
-  let ya = false;
-  const quitar = () => { if (!ya) { ya = true; viejo.remove(); } };
-  out.finished.then(quitar, quitar);
-  setTimeout(quitar, fuera + SAFETY_MS);
-
-  celda.append(nuevo);
-  const dentro = ms('dur-base');
-  const enter = nuevo.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dentro, delay: fuera, easing: token('ease-out'), fill: 'backwards' });
-  whenDone(enter, fuera + dentro + SAFETY_MS, () => enter.finish());
-}
 
 const NOTAS = {
   frenado: 'Stopped.',
@@ -817,7 +791,9 @@ export function montarChat(el, { router }) {
     // de abajo toman su alto de verdad, y sin esto quedaba parado más arriba.
     new ResizeObserver(() => { if (este.pegado && !este.bajando) scroller.scrollTop = scroller.scrollHeight; if (este === hilo) ponerAlFinal(); }).observe(col);
     dibujarMensajes();
-    relevar(celda, scroller);
+    // (relevo en orden: la conversación vieja se va del todo y después entra
+    // la nueva; el primer llenado aparece sin relevo)
+    relay(celda, scroller, { alone: false });
     alFondo();
     ponerAlFinal();
   }

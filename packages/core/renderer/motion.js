@@ -220,3 +220,53 @@ export function swapText(cell, text) {
   );
   whenDone(enter, outTime + inDur + SAFETY_MS, () => enter.finish());
 }
+
+/**
+ * relay(cell, next, opciones): el relevo EN ORDEN de un bloque entero sobre la
+ * misma superficie (core 0.23.0; nació en el chat de BlackCode y lo pidieron
+ * la nota y el canvas, que cambiaban de un cuadro: lo viejo desaparecía y solo
+ * lo nuevo entraba, auditoría del 30/11/2026). Lo viejo se esfuma (fast,
+ * in-out), fuera de juego (`data-rad-leaving`, inert), y recién entonces
+ * entra lo nuevo (base, ease-out). No es el fundido con calco de una vista
+ * entera: es contenido sobre la misma hoja, sin fondo propio que tape, así
+ * que entre uno y otro se ve la hoja, no un hueco.
+ *
+ * La celda pone a sus hijos en una sola celda de grilla (.rad-relay, o lo que
+ * haga la app): el viejo y el nuevo ocupan el mismo lugar.
+ *   next       el bloque nuevo, o null para solo vaciar (lo viejo se va igual)
+ *   scroller   si la celda scrollea (o algo de arriba): lo nuevo arranca
+ *              arriba y lo viejo se queda donde se lo veía mientras se va
+ *   alone      con nada antes, si lo nuevo entra animado (true) o aparece
+ *              (false: el primer llenado de algo que ya se ve)
+ * Lo que se va sale del DOM al terminar, o al vencer su plazo, o si alguien le
+ * cancela la animación: pase lo que pase.
+ */
+export function relay(cell, next, { scroller = null, alone = true } = {}) {
+  const old = [...cell.querySelectorAll(':scope > :not([data-rad-leaving])')];
+  const outDur = ms('dur-fast');
+  let outTime = 0;
+  if (old.length) {
+    const top = scroller ? scroller.scrollTop : 0;
+    for (const el of old) {
+      const from = opacityNow(el);
+      cancelAll(el);
+      el.setAttribute('data-rad-leaving', '');
+      el.inert = true;
+      // (se queda donde se lo veía: el scroll vuelve arriba para lo nuevo)
+      if (top) el.style.transform = `translateY(${-top}px)`;
+      outTime = Math.max(outTime, outDur * from);
+      const out = el.animate([{ opacity: from }, { opacity: 0 }], { duration: outDur * from, easing: token('ease-in-out'), fill: 'forwards' });
+      let gone = false;
+      const remove = () => { if (!gone) { gone = true; el.remove(); } };
+      out.finished.then(remove, remove);
+      setTimeout(remove, outDur * from + SAFETY_MS);
+    }
+  }
+  if (scroller) scroller.scrollTop = 0;
+  if (!next) return;
+  cell.append(next);
+  if (!old.length && !alone) return;
+  const inDur = ms('dur-base');
+  const enter = next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: inDur, delay: outTime, easing: token('ease-out'), fill: 'backwards' });
+  whenDone(enter, outTime + inDur + SAFETY_MS, () => enter.finish());
+}

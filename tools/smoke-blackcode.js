@@ -58,7 +58,15 @@ const reglasCSS = () => {
 };
 // El texto vivo de una celda de relevo: durante un relevo tiene las dos frases.
 const shown = (cell) => cell?.querySelector(':scope > :not(.rad-swap-out)')?.textContent ?? '';
-const type = (input, value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
+// Un relevo en orden (relay, core 0.23.0) en una celda: en el cuadro en que
+// llega lo nuevo, lo viejo sigue ahí yéndose. Devuelve los hijos en ese
+// momento: 'VN' (viejo yéndose y nuevo), y con un corte seco solo 'N'.
+const relevoEn = (celda) => new Promise((ok) => {
+  const o = new MutationObserver((ms) => { if (ms.some((m) => m.addedNodes.length)) { o.disconnect(); ok([...celda.children].map((k) => (k.hasAttribute('data-rad-leaving') ? 'V' : 'N')).join('')); } });
+  o.observe(celda, { childList: true });
+  setTimeout(() => { o.disconnect(); ok(null); }, 4000);
+});
+const type =(input, value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
 const key = (el, k, extra = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }));
 // (el de Settings no cuenta: es el lugar donde se está, no una ventana que se abrió encima)
 const modal = () => alive(document.querySelectorAll('.rad-overlays .rad-modal')).find((m) => m.dataset.state === 'open' && !m.classList.contains('dm-ajustes-modal'));
@@ -1280,6 +1288,9 @@ else {
   {
     entera?.closest('button')?.click();
     await until(() => modal()?.classList.contains('dm-zoom-modal'), 3000);
+    // (01/12/2026: entra solo por opacidad; con la escala de los modales se
+    // veía un marco con la app atrás, más ancho con la ventana maximizada)
+    if (modal() && !getComputedStyle(modal()).animationName.includes('rad-fade-in')) fail('visor: entra con ' + getComputedStyle(modal()).animationName + ' y no solo por opacidad: se ve un marco con la app atrás');
     await sleep(dur('slow') + 120);
     const vz = modal()?.querySelector('.dm-zoom-img');
     if (!modal()?.classList.contains('dm-zoom-modal') || vz?.naturalWidth !== 1568) fail('visor: un clic en la captura no la abrió en el visor (' + (vz?.naturalWidth ?? 'sin imagen') + ')');
@@ -1432,8 +1443,11 @@ else {
     await corre({ action: 'edit', id: idC, edits: [{ old: '- two', new: '- two and a half' }] });
     if (subC() !== 'document · v2' || doc()?.querySelectorAll('li')[1]?.textContent !== 'two and a half') fail('canvas: la edición del agente dejó «' + subC() + '» y «' + doc()?.querySelectorAll('li')[1]?.textContent + '»');
 
-    // El usuario lo edita a mano y guarda.
+    // El usuario lo edita a mano y guarda. (01/12/2026: el documento se va del
+    // todo y después entra el campo; antes se borraba de un cuadro.)
+    const relevoC = relevoEn(panel.querySelector('.dm-canvas-cuerpo'));
     boton('editar').click();
+    if ((await relevoC) !== 'VN') fail('canvas: con Edit, el documento se borró de un cuadro (cuerpo: ' + (await relevoC) + '): lo viejo tiene que irse y después entrar lo nuevo');
     await settle();
     if (!panel.hasAttribute('data-editando') || !area()?.value.includes('two and a half')) fail('canvas: Edit no abrió el texto del canvas');
     type(area(), area().value + '\n- three');
@@ -2099,10 +2113,47 @@ else {
       const radio = (el) => getComputedStyle(el).borderTopLeftRadius;
       if (sale.dataset.state !== 'leaving' || !esc.hasAttribute('data-rad-sheets') || getComputedStyle(esc).overflow !== 'visible') fail(`esquina: el cambio a Notes no es el que se prueba (Memory ${sale.dataset.state}, escenario ${esc.hasAttribute('data-rad-sheets') ? 'de hojas' : 'común'}, overflow ${getComputedStyle(esc).overflow})`);
       else if (!(parseFloat(radio(esc)) > 0) || radio(sale) !== radio(esc)) fail(`esquina: Memory se va sin las esquinas del escenario (${radio(sale)}, el escenario ${radio(esc)}): se ve en punta mientras se esfuma`);
+      // Las sombras de las hojas que llegan entran desde transparente, a la
+      // par de la del escenario que se va (core 0.23.0): antes aparecían
+      // enteras en el primer cuadro y bajo las hojas había dos sombras.
+      const llega = view('notas');
+      const hojaL = llega.querySelector('.rad-sheet');
+      if (!llega.hasAttribute('data-rad-arriving') || !getComputedStyle(hojaL).animationName.includes('skin-sheet-shadow-in')) fail(`sombras: las hojas de Notes llegan con la sombra entera (marca ${llega.hasAttribute('data-rad-arriving')}, animación ${getComputedStyle(hojaL).animationName})`);
       await settle();
+      if (llega.hasAttribute('data-rad-arriving')) fail('sombras: terminado el cambio, Notes sigue marcada como la que llega');
+      // De vuelta a Memory: el escenario no recorta mientras las hojas se van
+      // (si recortaba, su sombra se cortaba de golpe), y Memory es una
+      // superficie sin máscara con un cuerpo que scrollea (si la vista llevaba
+      // el esfumado, por esa franja se veía la de abajo).
+      document.querySelector('.rad-tab[data-view="memoria"]').click();
+      await frame();
+      if (!esc.hasAttribute('data-rad-sheets-swap') || getComputedStyle(esc).overflow !== 'visible') fail(`sombras: de Notes a Memory el escenario recorta en el acto (overflow ${getComputedStyle(esc).overflow}): la sombra de las hojas se corta`);
+      const vm = view('memoria');
+      if (!vm.querySelector(':scope > .rad-view-body.rad-scroll') || getComputedStyle(vm).maskImage !== 'none') fail(`vistas: Memory lleva el esfumado en la vista misma (máscara ${getComputedStyle(vm).maskImage}) y no en su cuerpo`);
+      await settle();
+      // Una vuelta (Notes → Chat → Notes antes de terminar): las hojas de Chat,
+      // que quedan tapadas, funden su sombra mientras Notes vuelve a subir.
+      // (se vuelve a mitad del fundido: con un cuadro de por medio la vuelta
+      // dura ~2 ms y ya terminó al mirar)
+      await go('notas');
+      document.querySelector('.rad-tab[data-view="chat"]').click();
+      await sleep(dur('base') / 2);
+      document.querySelector('.rad-tab[data-view="notas"]').click();
+      const tapada = view('chat');
+      if (!tapada.hasAttribute('data-rad-departing') || !getComputedStyle(tapada.querySelector('.rad-sheet')).animationName.includes('skin-sheet-shadow-out')) fail(`sombras: en una vuelta, las hojas de Chat quedan tapadas con su sombra entera (marca ${tapada.hasAttribute('data-rad-departing')})`);
+      await settle();
+      if (tapada.hasAttribute('data-rad-departing')) fail('sombras: terminada la vuelta, Chat sigue marcada como tapada');
     }
     await go('notas');
     const v = view('notas');
+    // (01/12/2026, Fran: el lado de Notes mide lo mismo que el de Chat; con
+    // 300 contra 272 se cruzaban dos hendiduras al pasar de una a la otra)
+    {
+      // (las clases están en las vistas mismas: son de hojas, sin cuerpo)
+      const colN = getComputedStyle(v).gridTemplateColumns.split(' ')[0];
+      const colC = getComputedStyle(chatView).gridTemplateColumns.split(' ')[0];
+      if (colN !== colC || colN !== '272px') fail(`notas: el lado mide ${colN} y el de Chat ${colC}: tienen que ser iguales (272 px)`);
+    }
     const hoja = v.querySelector('.dm-notas-hoja');
     const notasL = () => alive(v.querySelectorAll('.dm-notas-nota'));
     const titulos = () => notasL().map((n) => n.querySelector('.dm-notas-nota-titulo').textContent);
@@ -2127,7 +2178,11 @@ else {
     await until(() => guardadoN() === 'Saved' && notasL().length === 1, 5000);
     if (titulos().join() !== 'Shopping' || !notasL()[0].textContent.includes('yerba bread')) fail('notas: la nota guardada figura como «' + notasL()[0]?.textContent + '»');
     if (notasL()[0]?.getAttribute('aria-current') !== 'true') fail('notas: la nota abierta no queda marcada en la lista');
+    // (01/12/2026: el campo se va del todo y después entra la nota dibujada;
+    // antes se borraba de un cuadro, igual que al cambiar de nota)
+    const relevoN = relevoEn(v.querySelector('.dm-notas-cuerpo'));
     boton('nota-editar').click();
+    if ((await relevoN) !== 'VN') fail('notas: con Done, el campo se borró de un cuadro (cuerpo: ' + (await relevoN) + '): lo viejo tiene que irse y después entrar lo nuevo');
     await until(() => !hoja.hasAttribute('data-editando'), 3000);
     await settle();
     if (docN()?.querySelector('.dm-titulo')?.textContent !== 'Shopping' || docN()?.querySelectorAll('li').length !== 2) fail('notas: al terminar de editar no se ve dibujada');
@@ -3322,7 +3377,8 @@ else {
     // Importar un .md (el formato de las skills de Claude Code): abre el
     // formulario lleno, sin guardar nada hasta que el usuario lo mire.
     await go('skills');
-    await vista._importarTexto('---\nname: Lab Report\ndescription: Use it for lab reports\n---\n\n# Lab\n\nSteps.', 'SKILL.md');
+    // (la vista monta en su cuerpo desde core 0.23.0: el gancho de prueba vive ahí)
+    await vista.querySelector(':scope > .rad-view-body')._importarTexto('---\nname: Lab Report\ndescription: Use it for lab reports\n---\n\n# Lab\n\nSteps.', 'SKILL.md');
     await until(() => modal(), 2000);
     if (campoS('nombre').value !== 'lab-report' || campoS('descripcion').value !== 'Use it for lab reports' || campoS('cuerpo').value !== '# Lab\n\nSteps.' || (await sk()).some((x) => x.nombre === 'lab-report')) fail('skills: importar un .md no llenó el formulario (o guardó sin preguntar): ' + campoS('nombre').value + ' / ' + campoS('descripcion').value);
     boton2('Save').click();

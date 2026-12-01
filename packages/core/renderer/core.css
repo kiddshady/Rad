@@ -311,6 +311,19 @@
     border-radius: inherit;
   }
   .rad-view[data-state='hidden'] { visibility: hidden; }
+  /* Una vista con scroll (core 0.23.0): la vista es la SUPERFICIE, opaca y
+     sin máscara, y lo que scrollea y se esfuma es su cuerpo. Antes la vista
+     misma llevaba el esfumado, y la máscara le volvía transparente también el
+     fondo en esa franja: en un fundido, por ahí se veía la vista de abajo, y el
+     canto que la piel le presta en un cambio de forma se apagaba (auditoría
+     de BlackCode del 30/11/2026, de Memory a Notes). La app monta en el
+     cuerpo: para ella es lo mismo que antes. */
+  .rad-view > .rad-view-body {
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0;
+    border-radius: inherit;
+  }
 
   /* Hojas (core 0.21.0): una vista con `sheets: true` se reparte en hojas
      sueltas, cada una .rad-sheet, como paneles flotantes con aire entre
@@ -332,6 +345,11 @@
      del aire entre dos hojas, donde se suman sus sombras (lo vio Fran en
      BlackCode 1.13.0; core 0.21.1). */
   .rad-stage[data-rad-sheets] { overflow: visible; }
+  /* Y tampoco mientras dura un cambio de FORMA (core 0.23.0): si volvía a
+     recortar en el cuadro del clic, la sombra de las hojas que se iban se
+     cortaba de golpe en vez de fundirse con su vista, y quedaba un instante
+     sin sombra debajo (auditoría de BlackCode del 30/11/2026). */
+  .rad-stage[data-rad-sheets-swap] { overflow: visible; }
   .rad-sheet::after {
     content: '';
     position: absolute;
@@ -693,6 +711,10 @@
     justify-self: var(--rad-a-swap-align, start);
   }
   .rad-status-right { --rad-a-swap-align: end; }
+  /* Celda de relevo de un bloque entero (relay, core 0.23.0): lo viejo y lo
+     nuevo en el mismo lugar, a todo el ancho. */
+  .rad-relay.rad-relay { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .rad-relay > * { grid-area: 1 / 1; min-width: 0; }
 
   /* Lista que se pone al día por clave (list.js): el item que se va queda
      absoluto en su lugar mientras se esfuma, y la lista es su marco. */

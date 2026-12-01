@@ -354,7 +354,9 @@ for (let round = 1; round <= 2; round++) {
   const list = mov.querySelector('[data-demo="list"]');
   // Con aire abajo: si la vista está scrolleada hasta el fondo, sacar una
   // fila le corre el scroll y la que sigue no cambia de lugar en pantalla.
-  mov.scrollTop = Math.max(0, mov.scrollHeight - mov.clientHeight - 140);
+  // (desde core 0.23.0 lo que scrollea es el cuerpo de la vista)
+  const movB = mov.querySelector(':scope > .rad-view-body');
+  movB.scrollTop = Math.max(0, movB.scrollHeight - movB.clientHeight - 140);
   await sleep(120);
   const rowsOf =() => [...list.children].filter((r) => !r.hasAttribute('data-rad-leaving'));
   const keys = () => rowsOf().map((r) => r.dataset.radKey).join();
@@ -465,17 +467,22 @@ for (let round = 1; round <= 2; round++) {
   }
 }
 
-// 5. Cada vista conserva su scroll.
+// 5. Cada vista conserva su scroll. Desde core 0.23.0 lo que scrollea y se
+// esfuma es el cuerpo de la vista: la vista es la superficie, opaca y sin
+// máscara (si la llevaba, en un fundido se veía la vista de abajo por la
+// franja esfumada).
+const cuerpoTexto = () => view('texto').querySelector(':scope > .rad-view-body');
 item('texto').click();
 await sleep(300);
-view('texto').scrollTop = 160;
-const kept = view('texto').scrollTop;
+if (!cuerpoTexto()?.classList.contains('rad-scroll') || view('texto').classList.contains('rad-scroll') || getComputedStyle(view('texto')).maskImage !== 'none') fail(`la vista de texto no tiene su cuerpo con scroll (${cuerpoTexto()?.className}), o la vista misma lleva el esfumado (máscara ${getComputedStyle(view('texto')).maskImage})`);
+cuerpoTexto().scrollTop = 160;
+const kept = cuerpoTexto().scrollTop;
 item('planos').click();
 await sleep(300);
 item('texto').click();
 await sleep(300);
-if (kept > 0 && view('texto').scrollTop !== kept) fail(`el scroll de texto volvió en ${view('texto').scrollTop}, se había dejado en ${kept}`);
-data.scroll = `dejado en ${kept}, vuelto en ${view('texto').scrollTop}`;
+if (kept > 0 && cuerpoTexto().scrollTop !== kept) fail(`el scroll de texto volvió en ${cuerpoTexto().scrollTop}, se había dejado en ${kept}`);
+data.scroll = `dejado en ${kept}, vuelto en ${cuerpoTexto().scrollTop}`;
 
 // Roboto Mono viaja con Rad: tiene que estar cargada de verdad, no caer a
 // la fuente de reserva.
@@ -796,17 +803,19 @@ const labelOf = (sel) => ctl.querySelector(sel).closest('label');
 // de las puntas lo que diga su --rad-a-scroll-inset, y eso no se hereda a lo
 // de adentro (la vista de glass lo tiene, sus tarjetas no).
 const notas = ctl.querySelector('textarea.rad-input');
+// (desde core 0.23.0 lo que scrollea es el cuerpo de la vista: ahí va el respiro)
+const ctlB = ctl.querySelector(':scope > .rad-view-body');
 const inset = (el) => getComputedStyle(el).getPropertyValue('--rad-a-scroll-inset').trim();
 const track = (el) => getComputedStyle(el, '::-webkit-scrollbar-track');
 // El respiro es para las esquinas redondeadas: una piel a filo no lo necesita.
 const notasRadius = parseFloat(getComputedStyle(notas).borderTopRightRadius) || 0;
 if (notasRadius > 0 && parseFloat(inset(notas)) <= 0) fail(`el textarea es redondeado (${notasRadius}px) y no declara respiro para su scrollbar`);
-for (const el of [notas, ctl]) {
+for (const el of [notas, ctlB]) {
   const t = track(el);
-  if (t.marginTop !== inset(el) || t.marginBottom !== inset(el)) fail(`la pista de ${el === ctl ? 'la vista' : 'el textarea'} tiene margen ${t.marginTop}/${t.marginBottom}, su respiro dice ${inset(el)}`);
+  if (t.marginTop !== inset(el) || t.marginBottom !== inset(el)) fail(`la pista de ${el === ctlB ? 'la vista' : 'el textarea'} tiene margen ${t.marginTop}/${t.marginBottom}, su respiro dice ${inset(el)}`);
 }
-if (inset(notas.closest('.rad-field')) !== '0px' || inset(ctl.firstElementChild) !== '0px') fail('el respiro de la scrollbar se heredó a un elemento que no lo declara');
-data.scrollbar = `respiro: vista ${inset(ctl)}, textarea ${inset(notas)}`;
+if (inset(notas.closest('.rad-field')) !== '0px' || inset(ctlB.firstElementChild) !== '0px') fail('el respiro de la scrollbar se heredó a un elemento que no lo declara');
+data.scrollbar = `respiro: vista ${inset(ctlB)}, textarea ${inset(notas)}`;
 
 // 13. Check: el click en la etiqueta lo marca y el tilde se dibuja entero.
 const vencidos = ctl.querySelector('[data-demo="vencidos"]');
@@ -846,7 +855,9 @@ if (disabledCheck.checked) fail('un check deshabilitado se marcó');
 
 // 17. Select con el teclado: abre con el elegido activo, calza con el
 // botón, saltea el deshabilitado, Enter elige y el foco vuelve.
-const sel = ctl._radSelect;
+// (la vista monta en su cuerpo desde core 0.23.0: los ganchos de prueba viven ahí)
+const ctlCuerpo = ctl.querySelector(':scope > .rad-view-body');
+const sel = ctlCuerpo._radSelect;
 sel.el.focus();
 keyOn(sel.el, 'ArrowDown');
 await frame();
@@ -882,7 +893,7 @@ if (openMenus().length) fail('el click sobre el select volvió a abrir su menú'
 // entera sale en el tooltip. (En Daimon, un modelo de nombre largo tapaba el
 // chevron: el texto medía entero y se salía de su celda.)
 {
-  const narrow = ctl._radSelectNarrow;
+  const narrow = ctlCuerpo._radSelectNarrow;
   const LONG = 'Comprimidos recubiertos de liberación prolongada';
   const btn = narrow.el;
   btn.scrollIntoView({ block: 'center' });

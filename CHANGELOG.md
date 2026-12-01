@@ -6,6 +6,49 @@ El contador de Por revisar es una celda de relevo, y el núcleo alinea esas celd
 inicio: el número quedaba 1,1 px a la izquierda del centro del círculo (lo vio Fran).
 Centrado, queda a 0,24 px, que es el dibujo del «1» (el gancho tira a la izquierda).
 
+## BlackCode 1.34.0 · núcleo 0.23.0 · glass 0.3.0 (2026-12-01): superficies que cambian enteras
+
+El lote 2 de la auditoría estética del 30/11/2026. Todo medido en vivo, con
+cuadros congelados y en píxeles.
+
+- **Las sombras de las hojas en un cambio de vista** (núcleo y glass). La
+  sombra de una hoja cae fuera del escenario, donde la vista que se va no tapa
+  nada. Por eso, al ir a Chats o a Notes, la de las hojas nuevas aparecía
+  entera en el primer cuadro y se sumaba a la del escenario: bajo las hojas,
+  6,7 de brillo contra 8,2 asentado. Al irse, se cortaba de golpe (10,0, sin
+  sombra). Ahora:
+  - el escenario no recorta mientras dura un cambio de forma;
+  - el router marca la vista que llega (`data-rad-arriving`) y la que queda
+    tapada en una vuelta (`data-rad-departing`, con su duración en
+    `--rad-a-departing`);
+  - glass funde la sombra de sus hojas con la misma curva que el fundido de
+    las vistas.
+  Medido: entre 8,16 y 8,59 en todos los cuadros de los cuatro cambios.
+- **Las vistas con scroll tienen cuerpo** (núcleo; cambia la API). La vista es
+  la superficie, opaca y sin máscara. Lo que scrollea y se esfuma es un hijo
+  nuevo, `.rad-view-body`, y `mount` recibe ese cuerpo. Antes la máscara del
+  esfumado le volvía transparente también el fondo a la vista. En un fundido,
+  por esa franja se veía la vista de abajo (de Memory a Notes, las últimas
+  notas asomaban con Memory entera), y el canto de abajo se apagaba (44 → 31,6)
+  y volvía de golpe. Las vistas de hojas (`scroll: false`) no cambian. La
+  única prueba que leía el scroll de la vista (la de la vitrina) lo lee del
+  cuerpo.
+- **`relay(celda, nuevo, { scroller, alone })`** en `motion.js` (núcleo), y la
+  celda `.rad-relay`. Es el relevo en orden de un bloque entero: lo viejo se va
+  del todo y después entra lo nuevo. Viene del chat de BlackCode, que ahora la
+  usa en vez de su copia. Con `scroller`, lo nuevo arranca arriba y lo viejo
+  se queda donde se lo veía mientras se va.
+- **La nota y el canvas relevan en orden.** Antes, al cambiar de nota, con
+  Edit/Done y en el canvas (otra tarjeta, Edit, Cancel, Save), lo que había se
+  borraba de un cuadro y solo entraba lo nuevo. Medido al cambiar de nota: la
+  vieja va 0,99 → 0,78 → 0,29 → 0,08 y recién entonces entra la nueva.
+- **El lado de Notes mide 272 px, igual que el de Chat** (lo eligió Fran). Con
+  300 contra 272, al pasar de una vista a la otra se cruzaban dos hendiduras.
+- **El visor de imágenes entra y sale solo por opacidad.** Con la escala de los
+  modales se veía un marco con la app atrás: 17 px restaurada, 23 maximizada.
+- Pruebas nuevas en el humo de BlackCode (sombras, vuelta, cuerpo, relevos,
+  ancho del lado y visor) y en el de la vitrina (el cuerpo de la vista).
+
 ## Idiolect 0.4.0 y la piel violeta (2026-12-01): Idiolect pasa a Rad
 
 Idiolect deja la plantilla Onyx (su repo `kiddshady/Idiolect` queda solo para

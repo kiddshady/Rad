@@ -1345,6 +1345,13 @@
     gap: 0;
     overflow: hidden;
     -webkit-app-region: no-drag;
+    /* Entra y sale solo por opacidad: ocupa la ventana entera desde el
+       primer cuadro. Con la entrada de los modales (escala .97) se veía un
+       marco con la app atrás y una raya clara en el borde, más ancho cuanto más
+       grande la ventana (17 px restaurada, 23 maximizada; auditoría del
+       30/11/2026). */
+    --rad-a-in: rad-fade-in var(--rad-dur-slow) var(--rad-ease-out) both;
+    --rad-a-out: rad-fade-out var(--rad-dur-base) var(--rad-ease-in) both;
   }
   .dm-zoom-modal > .rad-modal-body { flex: 1; min-height: 0; display: flex; }
   .dm-zoom { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
@@ -1468,7 +1475,7 @@
     padding: var(--rad-space-2) var(--rad-space-4) var(--rad-space-4);
     --rad-a-scroll-inset: var(--rad-space-2);
   }
-  .dm-canvas-cuerpo > * { animation: rad-fade-in var(--rad-dur-base) var(--rad-ease-out) both; }
+  /* (lo que entra y sale del cuerpo lo releva relay, en canvas.js: sin entrada propia acá) */
   .dm-canvas-doc { user-select: text; }
   .dm-canvas-codigo {
     display: grid;
@@ -2121,7 +2128,10 @@
   .dm-hist .dm-biblio-detalle { font-family: var(--rad-font-mono); }
 
   /* ---------- El notepad ---------- */
-  .dm-notas { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--rad-space-2); min-height: 0; }
+  /* El lado mide lo mismo que el de Chat (272, elegido por Fran el 01/12/2026):
+     con 300 contra 272, al pasar de una vista a la otra se cruzaban dos
+     hendiduras a 28 px una de otra. */
+  .dm-notas { display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: var(--rad-space-2); min-height: 0; }
   .dm-notas-lado { padding-bottom: 0; }
   .dm-notas-acciones { display: flex; gap: var(--rad-space-2); }
   .dm-notas-nueva { flex: 1; justify-content: flex-start; padding-inline: var(--rad-space-3); }
@@ -2216,7 +2226,7 @@
   .dm-notas [data-accion='nota-fijar'] svg { transition: fill var(--rad-dur-fast) var(--rad-ease-out); fill: transparent; }
   .dm-notas [data-accion='nota-fijar'][aria-pressed='true'] svg { fill: currentColor; }
   .dm-notas-cuerpo { min-height: 0; padding: var(--rad-space-2) var(--rad-space-6) var(--rad-space-5); }
-  .dm-notas-cuerpo > * { animation: rad-fade-in var(--rad-dur-base) var(--rad-ease-out) both; }
+  /* (lo que entra y sale del cuerpo lo releva relay, en notas.js: sin entrada propia acá) */
   .dm-notas-doc { max-width: 76ch; user-select: text; }
   .dm-notas-hoja[data-editando] .dm-notas-cuerpo { display: grid; }
   .dm-notas-area { resize: none; height: 100%; min-height: 0; max-width: 90ch; line-height: 1.6; }

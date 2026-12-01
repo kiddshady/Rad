@@ -23,7 +23,7 @@
 import { openModal, confirm } from '/@core/modal.js';
 import { toast } from '/@core/toast.js';
 import { reconcile } from '/@core/list.js';
-import { swapText, ms } from '/@core/motion.js';
+import { swapText, ms, relay } from '/@core/motion.js';
 import { wireScroll } from '/@core/scroll.js';
 import { wireControls } from '/@core/controls.js';
 import * as datos from './datos.js';
@@ -63,7 +63,8 @@ export function montarCanvas({ escena, turnos }) {
   const accionesEdicion = h('div', 'dm-canvas-acciones dm-canvas-acciones-edicion', {}, bCancelar, bGuardar);
   // Arriba no hay línea: la cabecera va sobre la misma hoja, así que lo que
   // sube por debajo del título se esfuma (antes se cortaba al aire).
-  const cuerpo = h('div', 'dm-canvas-cuerpo rad-scroll');
+  // (una celda de relevo: lo que se va y lo que llega en el mismo lugar)
+  const cuerpo = h('div', 'dm-canvas-cuerpo rad-scroll rad-relay');
   wireScroll(cuerpo);
   const panel = h('aside', 'dm-canvas', { 'aria-label': 'Canvas', 'aria-hidden': 'true' },
     h('header', 'dm-canvas-cabeza', { 'data-rad-chrome': '' },
@@ -87,7 +88,9 @@ export function montarCanvas({ escena, turnos }) {
   const barra = h('div', 'dm-canvas-barra', { 'data-rad-chrome': '' }, h('div', 'dm-canvas-barra-in', {}, tarjetas));
 
   const abierto = () => panel.hasAttribute('data-abierto');
-  const sucio = () => editando && activo && cuerpo.querySelector('.dm-canvas-area')?.value !== activo.content;
+  // (el campo vivo: el que se está yendo en un relevo sigue en el DOM un instante)
+  const areaViva = () => cuerpo.querySelector(':scope > .dm-canvas-area:not([data-rad-leaving])');
+  const sucio = () => editando && activo && areaViva()?.value !== activo.content;
 
   // La tarjeta de un canvas, al día. (reconcile no llama a update para un
   // nodo recién creado: por eso create también pasa por acá.)
@@ -139,9 +142,11 @@ export function montarCanvas({ escena, turnos }) {
 
   function pintarCuerpo() {
     cuerpo._md = null; // el pintor de markdown guarda su estado en el nodo
-    cuerpo.replaceChildren();
     cuerpo.dataset.modo = editando ? 'edicion' : activo?.kind === 'code' ? 'codigo' : 'documento';
-    if (!activo) return;
+    // Lo que había se va del todo y recién después entra lo nuevo (relay, del
+    // núcleo). Antes se borraba en el primer cuadro y solo entraba lo nuevo: al
+    // tocar otra tarjeta, con Edit, Cancel y Save (auditoría del 30/11/2026).
+    if (!activo) { relay(cuerpo, null, { scroller: cuerpo }); return; }
     if (editando) {
       const area = h('textarea', 'rad-input dm-canvas-area rad-mono', { spellcheck: 'false', 'aria-label': 'Canvas content' });
       area.value = rescates.get(activo.id) ?? activo.content;
@@ -150,7 +155,7 @@ export function montarCanvas({ escena, turnos }) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); guardar(); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); salirDeEditar(); }
       });
-      cuerpo.append(area);
+      relay(cuerpo, area, { scroller: cuerpo });
       wireControls(cuerpo);
       requestAnimationFrame(() => area.focus());
     } else if (activo.kind === 'code') {
@@ -158,13 +163,12 @@ export function montarCanvas({ escena, turnos }) {
       const numeros = h('span', 'dm-canvas-numeros', { 'aria-hidden': 'true', 'data-rad-chrome': '' }, lineas.map((_, i) => i + 1).join('\n'));
       const code = document.createElement('code');
       code.textContent = activo.content;
-      cuerpo.append(h('pre', 'dm-canvas-codigo rad-mono', {}, numeros, code));
+      relay(cuerpo, h('pre', 'dm-canvas-codigo rad-mono', {}, numeros, code), { scroller: cuerpo });
     } else {
       const doc = h('div', 'dm-canvas-doc dm-md');
       pintar(doc, activo.content);
-      cuerpo.append(doc);
+      relay(cuerpo, doc, { scroller: cuerpo });
     }
-    cuerpo.scrollTop = 0;
   }
 
   function pintar_() { pintarCabeza(); pintarCuerpo(); pintarBarra(); }
@@ -200,7 +204,7 @@ export function montarCanvas({ escena, turnos }) {
    *  próxima vez que se abra ese canvas (el camino que no pregunta). */
   function cerrar({ rescatar = false } = {}) {
     if (!abierto()) return;
-    if (rescatar && sucio()) rescates.set(activo.id, cuerpo.querySelector('.dm-canvas-area').value);
+    if (rescatar && sucio()) rescates.set(activo.id, areaViva().value);
     editando = false;
     panel.removeAttribute('data-abierto');
     panel.removeAttribute('data-editando');
@@ -238,7 +242,7 @@ export function montarCanvas({ escena, turnos }) {
 
   async function guardar() {
     if (!editando || !activo) return;
-    const content = cuerpo.querySelector('.dm-canvas-area').value;
+    const content = areaViva().value;
     const c = await pedir('canvas:guardar', { id: activo.id, content, title: activo.title });
     if (!c) { toast({ text: 'Could not save: that canvas is gone.', kind: 'danger' }); return; }
     activo = c;

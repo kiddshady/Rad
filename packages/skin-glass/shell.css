@@ -126,7 +126,8 @@
 }
 /* La hoja es redonda de los cuatro lados y la scrollbar de la vista corre
    pegada a su borde: con respiro, el pulgar no llega a la curva. */
-.rad-stage > .rad-view {
+.rad-stage > .rad-view,
+.rad-stage > .rad-view > .rad-view-body {
   --rad-a-scroll-inset: var(--rad-space-3);
 }
 /* El canto de la hoja va en una capa propia, por encima de las vistas: una
@@ -175,6 +176,18 @@
   /* la scrollbar de adentro corre pegada a la curva, como en la vista */
   --rad-a-scroll-inset: var(--rad-space-3);
 }
+/* Las sombras de las hojas en un cambio de vista (core 0.23.0). La sombra de
+   una hoja cae fuera del escenario, donde la vista que se va no tapa nada: la
+   de la que llega aparecía entera en el primer cuadro y se sumaba a la de la
+   que se iba (bajo las hojas, 6,7 de brillo contra 8,2 asentado), y la de la
+   que quedaba tapada en una vuelta se cortaba al final. El router las marca y
+   acá se funden con la misma curva que el fundido de las vistas, desde y hacia
+   transparente CON LA MISMA FORMA, para que interpole. Medido con el arreglo,
+   el pie queda entre 8,16 y 8,59 en todos los cuadros. */
+@keyframes skin-sheet-shadow-in { from { box-shadow: 0 18px 50px #00000000, 0 2px 8px #00000000; } }
+@keyframes skin-sheet-shadow-out { to { box-shadow: 0 18px 50px #00000000, 0 2px 8px #00000000; } }
+.rad-view[data-rad-arriving] .rad-sheet { animation: skin-sheet-shadow-in var(--rad-dur-base) var(--rad-ease-in-out) both; }
+.rad-view[data-rad-departing] .rad-sheet { animation: skin-sheet-shadow-out var(--rad-a-departing, var(--rad-dur-base)) var(--rad-ease-in-out) both; }
 .rad-sheet::after { box-shadow: var(--skin-rim); }
 
 /* Statusbar */

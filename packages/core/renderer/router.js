@@ -33,15 +33,36 @@ export function createRouter({ stage, views, initial }) {
     el.dataset.view = def.id;
     el.dataset.state = 'hidden';
     el.inert = true;
-    if (def.scroll !== false) el.classList.add('rad-scroll');
+    // Con scroll (core 0.23.0), lo que scrollea y se esfuma es un cuerpo
+    // adentro de la vista, y la app monta ahí: la vista queda opaca y sin
+    // máscara, como superficie entera que es (ver .rad-view-body en core.css).
+    let body = null;
+    if (def.scroll !== false) {
+      body = document.createElement('div');
+      body.className = 'rad-view-body rad-scroll';
+      el.append(body);
+    }
     // Una vista de hojas (core 0.21.0): en vez de ser una superficie entera,
     // se reparte en hojas sueltas (.rad-sheet) con aire entre ellas. La piel
     // pinta la vista como el telón y cada hoja como el escenario.
     if (def.sheets === true) el.dataset.radSheets = '';
     if (def.label) el.setAttribute('aria-label', def.label);
     stage.append(el);
-    entries.set(def.id, { def, el, mounted: false, stopWait: null, anim: null });
+    entries.set(def.id, { def, el, body, mounted: false, stopWait: null, anim: null });
   }
+
+  // Las sombras de las hojas en un cambio de vista (core 0.23.0). La sombra de
+  // una hoja cae FUERA del escenario, donde la vista que se va no tapa nada:
+  // la de la vista que llega aparecía entera en el primer cuadro y se sumaba a
+  // la que se iba (y en una vuelta, la de la que quedaba tapada se cortaba al
+  // final). El router marca a la que llega (`data-rad-arriving`) mientras la
+  // otra se va, y a la que queda tapada en una vuelta (`data-rad-departing`,
+  // con lo que dura en --rad-a-departing): la piel funde sus sombras con la
+  // misma curva que el fundido.
+  const settleMarks = () => {
+    if ([...entries.values()].some((e) => e.el.dataset.state === 'leaving')) return;
+    for (const e of entries.values()) e.el.removeAttribute('data-rad-arriving');
+  };
 
   const stopAnim = (entry) => {
     entry.stopWait?.();
@@ -55,8 +76,12 @@ export function createRouter({ stage, views, initial }) {
     entry.el.dataset.state = 'hidden';
     entry.el.inert = true;
     entry.el.style.zIndex = '';
+    entry.el.removeAttribute('data-rad-arriving');
+    entry.el.removeAttribute('data-rad-departing');
+    entry.el.style.removeProperty('--rad-a-departing');
     // (terminó de irse la última que se iba: el cambio de forma también)
     if (![...entries.values()].some((e) => e.el.dataset.state === 'leaving')) stage.removeAttribute('data-rad-sheets-swap');
+    settleMarks();
   };
 
   const activate = (entry) => {
@@ -65,8 +90,8 @@ export function createRouter({ stage, views, initial }) {
     entry.el.style.zIndex = Z_ACTIVE;
     if (!entry.mounted) {
       entry.mounted = true;
-      entry.def.mount?.(entry.el, api);
-      if (entry.el.classList.contains('rad-scroll')) wireScroll(entry.el);
+      entry.def.mount?.(entry.body ?? entry.el, api);
+      if (entry.body) wireScroll(entry.body);
       wireControls(entry.el);
     }
   };
@@ -76,6 +101,8 @@ export function createRouter({ stage, views, initial }) {
     stopAnim(entry);
     entry.el.dataset.state = 'leaving';
     entry.el.inert = true;
+    // (lo que se va lleva sus sombras con su opacidad: ya no está llegando)
+    entry.el.removeAttribute('data-rad-arriving');
     // Más nueva = más abajo, pero siempre encima de la activa.
     entry.el.style.zIndex = String(Math.max(2, Z_LEAVING_TOP - ++leaveSeq));
     const dur = ms('dur-base') * from;
@@ -90,7 +117,15 @@ export function createRouter({ stage, views, initial }) {
     stopAnim(entry);
     entry.el.dataset.state = 'active';
     entry.el.inert = false;
+    entry.el.removeAttribute('data-rad-departing');
     const dur = ms('dur-base') * (1 - from);
+    // las que quedan tapadas funden sus sombras mientras esta vuelve a subir
+    for (const other of others) {
+      if (other === entry || other.el.dataset.state !== 'active') continue;
+      other.el.removeAttribute('data-rad-arriving');
+      other.el.style.setProperty('--rad-a-departing', `${Math.round(dur)}ms`);
+      other.el.setAttribute('data-rad-departing', '');
+    }
     entry.anim = entry.el.animate([{ opacity: from }, { opacity: 1 }], { duration: dur, easing: token('ease-in-out') });
     entry.stopWait = whenDone(entry.anim, dur + SAFETY_MS, () => {
       entry.anim?.cancel();
@@ -129,9 +164,11 @@ export function createRouter({ stage, views, initial }) {
     } else {
       stopAnim(next);
       activate(next);
+      next.el.removeAttribute('data-rad-departing');
+      next.el.style.removeProperty('--rad-a-departing');
       if (prev) {
         if (instant) hide(prev);
-        else leave(prev);
+        else { next.el.setAttribute('data-rad-arriving', ''); leave(prev); }
       }
     }
     if (!next.mounted) activate(next);
