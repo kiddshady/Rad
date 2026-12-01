@@ -37,7 +37,12 @@ export function abrirAjustes() {
   const g = estado.info();
   const nombre = (ruta) => String(ruta).split(/[\\/]/).pop();
 
-  const busca = h('button', 'rad-button', { type: 'button' }, icono('actualizar'), h('span', 'rad-swap', {}, 'Buscar actualizaciones'));
+  // Una celda de relevo nace VACÍA y se llena con swapText: el relevo solo ve
+  // los elementos hijos, y un texto suelto adentro quedaba para siempre (al
+  // volver de «Buscando…» se leía «Buscar actualizaciones» dos veces).
+  const rotulo = h('span', 'rad-swap');
+  swapText(rotulo, 'Buscar actualizaciones');
+  const busca = h('button', 'rad-button', { type: 'button' }, icono('actualizar'), rotulo);
   const msg = h('span', 'id-aj-msg rad-swap');
   swapText(msg, `Versión ${g.version}`);
   busca.addEventListener('click', async () => {

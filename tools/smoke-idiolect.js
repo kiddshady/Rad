@@ -126,6 +126,24 @@ if (PASADA === 1) {
   if (!ajustes) fail('Ajustes no abrió');
   else if (!ajustes.textContent.includes('glosario.md') || !ajustes.textContent.includes('anotar.cjs')) fail('Ajustes no nombra los archivos ni el CLI');
   if (!document.querySelector('.rad-tab[data-view="revisar"][aria-current="page"]')) fail('abrir Ajustes cambió la vista de atrás');
+  // «Buscar actualizaciones» va a «Buscando…» y vuelve: el rótulo tiene que
+  // decirlo UNA vez (Fran lo vio duplicado en la 0.4.0: texto suelto en la celda).
+  const busca = ajustes ? [...ajustes.querySelectorAll('.rad-button')].find((b) => b.textContent.includes('Buscar actualizaciones')) : null;
+  if (!busca) fail('Ajustes no tiene «Buscar actualizaciones»');
+  else {
+    const msg = ajustes.querySelector('.id-aj-msg');
+    const antesMsg = shown(msg);
+    busca.click();
+    await until(() => shown(msg) !== antesMsg && busca.getAttribute('aria-busy') !== 'true', 6000);
+    await settle();
+    const rotulo = busca.querySelector('.rad-swap');
+    const visible = [...rotulo.childNodes].filter((n) => n.nodeType === 3 ? n.textContent.trim() : !n.classList.contains('rad-swap-out')).map((n) => n.textContent);
+    if (visible.join(' | ') !== 'Buscar actualizaciones') fail(`el rótulo del botón quedó «${visible.join(' | ')}»`);
+    if (!shown(msg).includes('desarrollo') && !shown(msg).includes('Al día') && !shown(msg).includes('No se pudo')) fail(`el mensaje de la búsqueda quedó «${shown(msg)}»`);
+  }
+  // Ninguna celda de relevo de la app con texto suelto: swapText no lo ve y queda para siempre.
+  const sueltas = [...document.querySelectorAll('.rad-swap')].filter((c) => [...c.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()));
+  if (sueltas.length) fail(`celdas de relevo con texto suelto: ${sueltas.map((c) => `${c.className} «${c.textContent.trim().slice(0, 30)}»`).join('; ')}`);
   document.querySelector('.rad-modal .rad-modal-actions .rad-button')?.click();
   await until(() => !document.querySelector('.rad-overlays .id-ajustes'), 2500);
 }

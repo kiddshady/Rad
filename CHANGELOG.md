@@ -1,10 +1,20 @@
 # Changelog
 
-## Idiolect 0.4.1 (2026-12-01): el número del contador, centrado
+## Idiolect 0.4.1 (2026-12-01): el contador centrado y un rótulo que se duplicaba
 
-El contador de Por revisar es una celda de relevo, y el núcleo alinea esas celdas al
-inicio: el número quedaba 1,1 px a la izquierda del centro del círculo (lo vio Fran).
-Centrado, queda a 0,24 px, que es el dibujo del «1» (el gancho tira a la izquierda).
+Las dos las vio Fran:
+
+- **El número del contador de Por revisar, centrado.** El contador es una celda de
+  relevo, y el núcleo alinea esas celdas al inicio: el número quedaba 1,1 px a la
+  izquierda del centro del círculo. Centrado, queda a 0,24 px, que es el dibujo del «1»
+  (el gancho tira a la izquierda).
+- **«Buscar actualizaciones» ya no se lee dos veces** después de buscar. El rótulo
+  nacía como texto suelto adentro de la celda de relevo, y `swapText` solo ve los
+  elementos: al volver de «Buscando…» agregaba el rótulo y el viejo quedaba. Ahora la
+  celda nace vacía y se llena con `swapText`. El humo toca el botón y además busca
+  texto suelto en todas las celdas de relevo de la app (probado al revés: con el bug,
+  falla por las dos).
+- Probada con el núcleo 0.23.0.
 
 ## BlackCode 1.34.0 · núcleo 0.23.0 · glass 0.3.0 (2026-12-01): superficies que cambian enteras
 
