@@ -3,9 +3,12 @@
 // lleva cada tool, de su TOOL_CHIP (renderer/js/chat/messages.js). Fran pidió
 // traerlo el 24/11/2026.
 //
-// Trazo 2, puntas redondas, viewBox 24; se tiñen con currentColor. Los de la
-// app (piezas.js) van en la grilla de 16 con trazo 1,5: a 16 px los dos trazos
-// miden casi lo mismo y conviven.
+// Puntas redondas, viewBox 24; se tiñen con currentColor. Los paths son de la
+// grilla de 24 con trazo 2, pero se dibujan con 2,25: a 16 px eso da 1,5, el
+// trazo de los de la app (piezas.js) y el de los que vinieron de 24 a la app
+// (agentes, varita, canvas…). Con 2 quedaban en 1,33 y las filas se veían más
+// finas que el resto (Fran lo eligió el 01/12/2026, comparando capturas en
+// Documents\BlackCode-mockups\grosor-iconos).
 //
 // Origen: varios de estos paths vienen de Feather Icons (MIT, © Cole Bemis) —
 // mismo trazo 2 / viewBox 24, así que encajan sin retocar. Otros son propios de
@@ -17,6 +20,9 @@
 //   Texto completo en THIRD-PARTY.md.
 
 import { h, icono } from './piezas.js';
+
+// 2,25 en la grilla de 24 = 1,5 a 16 px (ver arriba)
+const TRAZO = 2.25;
 
 const PATHS = {
   // fetch: el eslabón de la cadena en diagonal (el `link` de Feather). Fran lo
@@ -99,6 +105,6 @@ export function iconoTool(tool, extra = '') {
     return caja;
   }
   const caja = h('span', `rad-icon ${extra}`.trim(), { 'data-icono': nombre });
-  caja.innerHTML = `<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[nombre]}"/></svg>`;
+  caja.innerHTML = `<svg viewBox="0 0 24 24" stroke-width="${TRAZO}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[nombre]}"/></svg>`;
   return caja;
 }

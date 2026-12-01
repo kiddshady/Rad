@@ -1341,6 +1341,18 @@ else {
     if (mal.length) fail(`íconos de las tools: ${mal.join('; ')}`);
     const dibujo = fila('run_code')?.querySelector('.dm-tool-icono svg path');
     if (!dibujo || dibujo.getBoundingClientRect().width < 6) fail('el ícono de una tool no se dibuja');
+    // El trazo, ya en px de pantalla: el de las tools (grilla de 24) tiene que
+    // quedar igual que el de la app (grilla de 16, 1,5). Fran, 01/12/2026.
+    const trazoEnPx = (caja) => {
+      const svg = caja?.querySelector('svg');
+      if (!svg) return null;
+      const escala = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+      return Math.round(parseFloat(getComputedStyle(svg.querySelector('path')).strokeWidth) * escala * 100) / 100;
+    };
+    const deTool = trazoEnPx(fila('run_code')?.querySelector('.dm-tool-icono'));
+    const deApp = trazoEnPx(fila('run_code')?.querySelector('.dm-tool-chevron'));
+    if (deTool == null || deApp == null || Math.abs(deTool - deApp) > 0.02) fail(`íconos de las tools: el trazo queda en ${deTool} px y el de la app en ${deApp} px`);
+    data.trazoTools = `${deTool}/${deApp}`;
     data.iconos = Object.keys(esperados).filter((t) => fila(t)).map((t) => `${t}=${ic(t)}`).join(' ');
   }
 

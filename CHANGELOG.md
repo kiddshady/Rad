@@ -1,5 +1,18 @@
 # Changelog
 
+## BlackCode 1.35.1 (2026-12-01): los íconos de las tools con el trazo de la app
+
+La decisión 1 de la auditoría estética. Los íconos de las filas de tools vienen
+de NeonCode, en la grilla de 24 con trazo 2, y a 16 px quedaban en 1,33 px: más
+finos y lavados que los del resto de la app (1,5). Ahora se dibujan con 2,25,
+que a 16 px da 1,5, igual que los que ya habían venido de la grilla de 24 a la
+app (el robotito, la varita, el canvas). Fran lo eligió comparando capturas de
+la app con los dos trazos.
+
+- `iconoTool` les pone `stroke-width` 2,25 (`TRAZO` en `iconos-tools.js`).
+- El humo mide el trazo ya en px de pantalla, el de un ícono de tool contra el
+  chevron de la misma fila, y falla si no coinciden.
+
 ## Idiolect 0.4.2 (2026-12-01): con el núcleo 0.24.0 y violeta 0.1.1
 
 Sin cambios propios: publica lo de abajo para la Idiolect instalada. El brillo del
