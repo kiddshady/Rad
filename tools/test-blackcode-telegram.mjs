@@ -273,6 +273,19 @@ const enviadosDe = (falso, metodo) => falso.enviados.filter((x) => x.metodo === 
   ok('ffmpeg: sin ffmpeg, dice que falta', /not found/.test(falta), falta);
 }
 
+// ---------- el token: se vuelve a leer la config después de comprobarlo ----------
+{
+  // (mientras se comprobaba el token —una ida a Telegram— el sondeo pudo
+  // guardar su `offset`: con la config leída antes del await, se pisaba)
+  const fuente = (await import('node:fs')).readFileSync(path.join(APP, 'main', 'telegram.cjs'), 'utf8');
+  const i = fuente.indexOf("rad.handle('telegram:token'");
+  const tramo = fuente.slice(i, fuente.indexOf('rad.handle(', i + 10));
+  const espera = tramo.indexOf('await tg.comprobar(t)');
+  const relee = tramo.indexOf('d = { ...leer() };');
+  const usa = tramo.indexOf('d.token = blob;');
+  ok('token: la config se relee DESPUÉS de comprobarlo y antes de escribirla', espera > 0 && relee > espera && usa > relee);
+}
+
 if (failures.length) {
   console.error(`test-blackcode-telegram: ${failures.length} de ${hechas} fallaron:`);
   for (const f of failures) console.error(`  - ${f}`);

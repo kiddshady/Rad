@@ -672,7 +672,8 @@ function mundo({ config = {}, llave = 'LLAVE-BUENA', opciones = {} } = {}) {
   ok('en una conversación por el micrófono, vuelve a escuchar cuando la respuesta terminó de sonar', interfaz.includes('habla.cuandoTermine(r.turno)') && interfaz.includes(".then(listoParaEscuchar)"));
   const motorHabla = fs.readFileSync(path.join(APP, 'motor', 'habla_motor.py'), 'utf8');
   ok('el motor de la voz no lee stdin en un hilo (en Windows eso cuelga la carga del modelo) ni guarda el audio', !/^import threading|^import queue/m.test(motorHabla) && motorHabla.includes('PeekNamedPipe') && !/open\(|tempfile|sf\.write/.test(motorHabla) && motorHabla.includes('xvec_only=True'));
-  ok('un turno de voz va en manual salvo que el usuario lo prenda', interfaz.includes("{ voz: true, modo: f.actua ? 'auto' : 'manual' }"));
+  ok('un turno de voz va en manual salvo que el usuario lo prenda', interfaz.includes("{ voz: true, modo: f.actua && !sinDueño ? 'auto' : 'manual' }"));
+  ok('si el agente de la voz se borró, contesta otro pero en manual, y se avisa', interfaz.includes("const sinDueño = Boolean(f.agente) && !datos.agente(f.agente);") && interfaz.includes('The agent chosen for voice was deleted.'));
   const motorPy = fs.readFileSync(path.join(APP, 'motor', 'escucha_motor.py'), 'utf8');
   ok('el motor no escribe el audio en el disco', !/open\(|\.write\(|tempfile|wav/.test(motorPy.replace(/sys\.stdout\.write\(/g, '')));
 }

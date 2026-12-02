@@ -19,6 +19,7 @@ import { montarMovil } from './movil.js';
 import { montarTelegram } from './telegram.js';
 import { montarTelefono } from './telefono.js';
 import { montarLlamada } from './llamada.js';
+import { confirmarReinicio } from './actualizacion.js';
 
 // La interfaz se arma después de leer los datos: el arranque espera.
 const release = hold();
@@ -115,9 +116,27 @@ montarTelefono();
 montarLlamada();
 
 // El aviso de versión nueva (no baja nada solo, y no dice «estás al día»).
-wireUpdates({ name: 'BlackCode' });
+// Su «Restart» pregunta antes si un agente está contestando.
+wireUpdates({ name: 'BlackCode', beforeInstall: confirmarReinicio });
 
 release();
+
+// Un documento que al abrir estaba roto o tomado se cuenta (auditoría del
+// 02/12/2026): sin esto, un agentes.json perdido era un agente nuevo y nada más.
+avisarDocumentosRotos();
+async function avisarDocumentosRotos() {
+  const problemas = await window.rad.invoke('datos:problemas').catch(() => []);
+  const nombre = (n) => (n === 'agentes' ? 'Your agents' : n === 'chats' ? 'The chat list' : n.startsWith('chat-') ? 'A chat' : n === '_memoria' ? 'Memory' : n === '_tareas' ? 'Scheduled tasks' : n === '_skills' ? 'Skills' : `“${n}”`);
+  for (const p of Array.isArray(problemas) ? problemas : []) {
+    if (p.kind === 'lost') {
+      toast({ text: `${nombre(p.name)} could not be read and had no backup, so it started empty. The damaged file was kept in the data folder as ${p.aside}.`, kind: 'danger', duration: 0 });
+    } else if (p.kind === 'backup') {
+      toast({ text: `${nombre(p.name)} was damaged and came back from its backup: the last change may be missing. The damaged file was kept as ${p.aside}.`, kind: 'warning', duration: 12000 });
+    } else if (p.kind === 'busy') {
+      toast({ text: `${nombre(p.name)} was locked by another program, so its backup was read: the last change may be missing.`, kind: 'warning', duration: 12000 });
+    }
+  }
+}
 
 // Settings se arma de antemano, oculto, cuando la app quedó ociosa: así la
 // primera vez que se abre ya tiene sus valores (ver prepararAjustes).

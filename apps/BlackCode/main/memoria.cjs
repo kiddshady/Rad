@@ -241,29 +241,56 @@ function runRecall(memoria, { id, query } = {}) {
  * `alCambiar(agente)` dice de quién fue el cambio.
  */
 function crearPorAgente({ leer, escribir, ahora = Date.now, alCambiar = () => {}, migrar = null }) {
+  // Un reparto que falló (un chat ilegible, por ejemplo) queda marcado con
+  // `migracionPendiente` y se reintenta una vez por arranque: antes quedaba un
+  // v2 vacío para siempre, con la memoria vieja solo en `anterior`
+  // (auditoría del 02/12/2026). Lo que los agentes anotaron en el medio se
+  // conserva: va después de lo repartido (ver `fusionar`).
+  let reintentada = false;
+  const intentar = (viejo) => { try { return migrar ? migrar(viejo) : null; } catch { return null; } };
   const doc = () => {
     const d = leer();
-    if (d && d.version === 2 && d.agentes && typeof d.agentes === 'object') return d;
+    if (d && d.version === 2) {
+      // `agentes` roto: arranca vacío, pero lo demás del documento (`anterior`,
+      // `sinDueño`) se conserva, y lo roto queda aparte en vez de perderse
+      const sano = d.agentes && typeof d.agentes === 'object' && !Array.isArray(d.agentes);
+      let base = sano ? d : { ...d, agentes: {}, ...(d.agentes !== undefined && d.agentesRotos === undefined ? { agentesRotos: d.agentes } : {}) };
+      if (base.migracionPendiente && base.anterior && !reintentada) {
+        reintentada = true;
+        const r = intentar(base.anterior);
+        if (r) { base = fusionar(base, r); escribir(base); }
+      }
+      return base;
+    }
     if (d && (typeof d.core === 'string' || Array.isArray(d.entradas))) {
       // (el documento viejo queda entero en `anterior`, de respaldo: no lo ve
       // ningún agente ni la interfaz, y si el reparto falla nada se pierde)
-      let r = null;
-      try { r = migrar ? migrar(d) : null; } catch { r = null; }
-      const nuevo = { version: 2, agentes: r?.agentes ?? {}, ...(r?.sinDueño?.length ? { sinDueño: r.sinDueño } : {}), anterior: d };
+      reintentada = true;
+      const r = intentar(d);
+      const nuevo = { version: 2, agentes: r?.agentes ?? {}, ...(r?.sinDueño?.length ? { sinDueño: r.sinDueño } : {}), anterior: d, ...(r || !migrar ? {} : { migracionPendiente: true }) };
       escribir(nuevo);
       return nuevo;
     }
+    // (algo que no es ninguna de las dos formas tampoco se tira)
+    if (d !== undefined && d !== null) return { version: 2, agentes: {}, anterior: d };
     return { version: 2, agentes: {} };
   };
   const cajones = new Map();
+  // Los agentes borrados en esta sesión: un `remember` que llega tarde (el
+  // turno seguía corriendo) ya no les vuelve a crear un cajón que nadie ve.
+  const olvidados = new Set();
   return {
     de(agente) {
       const id = typeof agente === 'string' ? agente.trim() : '';
-      if (!id) return null;
+      if (!id || olvidados.has(id)) return null;
       if (!cajones.has(id)) {
         cajones.set(id, crear({
           leer: () => { const d = doc(); return Object.hasOwn(d.agentes, id) ? d.agentes[id] : undefined; },
-          escribir: (cajon) => { const d = doc(); escribir({ ...d, agentes: { ...d.agentes, [id]: cajon } }); },
+          escribir: (cajon) => {
+            if (olvidados.has(id)) return;
+            const d = doc();
+            escribir({ ...d, agentes: { ...d.agentes, [id]: cajon } });
+          },
           ahora,
           alCambiar: () => alCambiar(id),
         }));
@@ -276,6 +303,7 @@ function crearPorAgente({ leer, escribir, ahora = Date.now, alCambiar = () => {}
       const id = typeof agente === 'string' ? agente.trim() : '';
       if (!id) return false;
       cajones.delete(id);
+      olvidados.add(id);
       const d = doc();
       if (!Object.hasOwn(d.agentes, id)) return false;
       const { [id]: _, ...resto } = d.agentes;
@@ -286,6 +314,32 @@ function crearPorAgente({ leer, escribir, ahora = Date.now, alCambiar = () => {}
     /** Los agentes que tienen algo guardado (para los tests y el diagnóstico). */
     agentes: () => Object.keys(doc().agentes),
   };
+}
+
+/**
+ * Junta un reparto que salió tarde (`r`, de `repartir`) con lo que los agentes
+ * anotaron mientras la migración estaba pendiente (`base.agentes`). Lo
+ * repartido va primero, con sus ids; lo nuevo, después y renumerado desde el
+ * `sig` del reparto (los dos empezaron en m1). El Core que se escribió en el
+ * medio gana; si quedó vacío, vale el de antes.
+ */
+function fusionar(base, r) {
+  const agentes = { ...base.agentes };
+  for (const [id, viejo] of Object.entries(r?.agentes ?? {})) {
+    const ahora = agentes[id];
+    if (!ahora) { agentes[id] = viejo; continue; }
+    const previas = Array.isArray(viejo?.entradas) ? viejo.entradas : [];
+    const desde = Number.isInteger(viejo?.sig) && viejo.sig > previas.length ? viejo.sig : previas.length + 1;
+    const nuevas = (Array.isArray(ahora.entradas) ? ahora.entradas : []).map((e, i) => ({ ...e, id: `m${desde + i}` }));
+    agentes[id] = {
+      core: String(ahora.core ?? '').trim() ? ahora.core : (viejo?.core ?? ''),
+      entradas: [...previas, ...nuevas],
+      sig: desde + nuevas.length,
+    };
+  }
+  const { migracionPendiente: _, ...resto } = base;
+  const sinDueño = [...(Array.isArray(base.sinDueño) ? base.sinDueño : []), ...(r?.sinDueño ?? [])];
+  return { ...resto, agentes, ...(sinDueño.length ? { sinDueño } : {}) };
 }
 
 /**

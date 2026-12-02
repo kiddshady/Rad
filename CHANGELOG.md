@@ -1,5 +1,57 @@
 # Changelog
 
+## BlackCode 1.38.0 (2026-12-02): que no se pierda nada
+
+El lote C de la auditoría funcional del 02/12/2026: datos que se perdían o se
+pisaban sin que nadie se enterara.
+
+- **Lo que estaba a medio guardar baja al disco antes de cerrar.** Una nota se
+  guarda 700 ms después de la última tecla, el nombre a los 400, una respuesta
+  a medias cada tanto: eso todavía no había llegado al main y se perdía con
+  Quit, con «Reiniciar» para actualizar o al apagar Windows. Ahora el núcleo
+  les pide a las ventanas que suelten lo suyo y las espera (con un tope de 2 s:
+  una ventana colgada no traba la salida). Los tres caminos: Quit, el
+  actualizador (que cerraba las ventanas antes de before-quit) y session-end.
+- **Reiniciar para actualizar pregunta si un agente está contestando**, en el
+  chat o en una tarea programada: cortaba la respuesta sin avisar.
+- **Un archivo de datos tomado por otro programa ya no deja la app en blanco.**
+  Un antivirus o OneDrive que lo tenía abierto al arrancar hacía tirar la
+  lectura y la interfaz no montaba. Ahora se reintenta unos instantes y, si
+  sigue tomado, se lee el .bak.
+- **Si un documento se perdió o volvió del backup, se dice.** Antes un
+  agentes.json roto arrancaba vacío en silencio. Ahora un aviso dice cuál, si
+  volvió del backup (y que el último cambio puede faltar) o si arrancó vacío, y
+  dónde quedó el archivo dañado. Un documento que guardó `null` o algo con otra
+  forma arranca con los valores de fábrica en vez de romper la vista.
+- **Notas.** Una nota borrada en otro lado (por un agente, desde el celu)
+  mientras la editabas ya no se pierde: lo escrito se guarda como una nota
+  nueva y lo dice. Pasadas las 500 notas, las más viejas ya no desaparecen de
+  la lista. Guardar, fijar o mover una que ya no existe dice que no, y crear o
+  mover a una carpeta que no existe la deja suelta.
+- **Desde el celu no se pisa lo de la PC.** Si la nota cambió en la PC desde
+  que el celu la abrió, el celu guarda lo suyo como una nota nueva (y lo
+  avisa) en vez de pisarla. Un agente guardado desde el celu sin la lista de
+  tools conserva las suyas, en vez de quedar con todas o ninguna.
+- **Un agente borrado mientras algo lo usaba.** Su formulario abierto ya no lo
+  revive al guardar; un `remember` que llega tarde ya no le recrea la memoria;
+  Telegram y la voz, si su agente elegido se borró, pasan a manual y lo avisan
+  una vez. Y el formulario de un agente guarda solo las tools que cambiaste
+  ahí: si en el medio se las cambiaron desde el celu, eso no se pisa.
+- **La memoria.** Si el reparto de la memoria vieja por agente falla, se
+  reintenta en el próximo arranque y se fusiona con lo anotado mientras tanto.
+  Un documento con `agentes` roto o con otra forma ya no se tira: queda
+  aparte.
+- **Tareas, skills y servidores MCP que no pasan la revisión al cargar** (a
+  mano, o de una versión que entendía otra cosa) siguen sin correr ni verse,
+  pero vuelven al disco con cada guardado: antes el primero los borraba.
+- **Telegram.** Poner el token ya no pisa el `offset` que el sondeo guardó
+  mientras se comprobaba (los mensajes viejos no vuelven a entrar).
+
+En el núcleo (0.25.0): `onFlush` (renderer/store.js) y `rad.store.onFlush`, `vaciar.cjs`
+con el tope, `store.issues` con lo que pasó al leer, y
+`wireUpdates({ beforeInstall })`. Ninguna app tiene que cambiar: es todo
+opcional.
+
 ## BlackCode 1.37.0 (2026-12-02): chats que se rompían y el motor
 
 El lote B de la auditoría funcional del 02/12/2026: turnos que quedaban

@@ -38,6 +38,7 @@ const EVERY_MS = 6 * 60 * 60 * 1000;
 
 let updater = null;
 let last = null;
+let theStore = null; // el store de la app: se vacía antes de instalar
 // Por qué no hay updater, mientras no lo hay.
 let unsupported = 'disabled';
 
@@ -48,7 +49,8 @@ function broadcast(payload) {
   }
 }
 
-function setup({ enabled = true } = {}) {
+function setup({ enabled = true, store = null } = {}) {
+  theStore = store;
   ipcMain.handle('rad:update:state', () => last);
   ipcMain.handle('rad:update:check', () => check());
   ipcMain.handle('rad:update:download', async () => {
@@ -110,8 +112,12 @@ function install() {
   if (!updater || last?.state !== 'ready') return false;
   // (quitAndInstall cierra las ventanas ANTES de before-quit: con bandeja, ese
   // cierre se frenaría y la actualización no se instalaría nunca)
-  require('./tray.cjs').allowQuit();
-  updater.quitAndInstall(true, !process.env.RAD_SMOKE);
+  // Lo pendiente baja antes: quitAndInstall cierra las ventanas sin pasar por
+  // before-quit, y lo que esperaba en el renderer se perdía (ver vaciar.cjs).
+  require('./vaciar.cjs').vaciarTodo(theStore).finally(() => {
+    require('./tray.cjs').allowQuit();
+    updater.quitAndInstall(true, !process.env.RAD_SMOKE);
+  });
   return true;
 }
 

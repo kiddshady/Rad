@@ -33,6 +33,7 @@ function abrirChat(chatId) {
 
 const aviso = (titulo, cuerpo, chat) => window.rad.invoke('voz:aviso', { titulo, cuerpo, chat }).catch(() => {});
 
+let avisadoHuerfano = false;
 async function atender() {
   if (mandando || !cola.length) return;
   const f = cola[0];
@@ -44,9 +45,17 @@ async function atender() {
   cola.shift();
   mandando = true;
   let mando = false;
+  // El agente elegido para la voz se borró: contesta el primero de la lista,
+  // pero sin «Let voice act» (era permiso para otro agente), y se dice una vez
+  // por sesión (auditoría del 02/12/2026).
+  const sinDueño = Boolean(f.agente) && !datos.agente(f.agente);
+  if (sinDueño && !avisadoHuerfano) {
+    avisadoHuerfano = true;
+    toast({ text: `The agent chosen for voice was deleted. ${a.nombre} answers instead, and asks before acting. Choose an agent in Settings › Voice.`, kind: 'warning', duration: 12000 });
+  }
   if (f.conversacion) enConversacion = c.id;
   try {
-    mando = await datos.enviar(c.id, f.texto, null, { voz: true, modo: f.actua ? 'auto' : 'manual' });
+    mando = await datos.enviar(c.id, f.texto, null, { voz: true, modo: f.actua && !sinDueño ? 'auto' : 'manual' });
   } finally { mandando = false; }
   // (no salió: no hay respuesta que esperar, el micrófono vuelve a escuchar)
   if (!mando && f.conversacion) { enConversacion = null; listoParaEscuchar(); }

@@ -298,6 +298,18 @@ ok('…y una variable con un NUL, también', M.revisar({ nombre: 'a', tipo: 'loc
   hijo.kill();
 }
 
+// ---------- un servidor roto en el disco no se pierde al guardar ----------
+{
+  const { m, disco } = nuevo();
+  const raro = { nombre: 'Sin id', tipo: 'local', comando: 'node' };
+  disco.doc = { v: 1, servidores: [raro] };
+  ok('un servidor sin id no se ve', m.lista().length === 0);
+  const r = await m.guardar(local('Apagado', { activo: false }));
+  ok('guardar otro anda', r.ok === true, JSON.stringify(r));
+  ok('y el roto vuelve al disco tal cual', disco.doc.servidores.length === 2 && disco.doc.servidores.some((x) => JSON.stringify(x) === JSON.stringify(raro)), JSON.stringify(disco.doc.servidores));
+  await m.cerrar();
+}
+
 if (failures.length) {
   console.error(`test-blackcode-mcp: ${failures.length} falla(s) de ${hechas}`);
   for (const f of failures) console.error('  ' + f);

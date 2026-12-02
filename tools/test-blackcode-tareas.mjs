@@ -417,6 +417,19 @@ ok('cada cuánto, en palabras', T.describir({ kind: 'daily', a: '09:00' }) === '
   ok('la app pide bandeja, con el ícono según la barra y el ajuste del usuario', principal.includes('tray: {') && principal.includes('icon: () => bandeja.icono(),') && principal.includes("keep: () => rad.store.read('fondo')?.bandeja !== false,"));
 }
 
+// ---------- una tarea rota en el disco no se pierde al guardar ----------
+{
+  // (una escrita a mano o por una versión con otro `spec`: no corre ni se ve,
+  // pero antes el primer guardado la borraba; auditoría del 02/12/2026)
+  const w = mundo();
+  const rara = { id: 'vieja', titulo: 'Old', prompt: 'p', agente: 'a1', spec: { kind: 'weekly', dia: 'lunes' } };
+  w.tareas = { v: 1, lista: [rara, { basura: true }] };
+  ok('una tarea que no pasa la revisión no se ve', w.T.lista().length === 0);
+  await w.T.agregar(nueva({ titulo: 'Nueva' }));
+  const enDisco = w.tareas.lista;
+  ok('al guardar otra, la rota vuelve al disco tal cual', enDisco.length === 3 && JSON.stringify(enDisco.find((t) => t.id === 'vieja')) === JSON.stringify(rara) && enDisco.some((t) => t.basura === true), JSON.stringify(enDisco));
+}
+
 if (failures.length) {
   console.error(`test-blackcode-tareas: ${failures.length} falla(s) de ${hechas}`);
   for (const f of failures) console.error('  ' + f);

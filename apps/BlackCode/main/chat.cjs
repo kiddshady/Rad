@@ -501,6 +501,10 @@ function wire(rad, { llave }) {
   // un texto y viaja con la `base` con la que se abrió (ver memoria.cjs).
   // (cada pedido dice de qué agente: la vista muestra uno a la vez)
   const NO_AGENTE = { ok: false, error: 'no such agent' };
+  // Los documentos que al abrir estaban rotos o tomados (packages/core/main/store.cjs,
+  // `issues`): la interfaz los cuenta, para que un agentes.json perdido no sea
+  // un agente nuevo sin explicación (auditoría del 02/12/2026).
+  rad.handle('datos:problemas', () => rad.store.issues.map((p) => ({ ...p })));
   rad.handle('memoria:leer', (que) => memoriaDe(que?.agente)?.estado() ?? null);
   rad.handle('memoria:core', (que) => { const m = memoriaDe(que?.agente); return m ? m.ponerCore(que?.texto, que?.base) : null; });
   rad.handle('memoria:agregar', (que) => memoriaDe(que?.agente)?.agregar({ hecho: que?.hecho, detalle: que?.detalle, de: 'user' }) ?? NO_AGENTE);

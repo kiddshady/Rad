@@ -234,13 +234,13 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS } = {
   const carpetaDe = (b) => (typeof b.carpeta === 'string' && b.carpeta ? b.carpeta : null);
   ruta('GET', '/api/notes', () => preguntar('notas'));
   ruta('POST', '/api/notes', ({ b }) => preguntar('notaCrear', { contenido: typeof b.contenido === 'string' ? b.contenido : '', carpeta: carpetaDe(b) }));
-  ruta('POST', '/api/notes/:id', ({ p, b }) => preguntar('notaGuardar', { nota: p.id, contenido: typeof b.contenido === 'string' ? b.contenido : '' }));
+  ruta('POST', '/api/notes/:id', ({ p, b }) => preguntar('notaGuardar', { nota: p.id, contenido: typeof b.contenido === 'string' ? b.contenido : '', base: typeof b.base === 'string' ? b.base : null }));
   ruta('POST', '/api/notes/:id/pin', ({ p, b }) => preguntar('notaFijar', { nota: p.id, fijada: b.fijada === true }));
   ruta('POST', '/api/notes/:id/folder', ({ p, b }) => preguntar('notaMover', { nota: p.id, carpeta: carpetaDe(b) }));
   ruta('DELETE', '/api/notes/:id', ({ p }) => preguntar('notaBorrar', { nota: p.id }));
   // los agentes (1.19.0): el formulario entero, crear, mover y borrar
   const texto = (x) => (typeof x === 'string' ? x : '');
-  const camposAgente = (b) => ({ nombre: texto(b.nombre), proveedor: texto(b.proveedor), modelo: texto(b.modelo), instrucciones: texto(b.instrucciones), tools: Array.isArray(b.tools) ? b.tools.filter((t) => typeof t === 'string') : [] });
+  const camposAgente = (b) => ({ nombre: texto(b.nombre), proveedor: texto(b.proveedor), modelo: texto(b.modelo), instrucciones: texto(b.instrucciones), tools: Array.isArray(b.tools) ? b.tools.filter((t) => typeof t === 'string') : undefined });
   ruta('GET', '/api/agents/catalog', () => preguntar('agentesCatalogo'));
   ruta('POST', '/api/agents', ({ b }) => preguntar('agenteGuardar', camposAgente(b)));
   ruta('GET', '/api/agents/:id', ({ p }) => preguntar('agente', { agente: p.id }));

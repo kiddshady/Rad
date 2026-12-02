@@ -221,6 +221,8 @@ if (marker?.pass === 1) {
   await go('chat');
   // Lo último de la pasada 1 se escribió justo antes de cerrar.
   if ((await window.rad.store.read('ultimo'))?.ok !== true) fail('lo que se guardó justo antes de cerrar se perdió');
+  // (1.38.0) lo que esperaba EN EL RENDERER al cerrar también: el núcleo se lo pide a la ventana antes de salir
+  if ((await window.rad.store.read('vaciado'))?.ok !== true) fail('lo que esperaba en el renderer al cerrar se perdió (el núcleo no pidió onFlush antes de salir)');
   // El historial del navegador también volvió (se lee sin abrir el navegador).
   {
     const h = await window.rad.invoke('browser:hist-list');
@@ -2246,6 +2248,35 @@ else {
     await until(() => !hoja.hasAttribute('data-editando'), 3000);
     await corre({ name: 'notepad', args: { query: 'shopping' } });
     if (!lee('notepad').includes('- mine') || lee('notepad').includes('rewritten by the agent')) fail('notas: después de guardar no quedó la versión del usuario: ' + lee('notepad').slice(0, 200));
+
+    // La borran por otro lado sin que la vista se entere (el store directo)
+    // mientras se escribe: al guardar, lo escrito queda como una nota nueva y
+    // se dice. Antes decía «Saved» sobre nada (auditoría del 02/12/2026).
+    {
+      await corre({ name: 'notepad_write', args: { action: 'create', content: '# Ephemeral\n\nwill vanish' } });
+      await until(() => titulos().includes('Ephemeral'), 4000);
+      notasL().find((n) => n.textContent.includes('Ephemeral'))?.click();
+      await settle();
+      boton('nota-editar').click();
+      await settle();
+      const idEf = (await window.rad.invoke('notas:lista')).find((n) => n.content.startsWith('# Ephemeral'))?.id;
+      if (!idEf || !(await window.rad.invoke('notas:borrar', idEf))) fail('notas: no se pudo borrar la nota de prueba por el store');
+      type(areaN(), '# Ephemeral\n\nwill vanish\n- but this stays');
+      await until(() => avisos().some((n) => n.textContent.includes('saved as a new note')), 5000);
+      const quedan = (await window.rad.invoke('notas:lista')).filter((n) => n.content.includes('but this stays'));
+      if (!avisos().some((n) => n.textContent.includes('saved as a new note'))) fail('notas: guardar una nota que borraron afuera no avisó que quedó como nueva');
+      if (quedan.length !== 1 || quedan[0].id === idEf) fail('notas: lo escrito sobre una nota borrada afuera no quedó como una nota nueva: ' + JSON.stringify(quedan.map((n) => n.id)));
+      await until(() => guardadoN() === 'Saved', 3000);
+      if (guardadoN() !== 'Saved') fail('notas: después de guardarla como nueva no dice «Saved» (dice «' + guardadoN() + '»)');
+      boton('nota-editar').click();
+      await until(() => !hoja.hasAttribute('data-editando'), 3000);
+      // (se va, y queda abierta la de antes: lo que sigue la espera)
+      if (quedan[0]) await window.rad.invoke('notas:borrar', quedan[0].id);
+      window.dispatchEvent(new CustomEvent('blackcode:notas', { detail: { desde: 'celu' } }));
+      await until(() => !titulos().includes('Ephemeral'), 3000);
+      notasL().find((n) => n.textContent.includes('Shopping'))?.click();
+      await until(() => docN()?.textContent.includes('Shopping'), 3000);
+    }
 
     // El agente borra la suya: va a la papelera, y el aviso la trae de vuelta.
     const idIdeas = /--- Ideas \(id: ([0-9a-f-]{36})/.exec((await (async () => { await corre({ name: 'notepad', args: { query: 'ideas' } }); return lee('notepad'); })()))?.[1];
@@ -6376,6 +6407,10 @@ await go('ajustes', 'about');
     if (!(await until(() => titulosN().includes('From the phone'), 3000))) fail('celu: la vista Notes de la PC no mostró sola la nota creada en el celu: ' + JSON.stringify(titulosN()));
     if (!(await atender({ que: 'notaGuardar', nota: nid, contenido: '# From the phone, edited\nsecond' })).ok) fail('celu: guardar la nota no anduvo');
     if (!(await until(() => titulosN().includes('From the phone, edited'), 3000))) fail('celu: la vista de la PC no se puso al día con lo guardado en el celu');
+    // con base (1.38.0): si cambió en la PC desde que el celu la abrió, 409 y no se pisa
+    const vieja = await atender({ que: 'notaGuardar', nota: nid, contenido: 'stale from the phone', base: '# From the phone\nfirst line' });
+    if (vieja.status !== 409 || (await leerN(nid))?.contenido !== '# From the phone, edited\nsecond') fail('celu: guardar con una base vieja no dio 409 o pisó la nota: ' + JSON.stringify(vieja) + ' ' + JSON.stringify(await leerN(nid)));
+    if (!(await atender({ que: 'notaGuardar', nota: nid, contenido: '# From the phone, edited\nsecond', base: '# From the phone, edited\nsecond\n' })).ok) fail('celu: guardar con la base al día (con un salto de más) no anduvo');
     // lo que se hace en la vista de la PC se avisa (y el puente se lo reenvía a los celus): fijarla desde allá
     const filaPC = alive(vN.querySelectorAll('.dm-notas-nota')).find((f) => f.querySelector('.dm-notas-nota-titulo').textContent === 'From the phone, edited');
     filaPC?.click();
@@ -6412,6 +6447,9 @@ await go('ajustes', 'about');
     const aid = alta.datos?.id;
     const nuevoA = aid ? datosM.agente(aid) : null;
     if (!nuevoA || nuevoA.nombre !== 'Phone agent' || nuevoA.instrucciones !== 'From the phone.' || JSON.stringify(nuevoA.tools) !== JSON.stringify(g0?.tools)) fail('celu: el agente creado no quedó como se mandó: ' + JSON.stringify(nuevoA));
+    // (1.38.0) un celu que no manda `tools` no lo deja sin tools: quedan las que tenía
+    const sinT = await atender({ que: 'agenteGuardar', agente: aid, nombre: 'Phone agent', proveedor: prov?.id, modelo: prov?.modelos[0]?.id, instrucciones: 'From the phone.' });
+    if (!sinT.ok || JSON.stringify(datosM.agente(aid)?.tools) !== JSON.stringify(g0?.tools)) fail('celu: guardar un agente sin `tools` le cambió las tools: ' + JSON.stringify(datosM.agente(aid)?.tools));
     if (!(await atender({ que: 'estado' })).datos?.agentes?.some((a) => a.id === aid && a.conQue && Array.isArray(a.grupos))) fail('celu: el agente nuevo no está en el estado (con conQue y grupos)');
     await go('agentes');
     const tarjetaA = () => alive(view('agentes').querySelectorAll('.dm-tarjeta')).find((t) => t.dataset.radKey === aid);
@@ -7470,5 +7508,11 @@ await go('chat');
 window.rad.store.write('smoke', { pass: 1, chat: chatId, chatVenice, frenado: data.frenado, horas: data.horasGuardadas });
 // Lo último: un guardado que todavía está en el debounce cuando la app cierra.
 window.rad.store.write('ultimo', { ok: true });
+// …y uno que todavía espera en el renderer (como una nota a 700 ms): el núcleo
+// lo pide al salir con onFlush, antes de bajar el store (1.38.0).
+{
+  const { onFlush } = await import('/@core/store.js');
+  onFlush(() => new Promise((r) => setTimeout(() => { window.rad.store.write('vaciado', { ok: true }); r(); }, 300)));
+}
 
 return { failures, data };

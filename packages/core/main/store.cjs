@@ -38,6 +38,10 @@ const DEBOUNCE_MS = 150;
 
 let tmpCounter = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+// (por acá pasa toda lectura: los tests la cambian para simular un archivo tomado)
+let readFile = (file) => fs.readFileSync(file, 'utf8');
+function setReadFile(fn) { const before = readFile; readFile = fn; return before; }
 
 class Store {
   constructor(dir, { debounceMs = DEBOUNCE_MS, log = () => {} } = {}) {
@@ -47,6 +51,11 @@ class Store {
     this.cache = new Map();   // name -> value (lo último que se pidió guardar)
     this.pending = new Map(); // name -> timer del debounce
     this.queues = new Map();  // name -> promesa de la última escritura
+    // Lo que pasó al leer y la app tiene que poder contar: { name, kind, … }
+    // con kind 'backup' (roto, se usó el .bak), 'lost' (roto y sin .bak: el
+    // documento arranca vacío; el roto quedó apartado en `aside`) o 'busy'
+    // (tomado al leer, se usó el .bak).
+    this.issues = [];
     fs.mkdirSync(dir, { recursive: true });
   }
 
@@ -66,11 +75,26 @@ class Store {
 
   load(file) {
     let text;
-    try {
-      text = fs.readFileSync(file, 'utf8');
-    } catch (err) {
-      if (err.code === 'ENOENT') return undefined;
-      throw err;
+    // Tomado un instante al leer (un antivirus, un lector de índice): se
+    // reintenta como el rename, pero sincrónico, porque leer lo es. Si sigue
+    // tomado, se usa el .bak (un guardado atrás) en vez de tirar: un read que
+    // tira deja la interfaz sin montar (auditoría del 02/12/2026).
+    for (let attempt = 0; ; attempt++) {
+      try {
+        text = readFile(file);
+        break;
+      } catch (err) {
+        if (err.code === 'ENOENT') return undefined;
+        if (!RETRY_CODES.has(err.code)) throw err;
+        if (attempt >= RETRY_DELAYS.length) {
+          const backup = this.fromBackup(file);
+          if (backup === undefined) throw err;
+          this.log(`${path.basename(file)} tomado (${err.code}): se leyó el .bak`);
+          this.issues.push({ name: path.basename(file, '.json'), kind: 'busy', code: err.code });
+          return backup;
+        }
+        sleepSync(RETRY_DELAYS[attempt]);
+      }
     }
     try {
       return JSON.parse(text);
@@ -79,14 +103,22 @@ class Store {
       const aside = `${file}.corrupt-${stamp}`;
       try { fs.renameSync(file, aside); } catch { /* si no se puede apartar, queda donde está */ }
       this.log(`documento roto, apartado en ${path.basename(aside)}`);
-      try {
-        const backup = JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8'));
-        this.log(`se recuperó desde ${path.basename(file)}.bak`);
-        return backup;
-      } catch {
+      const backup = this.fromBackup(file);
+      const name = path.basename(file, '.json');
+      // (quien abre la app tiene que poder enterarse: ver `issues`)
+      if (backup === undefined) {
+        this.issues.push({ name, kind: 'lost', aside: path.basename(aside) });
         return undefined;
       }
+      this.log(`se recuperó desde ${path.basename(file)}.bak`);
+      this.issues.push({ name, kind: 'backup', aside: path.basename(aside) });
+      return backup;
     }
+  }
+
+  /** El .bak de un documento, o undefined si no está o tampoco se lee. */
+  fromBackup(file) {
+    try { return JSON.parse(readFile(`${file}.bak`)); } catch { return undefined; }
   }
 
   /** Guarda un documento. Devuelve una promesa que se cumple cuando está en disco. */
@@ -223,4 +255,4 @@ function adoptSecrets(oldUserDir, newUserDir) {
   return true;
 }
 
-module.exports = { Store, NAME, adopt, adoptSecrets };
+module.exports = { Store, NAME, adopt, adoptSecrets, setReadFile };

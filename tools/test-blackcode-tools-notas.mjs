@@ -247,6 +247,28 @@ try {
   t('null devuelve solo las sueltas', store.list(500, null).every((x) => x.folder_id === null), true);
   ok_('omitirlo devuelve todo', store.list(500).some((x) => x.folder_id === f3.id));
 
+  seccion('[BlackCode] sin tope de fábrica, y lo que no existe dice que no (auditoría del 02/12/2026)');
+  {
+    store.clear();
+    const fA = store.createFolder('Muchas');
+    for (let i = 0; i < 520; i++) store.create({ content: `n ${i}`, folderId: fA.id });
+    t('list sin tope las trae todas (con 500 la vista escondía las viejas)', store.list().length, 520);
+    t('  el panel también: borrar la carpeta avisa por todas las que se van', notas.ipc.list().filter((n) => n.folder_id === fA.id).length, 520);
+    store.clear();
+    store.deleteFolder(fA.id);
+    const ida = store.create({ content: 'se va' });
+    store.remove(ida.id);
+    t('update de una que no existe: false', store.update(ida.id, 'x'), false);
+    t('setPinned de una que no existe: false', store.setPinned(ida.id, true), false);
+    t('setFolder de una que no existe: false', store.setFolder(ida.id, null), false);
+    t('  y ninguna la revive', store.get(ida.id), null);
+    t('ipc.update de una borrada: false (la vista la guarda como nueva)', notas.ipc.update({ id: ida.id, content: 'x' }), false);
+    const quieta = store.create({ content: 'quieta' });
+    t('setFolder a una carpeta que no existe: false, y queda donde estaba', [store.setFolder(quieta.id, 'no-existe'), store.get(quieta.id).folder_id], [false, null]);
+    t('create en una carpeta que no existe: queda suelta', store.create({ content: 'sin carpeta', folderId: 'no-existe' }).folder_id, null);
+    store.clear();
+  }
+
   seccion('clear vacía las notas pero deja las carpetas');
   const carpetasAntes = store.listFolders().length;
   store.clear();

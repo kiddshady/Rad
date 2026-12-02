@@ -7,6 +7,7 @@ import { createSelect, setFieldError, wireControls } from '/@core/controls.js';
 import { wireScroll } from '/@core/scroll.js';
 import { swapText, ms, token, cancelAll, opacityNow, SAFETY_MS } from '/@core/motion.js';
 import { toast } from '/@core/toast.js';
+import { onFlush } from '/@core/store.js';
 import { setBusy } from '/@core/busy.js';
 import * as llave from './llave.js';
 import * as actualizacion from './actualizacion.js';
@@ -514,9 +515,12 @@ function tarjetaNombre() {
     caja);
   wireControls(tarjeta);
   let espera = 0;
-  const guardar = () => { clearTimeout(espera); datosApp.ponerNombreUsuario(campo.value); };
-  campo.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(guardar, 400); });
+  let pendiente = false;
+  const guardar = () => { clearTimeout(espera); pendiente = false; datosApp.ponerNombreUsuario(campo.value); };
+  campo.addEventListener('input', () => { pendiente = true; clearTimeout(espera); espera = setTimeout(guardar, 400); });
   campo.addEventListener('change', guardar);
+  // (al cerrar la app con el nombre a medio escribir, se guarda igual)
+  onFlush(() => { if (pendiente) guardar(); });
   // (lo que cambió desde otro lado; no se pisa lo que se está escribiendo)
   const poner = () => { if (document.activeElement !== campo) campo.value = datosApp.nombreGuardado(); };
   poner();

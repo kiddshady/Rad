@@ -104,6 +104,16 @@ export function abrirAgente(agente = null) {
   // (la marca de un servidor MCP apagado no tiene fila: el agente la conserva)
   const sinFila = [...elegidas].filter((t) => datos.esMarcaMcp(t) && !filas.some((f) => f.g.tools.includes(t)));
   const toolsElegidas = () => [...filas.filter((f) => f.input.checked).flatMap((f) => f.g.tools), ...sinFila];
+  // Lo que había al abrir: al guardar viaja solo lo que se cambió ACÁ, sobre
+  // las tools que el agente tenga en ese momento. Si en el medio se las
+  // cambiaron desde el celu, ese cambio no se pisa (auditoría del 02/12/2026).
+  const alAbrir = new Set(toolsElegidas());
+  const toolsAGuardar = (ahora) => {
+    const enForm = new Set(toolsElegidas());
+    const puestas = [...enForm].filter((t) => !alAbrir.has(t));
+    const sacadas = new Set([...alAbrir].filter((t) => !enForm.has(t)));
+    return [...new Set([...datos.toolsDe(ahora).filter((t) => !sacadas.has(t)), ...puestas])];
+  };
   const ponerTools = () => {
     const modelo = selects.get(actual)?.select.value;
     const acepta = !modelo || datos.modeloConTools(actual, modelo);
@@ -133,6 +143,11 @@ export function abrirAgente(agente = null) {
 
   let resultado = null;
   const guardar = () => {
+    // (se borró mientras el formulario estaba abierto: guardar no lo revive ni dice que sí)
+    if (agente && !datos.agente(agente.id)) {
+      setFieldError(campoNombre, 'This agent was deleted while the form was open. Cancel to close it.');
+      return false;
+    }
     if (!nombre.value.trim()) {
       setFieldError(campoNombre, 'Give it a name.');
       nombre.focus();
@@ -148,7 +163,7 @@ export function abrirAgente(agente = null) {
       agenteEl.focus();
       return false;
     }
-    const valores = { nombre: nombre.value, proveedor: actual, modelo, instrucciones: instrucciones.value, tools: toolsElegidas(), glosario: glosario.checked, agenteEl: agenteEl.value };
+    const valores = { nombre: nombre.value, proveedor: actual, modelo, instrucciones: instrucciones.value, tools: agente ? toolsAGuardar(datos.agente(agente.id)) : toolsElegidas(), glosario: glosario.checked, agenteEl: agenteEl.value };
     if (agente) {
       datos.editarAgente(agente.id, valores);
       resultado = datos.agente(agente.id);

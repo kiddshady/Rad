@@ -25,7 +25,7 @@
 // texto es su propio mensaje; el último lleva `tools`, el resumen de lo que
 // corrió en el turno entero (de ahí sale el contador que se ve debajo).
 
-import { openDoc, removeDoc } from '/@core/store.js';
+import { openDoc, removeDoc, onFlush } from '/@core/store.js';
 import { paraElModelo } from './adjuntos.js';
 
 const nuevoId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -793,6 +793,11 @@ function bajar(r, ya = false) {
   if (ya || falta <= 0) guardar();
   else if (!r.porGuardar) r.porGuardar = setTimeout(guardar, falta);
 }
+
+// Al cerrar la app (Quit, reiniciar para actualizar, Windows apagándose), lo
+// que llegó de las respuestas en curso y espera su turno de bajar, baja ya:
+// eran hasta 1,5 s de texto perdido (auditoría del 02/12/2026).
+onFlush(() => { for (const r of respuestas.values()) if (r.porGuardar) bajar(r, true); });
 
 function alLlegar(ev) {
   const chatId = porPedido.get(ev.id);

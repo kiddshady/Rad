@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { Store, adopt, adoptSecrets } = require(path.join(ROOT, 'packages', 'core', 'main', 'store.cjs'));
+const { Store, adopt, adoptSecrets, setReadFile } = require(path.join(ROOT, 'packages', 'core', 'main', 'store.cjs'));
 
 const failures = [];
 const check = (ok, msg) => { if (!ok) failures.push(msg); };
@@ -203,9 +203,113 @@ const onDisk = (dir, name) => {
   check(threw, 'borrar: aceptó un nombre inválido');
 }
 
+// 9. (auditoría del 02/12/2026) Un documento TOMADO al leer (EBUSY/EPERM, un
+//    antivirus): se reintenta; si sigue tomado, se lee el .bak y se anota. Antes
+//    el read tiraba y la interfaz no montaba.
+{
+  const dir = fresh();
+  const file = path.join(dir, 'agentes.json');
+  fs.writeFileSync(file, JSON.stringify({ v: 'principal' }));
+  fs.writeFileSync(`${file}.bak`, JSON.stringify({ v: 'bak' }));
+  const tomado = (veces) => {
+    let n = 0;
+    return (f) => {
+      if (f === file && n++ < veces) { const e = new Error('EBUSY: resource busy or locked'); e.code = 'EBUSY'; throw e; }
+      return fs.readFileSync(f, 'utf8');
+    };
+  };
+  let antes = setReadFile(tomado(2));
+  const s1 = new Store(dir);
+  let v1; let tiro = null;
+  try { v1 = s1.read('agentes'); } catch (err) { tiro = err; }
+  setReadFile(antes);
+  check(!tiro && v1?.v === 'principal', `tomado un instante: se tenía que reintentar y leer el principal (${tiro?.code ?? JSON.stringify(v1)})`);
+  check(s1.issues.length === 0, 'tomado un instante: no hay nada que contar');
+
+  antes = setReadFile(tomado(99));
+  const s2 = new Store(dir);
+  const t0 = Date.now();
+  try { v1 = s2.read('agentes'); tiro = null; } catch (err) { tiro = err; }
+  setReadFile(antes);
+  check(!tiro && v1?.v === 'bak', `tomado siempre: se tenía que leer el .bak en vez de tirar (${tiro?.code ?? JSON.stringify(v1)})`);
+  check(Date.now() - t0 >= 400, `tomado siempre: no se reintentó con espera (${Date.now() - t0} ms)`);
+  check(s2.issues.length === 1 && s2.issues[0].name === 'agentes' && s2.issues[0].kind === 'busy', `tomado siempre: tiene que quedar anotado: ${JSON.stringify(s2.issues)}`);
+  check(fs.existsSync(file), 'tomado siempre: el principal no se toca');
+
+  fs.rmSync(`${file}.bak`);
+  antes = setReadFile(tomado(99));
+  const s3 = new Store(dir);
+  try { s3.read('agentes'); tiro = null; } catch (err) { tiro = err; }
+  setReadFile(antes);
+  check(tiro?.code === 'EBUSY', 'tomado siempre y sin .bak: tiene que tirar (no hay de dónde leer)');
+
+  // otro error (no de «tomado») tira enseguida, como antes
+  antes = setReadFile((f) => { const e = new Error('EISDIR'); e.code = 'EISDIR'; throw e; });
+  const s4 = new Store(dir);
+  try { s4.read('agentes'); tiro = null; } catch (err) { tiro = err; }
+  setReadFile(antes);
+  check(tiro?.code === 'EISDIR', 'un error que no es de «tomado» no se disfraza');
+}
+
+// 10. (auditoría del 02/12/2026) Lo que pasó al leer queda en `issues`: roto
+//     con .bak, y roto sin .bak (antes arrancaba vacío sin que nadie se
+//     enterara; con agentes.json, un agente nuevo y nada más).
+{
+  const dir = fresh();
+  fs.writeFileSync(path.join(dir, 'agentes.json'), '{ roto');
+  fs.writeFileSync(path.join(dir, 'agentes.json.bak'), '{ también roto');
+  fs.writeFileSync(path.join(dir, 'chats.json'), '{ roto');
+  fs.writeFileSync(path.join(dir, 'chats.json.bak'), JSON.stringify({ lista: [1] }));
+  const s = new Store(dir);
+  check(s.read('agentes') === undefined, 'roto sin .bak: arranca vacío');
+  check(s.read('chats')?.lista?.[0] === 1, 'roto con .bak: vuelve del .bak');
+  const lost = s.issues.find((i) => i.name === 'agentes');
+  const back = s.issues.find((i) => i.name === 'chats');
+  check(lost?.kind === 'lost' && /^agentes\.json\.corrupt-/.test(lost.aside) && fs.existsSync(path.join(dir, lost.aside)), `roto sin .bak: tiene que quedar anotado con dónde se apartó: ${JSON.stringify(lost)}`);
+  check(back?.kind === 'backup' && /^chats\.json\.corrupt-/.test(back.aside), `roto con .bak: tiene que quedar anotado: ${JSON.stringify(back)}`);
+  check(s.issues.length === 2, `issues: ${JSON.stringify(s.issues)}`);
+}
+
+// 11. (auditoría del 02/12/2026) openDoc del renderer: un documento guardado
+//     como null, o con otra forma que sus defaults, arranca con los defaults
+//     (antes la app leía una propiedad de null y no montaba).
+{
+  const docs = { nulo: null, lista: [1, 2], bien: { a: 2 }, texto: 'hola' };
+  const escritos = [];
+  let vaciar = null;
+  globalThis.window = { rad: { store: { read: async (n) => docs[n], write: (n, v) => escritos.push([n, v]), onFlush: (fn) => { vaciar = fn; } } } };
+  const avisos = [];
+  const warn = console.warn;
+  console.warn = (m) => avisos.push(String(m));
+  const { openDoc, onFlush } = await import('../packages/core/renderer/store.js');
+  const nulo = await openDoc('nulo', { lista: [] });
+  check(Array.isArray(nulo.get()?.lista), `openDoc con null: tenía que arrancar con los defaults (${JSON.stringify(nulo.get())})`);
+  check((await openDoc('lista', { lista: [] })).get()?.lista?.length === 0, 'openDoc con una lista donde va un objeto: tenía que arrancar con los defaults');
+  check((await openDoc('bien', { a: 1, b: 3 })).get()?.b === 3 && (await openDoc('bien', { a: 1 })).get().a === 2, 'openDoc con un objeto bien: se mezcla con los defaults como siempre');
+  check((await openDoc('texto', 'x')).get() === 'hola', 'openDoc con defaults que no son objeto: vale lo guardado');
+  check((await openDoc('falta', { z: 1 })).get()?.z === 1, 'openDoc sin documento: los defaults');
+  check(avisos.length === 2 && avisos.every((m) => m.includes('forma esperada')), `openDoc: lo que no tenía la forma se avisa en la consola: ${JSON.stringify(avisos)}`);
+  check(escritos.length === 0, 'openDoc: abrir no escribe nada');
+  console.warn = warn;
+
+  // onFlush: lo que espera en el renderer baja cuando el main lo pide
+  const hechos = [];
+  const sacar = onFlush(() => new Promise((r) => setTimeout(() => { hechos.push('nota'); r(); }, 30)));
+  onFlush(() => { hechos.push('campo'); });
+  onFlush(() => { throw new Error('uno que falla no frena a los otros'); });
+  check(typeof vaciar === 'function', 'onFlush: tiene que registrarse en el puente (rad.store.onFlush)');
+  await vaciar?.();
+  check(hechos.sort().join() === 'campo,nota', `onFlush: se tenían que correr todos y esperar las promesas (${hechos.join()})`);
+  sacar();
+  hechos.length = 0;
+  await vaciar?.();
+  check(hechos.join() === 'campo', `onFlush: lo que se sacó no corre más (${hechos.join()})`);
+  delete globalThis.window;
+}
+
 if (failures.length) {
   console.error(`test-store: ${failures.length} falla(s)`);
   for (const f of failures) console.error('  ' + f);
   process.exit(1);
 }
-console.log('test-store: ok (ráfaga, recuperación, .bak, reintentos, nombres, adoptar, borrar)');
+console.log('test-store: ok (ráfaga, recuperación, .bak, reintentos, nombres, adoptar, borrar, tomado al leer, lo que pasó al leer, openDoc con null y onFlush)');

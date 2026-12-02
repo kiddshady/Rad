@@ -17,6 +17,14 @@ const checked = (channel) => {
   return `app:${channel}`;
 };
 
+// Antes de salir, el main pide lo pendiente (main/vaciar.cjs): se contesta
+// siempre, haya o no quien vacíe, para que la salida no espere el tope.
+let alVaciar = null;
+ipcRenderer.on('rad:flush', async (_event, token) => {
+  try { if (alVaciar) await alVaciar(); } catch { /* lo que no se pudo, no traba la salida */ }
+  ipcRenderer.send('rad:flushed', token);
+});
+
 contextBridge.exposeInMainWorld('rad', {
   platform: process.platform,
   skin: arg('skin'),
@@ -52,6 +60,8 @@ contextBridge.exposeInMainWorld('rad', {
     read: (name) => ipcRenderer.invoke('rad:store:read', name),
     write: (name, value) => ipcRenderer.send('rad:store:write', name, value),
     remove: (name) => ipcRenderer.invoke('rad:store:remove', name),
+    // quien baja lo pendiente al salir: uno solo, el de renderer/store.js
+    onFlush: (fn) => { alVaciar = typeof fn === 'function' ? fn : null; },
   },
 
   window: {

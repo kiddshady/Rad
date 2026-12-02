@@ -115,7 +115,11 @@ const ready = () => {
  *  desaparecía del panel (bug real de Umbra, corregido allá y portado acá). Se
  *  toman las últimas N por recencia y recién ahí se reordena ascendente, para
  *  que quien llame siga leyéndolas en orden. */
-function list(limit = 500, folderId = undefined) {
+// [BlackCode] Sin tope de fábrica (-1 en SQLite): con 500, la vista Notes
+// escondía las más viejas y borrar una carpeta se llevaba notas que no se veían
+// ni se contaban en el aviso (auditoría del 02/12/2026). Quien quiera un tope
+// lo pasa; la tool `notepad` recorta lo que muestra por su cuenta.
+function list(limit = -1, folderId = undefined) {
   const args = [];
   let where = '1=1';
   if (folderId !== undefined) {
@@ -142,8 +146,10 @@ function create({ content, folderId = null } = {}) {
   const body = String(content || '').trim();
   if (!body) return null;
   const id = newId();
+  // [BlackCode] una carpeta que no existe deja la nota suelta: apuntar a una
+  // que no está la escondía del panel
   ready().prepare('INSERT INTO notes (id, content, folder_id) VALUES (?, ?, ?)')
-    .run(id, body, folderId || null);
+    .run(id, body, carpetaQueExiste(folderId));
   return get(id);
 }
 
@@ -152,9 +158,10 @@ function create({ content, folderId = null } = {}) {
 function update(id, content) {
   const body = String(content || '').trim();
   if (!id || !body) return false;
-  ready().prepare("UPDATE notes SET content = ?, updated_at = datetime('now') WHERE id = ?")
-    .run(body, String(id));
-  return true;
+  // [BlackCode] false si la nota no existe (la borraron mientras se escribía):
+  // antes decía que sí y el panel mostraba «Saved» sobre nada
+  return ready().prepare("UPDATE notes SET content = ?, updated_at = datetime('now') WHERE id = ?")
+    .run(body, String(id)).changes > 0;
 }
 
 function remove(id) {
@@ -204,16 +211,22 @@ function purgeTrash(dias = TRASH_DIAS) {
 
 function setPinned(id, pinned) {
   if (!id) return false;
-  ready().prepare('UPDATE notes SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, String(id));
-  return true;
+  return ready().prepare('UPDATE notes SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, String(id)).changes > 0;
 }
 
 /** Archiva una nota en una carpeta (o null para sacarla). NO toca updated_at:
  *  mover una nota no debería reordenar su recencia — moverla no es editarla. */
 function setFolder(id, folderId) {
   if (!id) return false;
-  ready().prepare('UPDATE notes SET folder_id = ? WHERE id = ?').run(folderId || null, String(id));
-  return true;
+  // [BlackCode] false si la nota no existe, o si la carpeta tampoco
+  if (folderId && carpetaQueExiste(folderId) === null) return false;
+  return ready().prepare('UPDATE notes SET folder_id = ? WHERE id = ?').run(folderId || null, String(id)).changes > 0;
+}
+
+// [BlackCode] El id de una carpeta que existe, o null.
+function carpetaQueExiste(folderId) {
+  if (!folderId) return null;
+  return ready().prepare('SELECT 1 FROM note_folders WHERE id = ?').get(String(folderId)) ? String(folderId) : null;
 }
 
 /** Vacía el notepad entero. Las carpetas quedan: borrar las notas no es borrar

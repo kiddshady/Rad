@@ -15,6 +15,9 @@
 //       'error'       { paso: 'buscar' | 'bajar', mensaje }
 //       'sin-soporte' { motivo }    no es la app instalada, o es la portable
 
+import { confirm } from '/@core/modal.js';
+import * as datos from './datos.js';
+
 const api = window.rad?.updates;
 // Lo mínimo que se ve «buscando»: fuera de la app instalada la respuesta es
 // inmediata, y un texto que cambia dos veces en un cuadro es un parpadeo.
@@ -70,8 +73,23 @@ export function descargar() {
   });
 }
 
+/** Antes de reiniciar para actualizar: si un agente está contestando (en la
+ *  PC, o una tarea programada), lo dice y pregunta. Reiniciar lo corta.
+ *  `true` si se puede seguir. Lo usan Settings y el aviso del núcleo. */
+export async function confirmarReinicio() {
+  const tarea = await window.rad.invoke('tareas:leer').then((e) => e?.corriendo ?? null).catch(() => null);
+  if (!datos.algunoRespondiendo() && !tarea) return true;
+  return confirm({
+    title: 'Restart now?',
+    text: 'An agent is still answering. Restarting to update stops it, and its reply stays as far as it got.',
+    confirmLabel: 'Restart',
+    danger: true,
+  });
+}
+
 /** Cierra la app, instala lo bajado y la vuelve a abrir. */
-export function instalar() {
+export async function instalar() {
+  if (estado.fase !== 'lista' || !(await confirmarReinicio())) return;
   if (estado.fase === 'lista') api?.install();
 }
 

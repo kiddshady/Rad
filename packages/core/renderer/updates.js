@@ -14,7 +14,9 @@
 import { toast } from './toast.js';
 import { t } from './strings.js';
 
-export function wireUpdates({ name = window.rad?.app?.name ?? t.theApp } = {}) {
+// `beforeInstall`: la app puede frenar el reinicio (devuelve false o una
+// promesa de false), por ejemplo si hay algo a medio hacer que se cortaría.
+export function wireUpdates({ name = window.rad?.app?.name ?? t.theApp, beforeInstall = null } = {}) {
   const api = window.rad?.updates;
   if (!api) return;
   let current = null;
@@ -45,7 +47,13 @@ export function wireUpdates({ name = window.rad?.app?.name ?? t.theApp } = {}) {
       replace({
         text: t.updateReady(u.version),
         kind: 'success',
-        action: { label: t.restart, onClick: () => api.install() },
+        action: {
+          label: t.restart,
+          onClick: async () => {
+            if (beforeInstall && (await beforeInstall()) === false) { shownFor = null; handle(u); return; }
+            api.install();
+          },
+        },
       });
       return;
     }

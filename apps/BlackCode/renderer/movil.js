@@ -206,10 +206,15 @@ const PEDIDOS = {
     notasTocadas();
     return { id: fila.id };
   },
-  async notaGuardar({ nota, contenido }) {
+  // `base`: el texto de la nota como estaba cuando el celu la abrió (o la
+  // guardó por última vez). Si en la PC cambió desde entonces (la vista, un
+  // agente), no se pisa: 409, y el celu guarda lo suyo como una nota nueva.
+  // Sin base (un celu de antes), se guarda como siempre.
+  async notaGuardar({ nota, contenido, base }) {
     const texto = textoDeNota(contenido);
-    await notaQueExiste(nota);
-    if (!(await window.rad.invoke('notas:guardar', { id: nota, content: texto }))) throw new Fallo(500, 'The note could not be saved.');
+    const ahora = await notaQueExiste(nota);
+    if (typeof base === 'string' && base.trim() !== String(ahora.content ?? '').trim()) throw new Fallo(409, 'This note changed on the PC since you opened it.');
+    if (!(await window.rad.invoke('notas:guardar', { id: nota, content: texto }))) throw new Fallo(404, 'That note does not exist anymore.');
     notasTocadas();
     return { ok: true };
   },
@@ -263,6 +268,8 @@ const PEDIDOS = {
     };
   },
   /** Crea un agente (sin `agente`) o guarda uno que existe. */
+  // (sin `tools`, un celu que no las manda: las de antes quedan, y uno nuevo
+  // nace con las de la PC. Una lista vacía sí es «sin tools».)
   agenteGuardar({ agente: id, nombre, proveedor, modelo, instrucciones, tools }) {
     const antes = id ? datos.agente(id) : null;
     if (id && !antes) throw new Fallo(404, 'That agent does not exist anymore.');
@@ -361,7 +368,8 @@ function valoresDeAgente({ nombre, proveedor, modelo, instrucciones, tools }, an
   }
   // (solo las tools que existen; las marcas de un servidor MCP apagado no tienen grupo, pero se conservan)
   const validas = new Set(datos.gruposTools().flatMap((g) => g.tools));
-  const pedidas = Array.isArray(tools) ? tools.filter((t) => typeof t === 'string' && validas.has(t)) : [];
+  const deAntes = antes ? datos.toolsDe(antes) : datos.todasLasTools();
+  const pedidas = Array.isArray(tools) ? tools.filter((t) => typeof t === 'string' && validas.has(t)) : deAntes.filter((t) => validas.has(t));
   const sinFila = antes ? datos.toolsDe(antes).filter((t) => datos.esMarcaMcp(t) && !validas.has(t)) : [];
   return { nombre: limpio, proveedor: prov.id, modelo: mod, instrucciones: String(instrucciones ?? ''), tools: [...new Set([...pedidas, ...sinFila])] };
 }
@@ -372,10 +380,12 @@ function textoDeNota(contenido) {
   if (!texto.trim()) throw new Fallo(400, 'A note cannot be empty.');
   return texto;
 }
-// (el store contesta que sí aunque la nota no exista: se pregunta antes)
+// (la nota como está ahora, o 404)
 async function notaQueExiste(id) {
   const lista = await window.rad.invoke('notas:lista');
-  if (!id || !(Array.isArray(lista) && lista.some((n) => n.id === id))) throw new Fallo(404, 'That note does not exist anymore.');
+  const n = id && Array.isArray(lista) ? lista.find((x) => x.id === id) : null;
+  if (!n) throw new Fallo(404, 'That note does not exist anymore.');
+  return n;
 }
 async function carpetaQueExiste(id) {
   if (id === null || id === undefined || id === '') return null;

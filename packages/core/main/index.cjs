@@ -25,6 +25,7 @@ const { Store, adopt, adoptSecrets } = require('./store.cjs');
 const smoke = require('./smoke.cjs');
 const updater = require('./updater.cjs');
 const tray = require('./tray.cjs');
+const { vaciarTodo } = require('./vaciar.cjs');
 const contract = require('../contract/tokens.cjs');
 const pkg = require('../package.json');
 
@@ -199,13 +200,15 @@ function wireStoreIpc() {
   ipcMain.handle('rad:store:remove', (_e, name) => getStore().remove(userName(name)));
 }
 
-// Al salir, lo pendiente baja al disco antes de que el proceso termine.
+// Al salir, lo pendiente baja al disco antes de que el proceso termine: lo de
+// las ventanas primero (lo que esperan en el renderer) y después el store.
+// Ver vaciar.cjs.
 function wireQuit() {
   let flushed = false;
   app.on('before-quit', (event) => {
     if (flushed || !store) return;
     event.preventDefault();
-    store.flushAll().finally(() => {
+    vaciarTodo(store).finally(() => {
       flushed = true;
       app.quit();
     });
@@ -245,9 +248,12 @@ function start(options) {
     wireStoreIpc();
     // Actualizaciones: solo empaquetada y con bloque "publish" en el build.
     // rad.start({ updates: false }) las apaga.
-    updater.setup({ enabled: options.updates !== false });
+    updater.setup({ enabled: options.updates !== false, store: getStore() });
     const appInfo = { name: options.window?.title ?? app.getName(), version: app.getVersion() };
     const win = createWindow({ ...options, store: getStore(), appInfo, fonts, lang });
+    // Windows cerrando la sesión no pasa por before-quit: lo pendiente se baja
+    // acá, con lo que Windows deje de tiempo.
+    win.on('session-end', () => { vaciarTodo(store).catch(() => {}); });
     // Con bandeja, cerrar la ventana la esconde y la app sigue viva (tray.cjs).
     // En el humo no se crea el ícono, pero esconder y mostrar andan igual.
     const bandeja = options.tray ? tray.attach(win, { ...options.tray, lang, name: appInfo.name, headless: Boolean(process.env.RAD_SMOKE) }) : null;

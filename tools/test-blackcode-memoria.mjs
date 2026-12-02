@@ -346,9 +346,63 @@ function porAgente(doc = undefined, migrar = null) {
   ok('  su cajón ya no está en el documento', !Object.hasOwn(caja.doc.agentes, 'zac') && pa.agentes().join() === 'mat');
   ok('  avisa del cambio de Zac', caja.cambios.join() === 'zac');
   ok('  lo de Mat queda entero', pa.de('mat').estado().core === 'Soy Fran también' && pa.de('mat').estado().entradas.length === 1);
-  const otra = pa.de('zac').estado();
-  ok('  un agente nuevo con el mismo id arranca vacío', otra.core === '' && otra.entradas.length === 0);
+  ok('  después de olvidarlo, su memoria ya no se puede pedir', pa.de('zac') === null);
   ok('olvidarlo dos veces no rompe', pa.olvidar('zac') === false);
+}
+
+// ---------- un remember que llega tarde no revive al agente borrado (auditoría del 02/12/2026) ----------
+{
+  const { pa, caja } = porAgente();
+  const suya = pa.de('zac');            // el turno ya la tenía en la mano
+  suya.agregar({ hecho: 'antes de borrar', de: 'agent' });
+  pa.olvidar('zac');
+  const r = suya.agregar({ hecho: 'tarde', de: 'agent' });
+  ok('remember tarde: el cajón no vuelve al documento', !Object.hasOwn(caja.doc.agentes, 'zac') && pa.agentes().length === 0, JSON.stringify(caja.doc));
+  ok('remember tarde: no tira', r && typeof r === 'object');
+  const tools = require(path.join(APP, 'main', 'tools', 'memoria.cjs'));
+  tools.configurar({ memoria: pa });
+  const dice = await tools.runners.remember({ agente: 'zac' }, { fact: 'otra más' });
+  ok('remember tarde por la tool: dice que no hay agente y no escribe', /has none/.test(dice) && !Object.hasOwn(caja.doc.agentes, 'zac'), dice);
+  tools.configurar({ memoria: null });
+}
+
+// ---------- el reparto que falló se reintenta al arrancar (auditoría del 02/12/2026) ----------
+{
+  const viejo = { core: 'About me.', sig: 3, entradas: [{ id: 'm1', hecho: 'uno', de: 'user' }, { id: 'm2', hecho: 'dos', de: 'user' }] };
+  const reparte = (d) => repartir(d, { agentes: ['zac'], chats: [], leerChat: () => null });
+  let falla = true;
+  const migrar = (d) => { if (falla) throw new Error('un chat ilegible'); return reparte(d); };
+  const primera = porAgente(JSON.parse(JSON.stringify(viejo)), migrar);
+  ok('reparto que falla: queda marcado para reintentar', primera.pa.de('zac').estado().entradas.length === 0 && primera.caja.doc.migracionPendiente === true && primera.caja.doc.anterior?.core === 'About me.');
+  primera.pa.de('zac').agregar({ hecho: 'anotado mientras tanto', de: 'agent' });
+  const guardados = primera.caja.guardados;
+  primera.pa.de('zac').estado();
+  ok('reparto que falla: en la misma sesión no se reintenta en cada lectura', primera.caja.guardados === guardados);
+  // «se reinicia la app»: el mismo documento, otra instancia, y el reparto ya anda
+  falla = false;
+  const caja = primera.caja;
+  const pa = crearPorAgente({ leer: () => caja.doc, escribir: (d) => { caja.doc = JSON.parse(JSON.stringify(d)); caja.guardados++; }, alCambiar: () => {}, migrar });
+  const e = pa.de('zac').estado();
+  ok('al reiniciar se reparte: lo de antes primero, con sus ids', e.entradas.map((x) => x.hecho).join() === 'uno,dos,anotado mientras tanto' && e.entradas.map((x) => x.id).join() === 'm1,m2,m3', e.entradas.map((x) => `${x.id}:${x.hecho}`).join());
+  ok('al reiniciar: el Core de antes vuelve (el de en medio estaba vacío)', e.core === 'About me.');
+  ok('al reiniciar: se saca la marca y lo viejo sigue de respaldo', caja.doc.migracionPendiente === undefined && caja.doc.anterior?.core === 'About me.');
+  pa.de('zac').agregar({ hecho: 'después' });
+  ok('al reiniciar: la numeración sigue sin repetirse', pa.de('zac').entrada('m4')?.hecho === 'después');
+  const sinQuien = porAgente({ core: 'x', entradas: [] });
+  sinQuien.pa.de('zac').estado();
+  ok('sin quien reparta, no se marca nada para reintentar', sinQuien.caja.doc.version === 2 && sinQuien.caja.doc.migracionPendiente === undefined);
+}
+
+// ---------- un documento v2 con `agentes` roto no pierde lo demás (auditoría del 02/12/2026) ----------
+{
+  const { pa, caja } = porAgente({ version: 2, agentes: null, anterior: { core: 'viejo' }, sinDueño: [{ id: 'm9', hecho: 'de nadie' }] });
+  ok('agentes roto: se lee vacío', pa.agentes().length === 0 && pa.de('zac').estado().entradas.length === 0);
+  pa.de('zac').agregar({ hecho: 'nuevo' });
+  ok('agentes roto: al guardar, `anterior` y `sinDueño` siguen ahí', caja.doc.anterior?.core === 'viejo' && caja.doc.sinDueño?.[0]?.hecho === 'de nadie' && caja.doc.agentes.zac.entradas.length === 1, JSON.stringify(caja.doc));
+  ok('agentes roto: lo roto queda aparte', Object.hasOwn(caja.doc, 'agentesRotos') && caja.doc.agentesRotos === null);
+  const raro = porAgente(['algo', 'que', 'no', 'es', 'memoria']);
+  raro.pa.de('zac').agregar({ hecho: 'x' });
+  ok('un documento con otra forma tampoco se tira: queda en `anterior`', Array.isArray(raro.caja.doc.anterior) && raro.caja.doc.anterior.length === 5);
 }
 
 if (failures.length) {

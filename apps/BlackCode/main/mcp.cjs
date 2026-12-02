@@ -255,13 +255,20 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
   const conns = new Map();        // id → { epoch, client, transport, status, tools, error, name, cortadas }
   let epochActual = 0;
 
+  // (los que no pasan la revisión al cargar no arrancan ni se ven, pero vuelven
+  // al disco con cada guardado: antes el primero los borraba; auditoría del
+  // 02/12/2026)
+  let rotos = [];
   const cargar = () => {
     if (servidores) return servidores;
     const doc = leer();
-    servidores = (Array.isArray(doc?.servidores) ? doc.servidores : []).filter((s) => s && typeof s.id === 'string' && typeof s.nombre === 'string');
+    const todos = Array.isArray(doc?.servidores) ? doc.servidores : [];
+    const sano = (s) => s && typeof s.id === 'string' && typeof s.nombre === 'string';
+    servidores = todos.filter(sano);
+    rotos = todos.filter((s) => !sano(s));
     return servidores;
   };
-  const guardarDoc = () => escribir({ v: 1, servidores: cargar() });
+  const guardarDoc = () => escribir({ v: 1, servidores: [...cargar(), ...rotos] });
   // (primero los de adentro —el motor pone al día sus tools— y después la app, que le avisa a la interfaz)
   const avisar = () => { eventos.emit('cambio'); try { alCambiar(); } catch { /* quien escucha no tumba esto */ } };
 

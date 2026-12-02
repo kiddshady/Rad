@@ -79,12 +79,16 @@ function deMd(texto, nombreDeArchivo = '') {
 }
 
 function crear({ leer, escribir, ahora = Date.now, alCambiar = () => {} }) {
+  const sana = (s) => s && typeof s.nombre === 'string' && NOMBRE.test(s.nombre);
   const todo = () => {
     const d = leer();
-    return (Array.isArray(d?.skills) ? d.skills : []).filter((s) => s && typeof s.nombre === 'string' && NOMBRE.test(s.nombre));
+    return (Array.isArray(d?.skills) ? d.skills : []).filter(sana);
   };
+  // (las que no pasan la revisión no se ven ni viajan, pero se guardan como
+  // estaban: antes el primer guardado las borraba; auditoría del 02/12/2026)
+  const rotas = () => { const d = leer(); return (Array.isArray(d?.skills) ? d.skills : []).filter((s) => !sana(s)); };
   const guardar = (lista, aviso = {}) => {
-    escribir({ skills: [...lista].sort((a, b) => a.nombre.localeCompare(b.nombre)) });
+    escribir({ skills: [...[...lista].sort((a, b) => a.nombre.localeCompare(b.nombre)), ...rotas()] });
     alCambiar(aviso);
   };
   const vivas = () => todo().filter(viva);

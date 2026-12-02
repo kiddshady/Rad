@@ -20,6 +20,12 @@ const tarjetas = new Map();   // chat → callId de la tarjeta que ya se mandó 
 
 const avisar = (texto) => window.rad.invoke('telegram:avisar', { texto }).catch(() => {});
 const elAgente = (id) => datos.agente(id) ?? datos.listaAgentes()[0];
+// El agente elegido para Telegram se borró: lo que llega va al primero de la
+// lista, pero SIN su «Let it act» (era permiso para otro agente) y se dice una
+// vez por sesión. Antes pasaba en silencio y con el permiso puesto (auditoría
+// del 02/12/2026).
+const huerfano = (id) => Boolean(id) && !datos.agente(id);
+let avisadoHuerfano = false;
 
 async function atender() {
   if (mandando || !cola.length) return;
@@ -31,12 +37,17 @@ async function atender() {
   if (datos.respondiendo(c.id)) return;
   cola.shift();
   mandando = true;
+  const sinDueño = huerfano(m.agente);
+  if (sinDueño && !avisadoHuerfano) {
+    avisadoHuerfano = true;
+    avisar(`The agent chosen for Telegram was deleted. ${a.nombre} answers instead, and asks before acting. Choose an agent in Settings › Telegram.`);
+  }
   // (un audio se contesta con otro, si está prendido en Settings)
   const hablar = m.audio === true && m.conVoz !== false;
   let mando = false;
   try {
     enCurso.set(c.id, { hablar });
-    mando = await datos.enviar(c.id, m.texto, { imagenes: m.imagenes ?? [], archivos: m.archivos ?? [] }, { modo: m.actua ? 'auto' : 'manual', telegram: { audio: m.audio === true, hablar } });
+    mando = await datos.enviar(c.id, m.texto, { imagenes: m.imagenes ?? [], archivos: m.archivos ?? [] }, { modo: m.actua && !sinDueño ? 'auto' : 'manual', telegram: { audio: m.audio === true, hablar } });
   } finally { mandando = false; }
   if (mando) window.rad.invoke('telegram:escribiendo', { activo: true, accion: hablar ? 'record_voice' : 'typing' }).catch(() => {});
   else { enCurso.delete(c.id); avisar('That could not be sent to the agent.'); }

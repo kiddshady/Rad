@@ -222,6 +222,15 @@ const una = (nombre, extra = {}) => ({ nombre, descripcion: `Use it for ${nombre
   herramientas.cerrar();
 }
 
+// ---------- una skill rota en el disco no se pierde al guardar ----------
+{
+  const rara = { nombre: 'Nombre Con Espacios', descripcion: 'x', cuerpo: 'y' };
+  const { s, caja } = nueva({ skills: [rara] });
+  ok('una skill con nombre inválido no se ve', s.estado().skills.length === 0);
+  ok('guardar otra anda', s.guardar(una('otra')).ok === true);
+  ok('y la rota vuelve al disco tal cual, después de las sanas', caja.doc.skills.length === 2 && caja.doc.skills[0].nombre === 'otra' && JSON.stringify(caja.doc.skills[1]) === JSON.stringify(rara), JSON.stringify(caja.doc.skills));
+}
+
 if (failures.length) {
   console.error(`test-blackcode-skills: ${failures.length} falla(s) de ${hechas}`);
   for (const f of failures) console.error('  ' + f);

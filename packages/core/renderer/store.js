@@ -26,15 +26,40 @@ export function removeDoc(name) {
   return window.rad?.store?.remove(name) ?? Promise.resolve();
 }
 
+// Lo que espera en el renderer (un guardado demorado, un campo a medio
+// escribir) baja al disco antes de que la app se cierre:
+//
+//   import { onFlush } from '/@core/store.js';
+//   const soltar = onFlush(() => guardarYa());   // puede devolver una promesa
+//
+// El main lo pide al salir, al reiniciar para actualizar y cuando Windows
+// cierra la sesión, y espera la respuesta con un tope (main/vaciar.cjs). Lo
+// que se escribe con openDoc ya viaja al main enseguida: esto es solo para lo
+// que la app demora a propósito.
+const vaciadores = new Set();
+export function onFlush(fn) {
+  vaciadores.add(fn);
+  // (uno que tira, aunque sea sin promesa, no frena a los otros)
+  window.rad?.store?.onFlush?.(() => Promise.allSettled([...vaciadores].map((f) => Promise.resolve().then(f))));
+  return () => vaciadores.delete(fn);
+}
+
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const clone = (v) => (v === undefined ? v : structuredClone(v));
 
 export async function openDoc(name, defaults = {}) {
   const store = window.rad?.store;
   const stored = store ? await store.read(name) : undefined;
-  let value = stored === undefined
+  // Un documento que guardó `null`, o que no tiene la forma de sus defaults
+  // (un objeto que llegó como lista o como texto), arranca con los defaults:
+  // si no, la app lee una propiedad de null y no monta (auditoría del
+  // 02/12/2026). El archivo no se toca hasta el próximo guardado, y su .bak
+  // queda como estaba.
+  const fuera = stored === undefined || stored === null || (isPlain(defaults) && !isPlain(stored));
+  if (fuera && stored !== undefined) console.warn(`[rad:store] "${name}" no tiene la forma esperada: arranca con los valores de fábrica`);
+  let value = fuera
     ? clone(defaults)
-    : isPlain(defaults) && isPlain(stored) ? { ...clone(defaults), ...stored } : stored;
+    : isPlain(defaults) ? { ...clone(defaults), ...stored } : stored;
   const subs = new Set();
 
   const set = (next) => {

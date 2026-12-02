@@ -219,6 +219,10 @@ ok('crear: lo que no es texto viaja vacío y sin carpeta', pedidos.at(-1).conten
 const ng = await pedir('POST', '/api/notes/n1', { clave, cuerpo: { contenido: 'otra' } });
 // (la nota viaja como `nota`: un `id` pisaría el número del pedido, como pasó con los canvas)
 ok('guardar una nota: su id no pisa el número del pedido', ng.status === 200 && pedidos.at(-1).que === 'notaGuardar' && pedidos.at(-1).nota === 'n1' && pedidos.at(-1).contenido === 'otra' && typeof pedidos.at(-1).id === 'number', ng.texto);
+await pedir('POST', '/api/notes/n1', { clave, cuerpo: { contenido: 'otra', base: 'como estaba' } });
+ok('guardar una nota: la base viaja', pedidos.at(-1).base === 'como estaba');
+await pedir('POST', '/api/notes/n1', { clave, cuerpo: { contenido: 'otra', base: 7 } });
+ok('guardar una nota: una base que no es texto viaja null', pedidos.at(-1).base === null);
 ok('guardar una que no existe da 404', (await pedir('POST', '/api/notes/nada', { clave, cuerpo: { contenido: 'x' } })).status === 404);
 const nf = await pedir('POST', '/api/notes/n1/pin', { clave, cuerpo: { fijada: true } });
 ok('fijar una nota', nf.status === 200 && pedidos.at(-1).que === 'notaFijar' && pedidos.at(-1).fijada === true, nf.texto);
@@ -241,7 +245,9 @@ await pedir('POST', '/api/agents', { clave, cuerpo: { nombre: 'Mat', proveedor: 
 const altaA = pedidos.at(-1);
 ok('crear un agente: los campos, solo tools de texto y sin agente', altaA.que === 'agenteGuardar' && altaA.nombre === 'Mat' && altaA.proveedor === 'venice' && altaA.instrucciones === 'hola' && JSON.stringify(altaA.tools) === '["fs_read"]' && altaA.agente === undefined && typeof altaA.id === 'number', JSON.stringify(altaA));
 await pedir('POST', '/api/agents/z', { clave, cuerpo: { nombre: 7, tools: 'todo' } });
-ok('guardar un agente: lo que no es texto viaja vacío', pedidos.at(-1).agente === 'z' && pedidos.at(-1).nombre === '' && Array.isArray(pedidos.at(-1).tools) && pedidos.at(-1).tools.length === 0, JSON.stringify(pedidos.at(-1)));
+ok('guardar un agente: lo que no es texto viaja vacío, y tools que no son lista no viajan (quedan las que tenía)', pedidos.at(-1).agente === 'z' && pedidos.at(-1).nombre === '' && pedidos.at(-1).tools === undefined, JSON.stringify(pedidos.at(-1)));
+await pedir('POST', '/api/agents/z', { clave, cuerpo: { nombre: 'Zac', tools: [] } });
+ok('guardar un agente con tools: [] sí viaja vacío (es «sin tools»)', Array.isArray(pedidos.at(-1).tools) && pedidos.at(-1).tools.length === 0, JSON.stringify(pedidos.at(-1)));
 await pedir('POST', '/api/agents/z/move', { clave, cuerpo: { hacia: -5 } });
 ok('mover un agente: solo un lugar', pedidos.at(-1).que === 'agenteMover' && pedidos.at(-1).hacia === -1);
 ok('borrar un agente pide la clave', (await pedir('DELETE', '/api/agents/z')).status === 401);

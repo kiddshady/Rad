@@ -358,7 +358,7 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
   // El token: se comprueba con Telegram antes de guardarlo, entra en claro una
   // sola vez y se guarda cifrado.
   rad.handle('telegram:token', async (texto) => {
-    const d = leer();
+    let d = leer();
     if (texto === null || texto === '') {
       delete d.token;
       delete d.bot;
@@ -377,6 +377,10 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
     try { bot = await tg.comprobar(t); } catch (err) { return { ok: false, error: err.message }; }
     const blob = cifrar(t);
     if (!blob) return { ok: false, error: 'Windows could not encrypt the token, so it was not saved.' };
+    // (se vuelve a leer: mientras se comprobaba el token, el sondeo pudo
+    // guardar su `offset` y otra cosa la config; con la `d` de antes del await
+    // se pisaban; auditoría del 02/12/2026)
+    d = { ...leer() };
     const otro = d.bot?.id !== bot.id;
     d.token = blob;
     d.bot = bot;

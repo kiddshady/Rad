@@ -27,6 +27,7 @@
 import { openModal, confirm } from '/@core/modal.js';
 import { reconcile } from '/@core/list.js';
 import { swapText, ms } from '/@core/motion.js';
+import { onFlush } from '/@core/store.js';
 import { wireControls, setFieldError, createSelect } from '/@core/controls.js';
 import { toast } from '/@core/toast.js';
 import { h, icono } from './piezas.js';
@@ -94,6 +95,8 @@ export function montarMemoria(el) {
     reloj = setTimeout(guardarCore, GUARDAR_MS);
   });
   area.addEventListener('blur', () => { if (sucio()) guardarCore(); });
+  // (al cerrar la app con el Core a medio escribir, los 600 ms no se pierden)
+  onFlush(() => (sucio() ? guardarCore() : null));
 
   // ---------- La lista ----------
   const buscar = h('input', 'rad-input', { type: 'search', placeholder: 'Search', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search memory', 'data-campo': 'buscar' });

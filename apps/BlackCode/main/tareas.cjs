@@ -122,10 +122,17 @@ function crear({ leer, escribir, leerBandeja, escribirBandeja, correr, ocupado =
   let reloj = null;
   let primero = null;
 
+  // Las que no pasan la revisión al cargar (escritas a mano, o por una versión
+  // que entendía otro `spec`) no corren ni se ven, pero vuelven al disco con
+  // cada guardado: antes el primero las borraba (auditoría del 02/12/2026).
+  let rotas = [];
+  const sana = (t) => t && typeof t.id === 'string' && typeof t.prompt === 'string' && !revisarSpec(t.spec).error;
   const cargar = () => {
     if (!tareas) {
       const doc = leer();
-      tareas = (Array.isArray(doc?.lista) ? doc.lista : []).filter((t) => t && typeof t.id === 'string' && typeof t.prompt === 'string' && !revisarSpec(t.spec).error);
+      const todas = Array.isArray(doc?.lista) ? doc.lista : [];
+      tareas = todas.filter(sana);
+      rotas = todas.filter((t) => !sana(t));
     }
     return tareas;
   };
@@ -136,7 +143,7 @@ function crear({ leer, escribir, leerBandeja, escribirBandeja, correr, ocupado =
     }
     return bandeja;
   };
-  const guardar = async () => { await escribir({ v: 1, lista: cargar() }); alCambiar('tareas'); };
+  const guardar = async () => { await escribir({ v: 1, lista: [...cargar(), ...rotas] }); alCambiar('tareas'); };
   const guardarBandeja = async () => { await escribirBandeja({ v: 1, lista: cargarBandeja() }); alCambiar('bandeja'); };
   const buscar = (id) => cargar().find((t) => t.id === id) ?? null;
 

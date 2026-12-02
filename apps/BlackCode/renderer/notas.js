@@ -27,6 +27,7 @@
 import { openModal, confirm } from '/@core/modal.js';
 import { menuButton, contextMenu, openMenu } from '/@core/menu.js';
 import { toast } from '/@core/toast.js';
+import { onFlush } from '/@core/store.js';
 import { reconcile } from '/@core/list.js';
 import { swapText, relay } from '/@core/motion.js';
 import { wireScroll } from '/@core/scroll.js';
@@ -166,13 +167,22 @@ export function montarNotas(el, { router }) {
       if (!contenido.trim() || contenido === guardado) return;
       decir('Saving…');
       try {
-        if (abierta.id) {
-          const ok = await pedir('notas:guardar', { id: abierta.id, content: contenido });
-          if (!ok) throw new Error('no se guardó');
-        } else {
+        let ok = false;
+        if (abierta.id) ok = await pedir('notas:guardar', { id: abierta.id, content: contenido });
+        if (abierta.id && !ok) {
+          // La borraron (el agente, el celu, otra ventana) mientras se
+          // escribía: lo de acá queda como una nota nueva, en vez de un
+          // «Saved» sobre algo que ya no está (auditoría del 02/12/2026).
           const fila = await pedir('notas:crear', { content: contenido, folderId: abierta.folder_id ?? null });
           if (!fila?.id) throw new Error('no se creó');
           abierta.id = fila.id;
+          abierta.folder_id = fila.folder_id ?? null;
+          toast({ text: 'This note was deleted elsewhere. What you wrote was saved as a new note.' });
+        } else if (!abierta.id) {
+          const fila = await pedir('notas:crear', { content: contenido, folderId: abierta.folder_id ?? null });
+          if (!fila?.id) throw new Error('no se creó');
+          abierta.id = fila.id;
+          abierta.folder_id = fila.folder_id ?? null;
         }
         abierta.content = contenido;
         guardado = contenido;
@@ -600,6 +610,9 @@ export function montarNotas(el, { router }) {
   window.addEventListener('blackcode:notas', (e) => { if (e.detail?.desde === 'celu') cambioAfuera(); });
   // Al irse a otra vista, lo pendiente se guarda.
   router.on('change', ({ id }) => { if (id !== 'notas') asentar(); else cargar(); });
+  // …y al cerrar la app (Quit, reiniciar para actualizar, Windows apagándose):
+  // los 700 ms de espera se perdían (auditoría del 02/12/2026).
+  onFlush(() => asentar());
 
   pintarHoja();
   cargar();
