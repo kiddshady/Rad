@@ -173,6 +173,27 @@ ok('cada cuánto, en palabras', T.describir({ kind: 'daily', a: '09:00' }) === '
   ok('lo que faltó con la app cerrada corre UNA vez al abrir, no una por cada día', await w.T.tic() === 2 && w.corridas.length === antes + 2 && w.corridas.slice(antes).map((c) => c.titulo).sort().join() === 'Cada hora,Diaria');
   ok('…y la diaria queda para el día siguiente', w.T.buscar(diaria.id).proxima === dia(2026, 11, 30, 9) && await w.T.tic() === 0);
 
+  // dos latidos encimados (el de cada 30 s y otro que entra mientras el primero
+  // guarda el resultado de una corrida): cada tarea corre UNA vez
+  {
+    // (el segundo latido entra cuando la primera corrida ya terminó y está
+    // guardando: `enCurso` ya se soltó, y la lista del primero sigue de largo)
+    let enganche = false;
+    let segundo = null;
+    const ref = {};
+    const w2 = mundo({ escribir: async (d) => { ref.w.tareas = JSON.parse(JSON.stringify(d)); if (enganche) { enganche = false; segundo = ref.w.T.tic(); } } });
+    ref.w = w2;
+    await w2.T.agregar(nueva({ titulo: 'Diaria' }));
+    await w2.T.agregar(nueva({ titulo: 'Cada hora', spec: { kind: 'every', minutos: 60 } }));
+    w2.t = dia(2026, 11, 25, 9, 1);
+    w2.responde = async () => { await new Promise((r) => setTimeout(r, 10)); return { salida: 'ok' }; };
+    enganche = true;
+    const a = await w2.T.tic();
+    const b = await segundo;
+    const veces = (titulo) => w2.corridas.filter((c) => c.titulo === titulo).length;
+    ok('dos latidos encimados no corren dos veces la misma tarea', segundo !== null && veces('Diaria') === 1 && veces('Cada hora') === 1, JSON.stringify({ a, b, corridas: w2.corridas.map((c) => c.titulo) }));
+  }
+
   // no compite con un chat
   w.t = dia(2026, 11, 30, 9, 1);
   w.ocupado = true;

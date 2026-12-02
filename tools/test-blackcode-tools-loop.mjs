@@ -397,17 +397,21 @@ try {
     const m = r.pedidos[0].messages;
     check(m.length === 1 && m[0].role === 'user' && Array.isArray(m[0].content), `adjuntos, anthropic: el pedido llevó ${JSON.stringify(m).slice(0, 200)}`);
     const c = m[0].content;
-    check(c.length === 3 && c[0].type === 'image' && c[0].source.media_type === 'image/png' && c[0].source.data === 'QUFB'
-      && c[1].type === 'image' && c[1].source.media_type === 'image/jpeg' && c[1].source.data === 'QkJC'
-      && c[2].type === 'text' && c[2].text === 'primero', `adjuntos, anthropic: los bloques son ${JSON.stringify(c).slice(0, 300)}`);
+    // (dos `user` seguidos suman sus bloques, en orden: el texto de cada uno
+    // queda en su propio bloque, que es lo que deja reusar el caché)
+    check(c.length === 4 && c[0].type === 'image' && c[0].source.media_type === 'image/png' && c[0].source.data === 'QUFB'
+      && c[1].type === 'text' && c[1].text === 'primero'
+      && c[2].type === 'image' && c[2].source.media_type === 'image/jpeg' && c[2].source.data === 'QkJC'
+      && c[3].type === 'text' && c[3].text === 'Look at this image.', `adjuntos, anthropic: los bloques son ${JSON.stringify(c).slice(0, 300)}`);
     const s2 = nuevaSesion({ tools: [] });
     const r2 = await correr(anthropic, { modelo: 'claude-opus-5-5', instrucciones: '', mensajes: [{ rol: 'user', texto: '', imagenes: [A] }] }, s2, [deAnthropic([{ type: 'text', text: 'veo' }])]);
     const c2 = r2.pedidos[0].messages[0].content;
     check(Array.isArray(c2) && c2.length === 2 && c2[1].type === 'text' && c2[1].text === 'Look at this image.', `adjuntos, anthropic: un mensaje que es solo una imagen viajó como ${JSON.stringify(c2).slice(0, 200)}`);
-    // sin imágenes, el mensaje sigue siendo texto a secas
+    // sin imágenes, el mensaje es un solo bloque de texto
     const s3 = nuevaSesion({ tools: [] });
     const r3 = await correr(anthropic, { modelo: 'claude-opus-5-5', instrucciones: '', mensajes: [{ rol: 'user', texto: 'hola' }] }, s3, [deAnthropic([{ type: 'text', text: 'hola' }])]);
-    check(r3.pedidos[0].messages[0].content === 'hola', 'adjuntos, anthropic: un mensaje sin imágenes dejó de ser texto');
+    const c3 = r3.pedidos[0].messages[0].content;
+    check(Array.isArray(c3) && c3.length === 1 && c3[0].type === 'text' && c3[0].text === 'hola', `adjuntos, anthropic: un mensaje sin imágenes viajó como ${JSON.stringify(c3)}`);
   }
 
   // 16. …y en Venice: el mensaje va en partes, el texto y después cada imagen.
@@ -427,6 +431,153 @@ try {
       && m[0].content[1].type === 'image_url' && m[0].content[1].image_url.url === A && m[0].content[2].image_url.url === B,
       `adjuntos, venice: el primer mensaje viajó como ${JSON.stringify(m[0]).slice(0, 260)}`);
     check(m[1].content === 'ok' && m[2].content === 'y esto', 'adjuntos, venice: los mensajes sin imágenes dejaron de ser texto');
+  }
+
+  // ===================== Lote B de la auditoría (02/12/2026) =====================
+  // Un error que llega ADENTRO del stream de Anthropic (con el 200 ya dado).
+  const sobrecarga = (res, body) => {
+    sse(res, 'message_start', { message: { id: 'msg_x', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } } });
+    res.write(`event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } })}\n\n`);
+  };
+  // Lo que el caché guardó de un pedido: los mensajes de antes y, del último,
+  // los bloques hasta el que lleva la marca (sin la marca).
+  const sinMarca = (b) => { const { cache_control: _c, ...r } = b; return r; };
+  const prefijoCacheado = (messages) => {
+    const ultimo = messages.at(-1);
+    const i = ultimo.content.findIndex((b) => b.cache_control);
+    return i < 0 ? null : [...messages.slice(0, -1), { role: ultimo.role, content: ultimo.content.slice(0, i + 1).map(sinMarca) }];
+  };
+  const cuantasNotas = (content) => content.filter((b) => b.type === 'text' && b.text.includes('<blackcode>')).length;
+
+  // 17. El caché de Anthropic con tools: lo que el turno N marcó para el caché
+  //     es, byte a byte, el principio del pedido del turno N+1, aunque en el
+  //     turno N el mensaje viajó con la nota de la app y en el N+1 con el
+  //     registro de sus tools. Hasta la 1.36.0 el texto se pegaba en uno solo y
+  //     cada turno pagaba el historial entero de nuevo.
+  {
+    const s = nuevaSesion();
+    const turnoN = await correr(anthropic, { modelo: 'claude-opus-5-5', instrucciones: '', mensajes: [
+      { rol: 'user', texto: 'hola' }, { rol: 'assistant', texto: 'buenas' }, { rol: 'user', texto: 'leé a.txt' },
+    ] }, s, [
+      deAnthropic([{ type: 'tool_use', id: 't1', name: 'fs_read', input: { paths: ['a.txt'] } }], 'tool_use'),
+      deAnthropic([{ type: 'text', text: 'dice contenido de a' }]),
+    ]);
+    check(!turnoN.err && turnoN.pedidos.length === 2, `caché: el turno N ${turnoN.err?.message ?? turnoN.pedidos.length}`);
+    const marcado = prefijoCacheado(turnoN.pedidos[0].messages);
+    check(Array.isArray(marcado), 'caché: el pedido del turno N no marcó nada antes de la nota de la app');
+    check(cuantasNotas(turnoN.pedidos[0].messages.at(-1).content) === 1, 'caché: la nota de arranque no viajó (o viajó dos veces)');
+    // el turno siguiente, con el historial como lo guarda la app
+    const plegado = guardas.foldToolRows([
+      { role: 'user', content: 'hola' }, { role: 'assistant', content: 'buenas' }, { role: 'user', content: 'leé a.txt' },
+      { role: 'tool', tool: 'fs_read', content: 'a.txt', status: 'ok' },
+      { role: 'assistant', content: 'dice contenido de a' }, { role: 'user', content: 'gracias' },
+    ]).map((m) => ({ rol: m.role, texto: m.content }));
+    const turnoN1 = await correr(anthropic, { modelo: 'claude-opus-5-5', instrucciones: '', mensajes: plegado }, nuevaSesion(), [deAnthropic([{ type: 'text', text: 'de nada' }])]);
+    const m1 = turnoN1.pedidos[0].messages;
+    const principio = [...m1.slice(0, marcado.length - 1), { role: m1[marcado.length - 1].role, content: m1[marcado.length - 1].content.slice(0, marcado.at(-1).content.length).map(sinMarca) }];
+    check(JSON.stringify(principio) === JSON.stringify(marcado), `caché: el turno N+1 no empieza con lo que el turno N guardó\n    N:   ${JSON.stringify(marcado).slice(0, 300)}\n    N+1: ${JSON.stringify(principio).slice(0, 300)}`);
+  }
+
+  // 18. Un error que llega a mitad del stream sin texto mostrado (Anthropic
+  //     saturado) se reintenta, y la ronda pedida de nuevo NO suma otra copia
+  //     de la nota de la app.
+  {
+    const s = nuevaSesion();
+    const r = await correr(anthropic, { modelo: 'claude-opus-5-5', instrucciones: '', mensajes: [{ rol: 'user', texto: 'hola' }] }, s, [
+      sobrecarga,
+      deAnthropic([{ type: 'text', text: 'listo' }]),
+    ]);
+    check(!r.err && r.fin?.motivo === 'fin' && r.texto === 'listo' && r.pedidos.length === 2, `reintento: ${r.err?.message ?? JSON.stringify(r.fin)} (${r.pedidos.length} pedidos)`);
+    check(r.pedidos.length === 2 && cuantasNotas(r.pedidos[1].messages.at(-1).content) === 1, `reintento: la nota viajó ${r.pedidos[1] ? cuantasNotas(r.pedidos[1].messages.at(-1).content) : '?'} veces en el reintento`);
+    // siempre saturado: un error que se entiende, no «error (no code)»
+    const s2 = nuevaSesion();
+    const r2 = await correr(anthropic, { modelo: 'claude-opus-5-5', instrucciones: '', mensajes: [{ rol: 'user', texto: 'hola' }] }, s2, [sobrecarga, sobrecarga, sobrecarga]);
+    check(r2.err?.message === 'Anthropic is overloaded right now. Try again in a moment.' && r2.pedidos.length === 3, `saturado: «${r2.err?.message}» tras ${r2.pedidos.length} pedidos`);
+  }
+
+  // 19. Las tools de un turno frenado (o fallido) antes de que el modelo
+  //     contestara: corrieron, y el turno siguiente lo sabe. Hasta la 1.36.0
+  //     esas filas se tiraban.
+  {
+    const plegado = guardas.foldToolRows([
+      { role: 'user', content: 'borrá b.txt' },
+      { role: 'tool', tool: 'fs_delete', content: 'b.txt', status: 'ok' },
+      { role: 'user', content: '¿qué pasó?' },
+    ]);
+    check(plegado.length === 3 && plegado[1].role === 'user' && plegado[1].appRecord === true, `frenado: el registro quedó como ${JSON.stringify(plegado).slice(0, 200)}`);
+    check(String(plegado[1]?.content).includes('fs_delete(b.txt) -> ok') && /stopped or failed before you replied/.test(String(plegado[1]?.content)), `frenado: el registro dice «${String(plegado[1]?.content).slice(0, 300)}»`);
+    // …y viaja: en Anthropic, fundido con los mensajes del usuario
+    const r = await correr(anthropic, { modelo: 'claude-opus-5-5', instrucciones: '', mensajes: plegado.map((m) => ({ rol: m.role, texto: m.content })) }, nuevaSesion({ tools: [] }), [deAnthropic([{ type: 'text', text: 'lo borré' }])]);
+    check(r.pedidos[0].messages.length === 1 && textoDe(r.pedidos[0].messages[0].content).includes('fs_delete(b.txt) -> ok'), 'frenado: el registro no llegó al modelo');
+    // un turno que SÍ contestó sigue igual: su registro va antes de la respuesta
+    const normal = guardas.foldToolRows([
+      { role: 'user', content: 'a' }, { role: 'tool', tool: 'fs_read', content: 'a.txt', status: 'ok' }, { role: 'assistant', content: 'leído' }, { role: 'user', content: 'b' },
+    ]);
+    check(normal.map((m) => m.role).join() === 'user,user,assistant,user' && /before the reply that follows/.test(normal[1].content), 'frenado: cambió el registro de un turno que contestó');
+  }
+
+  // 20. Venice: dos rondas que rescatan una llamada escrita como texto cada una
+  //     no repiten el id (`salvaged_1` las dos, hasta la 1.36.0).
+  {
+    const s = nuevaSesion();
+    const r = await correr(venice, { modelo: 'alfa-2', instrucciones: '', mensajes: [{ rol: 'user', texto: 'x' }] }, s, [
+      deVenice([{ content: '```tool\n{"name":"fs_read","arguments":{"paths":["a.txt"]}}\n```' }]),
+      deVenice([{ content: '```tool\n{"name":"fs_write","arguments":{"path":"rescate.txt","content":"hola"}}\n```' }]),
+      deVenice([{ content: 'Listo.' }]),
+    ]);
+    const ids = (r.pedidos[2]?.messages ?? []).flatMap((m) => (m.tool_calls ?? []).map((c) => c.id));
+    check(r.pedidos.length === 3 && ids.length === 2 && new Set(ids).size === 2, `venice, rescate: los ids de las llamadas rescatadas son ${JSON.stringify(ids)}`);
+  }
+
+  // 21. Venice: un stream que se corta sin `[DONE]` ni `finish_reason` es un
+  //     error, no una respuesta completa.
+  {
+    const s = nuevaSesion();
+    const r = await correr(venice, { modelo: 'alfa-2', instrucciones: '', mensajes: [{ rol: 'user', texto: 'x' }] }, s, [
+      (res) => res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'a medias' } }] })}\n\n`),
+    ]);
+    check(r.err?.message === 'The connection to Venice dropped in the middle of the answer.' && r.texto === 'a medias', `venice, cortado: ${r.err?.message ?? JSON.stringify(r.fin)}`);
+  }
+
+  // 22. Qué imágenes del chat viajan (achicar.cjs): las de los mensajes más
+  //     recientes, con tope; las de antes, una nota. Hasta la 1.36.0 viajaban
+  //     todas, y un chat con muchas quedaba roto para siempre.
+  {
+    const { recortar, pesoDe } = require(path.join(NIX, 'achicar.cjs'));
+    const img = (n) => `data:image/png;base64,${'A'.repeat(n)}`;
+    const msgs = Array.from({ length: 10 }, (_, i) => ({ rol: 'user', texto: `m${i}`, imagenes: [img(400)], t: 1000 + i }));
+    const r = recortar(msgs, { max: 8, peso: 1e9 });
+    check(r.slice(2).every((m) => m.imagenes?.length === 1) && r.slice(0, 2).every((m) => !m.imagenes && /no longer sent/.test(m.texto) && m.texto.startsWith(`m`)), `imágenes: viajaron ${r.map((m) => m.imagenes?.length ?? 0).join()}`);
+    check(r[0].t === 1000, 'imágenes: el mensaje recortado perdió su hora');
+    check(msgs.every((m) => m.imagenes.length === 1), 'imágenes: recortar cambió los mensajes que recibió');
+    // por peso: el corte es contiguo desde el final
+    const r2 = recortar([{ rol: 'user', texto: 'a', imagenes: [img(400)] }, { rol: 'user', texto: 'b', imagenes: [img(4000)] }, { rol: 'user', texto: 'c', imagenes: [img(400)] }], { max: 99, peso: pesoDe(img(400)) * 2 });
+    check(r2.map((m) => m.imagenes?.length ?? 0).join() === '0,0,1', `imágenes, por peso: viajaron ${r2.map((m) => m.imagenes?.length ?? 0).join()}`);
+    // el último mensaje viaja siempre con las suyas, aunque pasen el tope
+    const r3 = recortar([{ rol: 'user', texto: 'a', imagenes: [img(400), img(400), img(400)] }], { max: 1, peso: 1 });
+    check(r3[0].imagenes?.length === 3, 'imágenes: el último mensaje no viajó con sus imágenes');
+    // una imagen que pasa el tope de una se achica
+    let achicadas = 0;
+    const r4 = recortar([{ rol: 'user', texto: 'a', imagenes: [img(4000)] }], { imagenMax: 100, achicarla: () => { achicadas++; return img(8); } });
+    check(achicadas === 1 && r4[0].imagenes[0] === img(8), 'imágenes: una imagen pesada no se achicó');
+    // un mensaje sin texto queda solo con la nota
+    const r5 = recortar([{ rol: 'user', texto: '', imagenes: [img(4)] }, { rol: 'user', texto: 'x', imagenes: [img(4)] }], { max: 1 });
+    check(/^\[1 image was attached/.test(r5[0].texto), `imágenes: un mensaje sin texto quedó «${r5[0].texto}»`);
+  }
+
+  // 23. El cableado en chat.cjs: el turno se arma adentro de un try (un error
+  //     al armarlo ya no deja `activos` colgado), con un vigía de inactividad
+  //     que no cuenta mientras corre una tool, y la rama de un modelo que no
+  //     ve conserva la hora de cada mensaje.
+  {
+    const chat = fs.readFileSync(path.join(NIX, 'chat.cjs'), 'utf8');
+    check(/try \{\s*return empezarTurno\(pedido, control, avisar\);\s*\} catch \(err\) \{\s*activos\.delete\(pedido\.id\);/.test(chat), 'cableado: armar el turno no está protegido (activos puede quedar colgado)');
+    check(/sesion\.correr = async \(\.\.\.a\) => \{ pausar\(\);/.test(chat) && /onVida: toque/.test(chat), 'cableado: el vigía del turno no está conectado');
+    check(/const \{ imagenes: _fuera, \.\.\.resto \} = m;\s*return \{ \.\.\.resto, texto:/.test(chat), 'cableado: la rama de un modelo que no ve pierde la hora');
+    check(chat.includes("require('./achicar.cjs').recortar(pedido.mensajes)"), 'cableado: las imágenes del chat viajan sin tope');
+    // el redactor: si el envío no sale, lo escrito y lo adjuntado vuelven
+    const redactor = fs.readFileSync(path.join(NIX, '..', 'renderer', 'chat.js'), 'utf8');
+    check(/const salio = await datos\.enviar\(c\.id, texto, adjuntos\.tomar\(\)\)\.catch\(\(\) => false\);\s*[\s\S]{0,300}if \(!salio && datos\.chatActual\(\)\?\.id === c\.id\) \{\s*if \(!area\.value\.trim\(\)\) \{ area\.value = texto;[\s\S]{0,80}adjuntos\.restaurar\(guardados\)/.test(redactor), 'cableado: si el envío no sale, el texto se pierde');
   }
 } finally {
   server.close();

@@ -190,7 +190,7 @@ function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confir
       return run.steps.map(({ callId, name, args, status, ms }) => ({ callId, name, args, status, ms }));
     },
     limpiar: guardas.stripAppBlocks,
-    rescatar: (texto) => guardas.salvageCalls(texto, nombres),
+    rescatar: (texto, prefijo) => guardas.salvageCalls(texto, nombres, prefijo),
   };
 }
 

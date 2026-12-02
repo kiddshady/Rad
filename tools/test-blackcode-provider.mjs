@@ -23,6 +23,9 @@ const TROZOS = ['Hola', ', soy ', 'una respuesta ', 'de mentira', '.'];
 // Lo que el servidor hace con el próximo pedido, y lo que recibió.
 let mode = 'ok';
 const seen = [];
+// Los próximos `fallarVeces` pedidos a /v1/messages fallan como dice `modoFallo`.
+let fallarVeces = 0;
+let modoFallo = '';
 
 const sse = (res, type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
 
@@ -45,7 +48,7 @@ async function venice(req, res, json) {
     res.end(JSON.stringify(VENICE_MODELOS));
     return;
   }
-  const fallo = { 401: 'Authentication failed', 402: 'Insufficient balance', 400: 'Invalid model' }[mode];
+  const fallo = { 401: 'Authentication failed', 402: 'Insufficient balance', 400: 'Invalid model', 413: 'Request entity too large' }[mode];
   if (fallo) {
     res.writeHead(Number(mode), { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: fallo }));
@@ -64,6 +67,8 @@ async function venice(req, res, json) {
     await sleep(mode === 'lento' ? 150 : 3);
     res.write(entero.slice(17));
   }
+  // (se corta sin `finish_reason` ni `[DONE]`)
+  if (mode === 'cortado') { res.end(); return; }
   if (mode === 'roto') {
     res.write(`data: ${JSON.stringify({ error: 'se cayó el modelo' })}\n\n`);
     res.end();
@@ -110,6 +115,32 @@ const server = http.createServer((req, res) => {
     if (mode === '400') {
       res.writeHead(400, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'API key is not scoped to a workspace' } }));
+      return;
+    }
+    if (fallarVeces > 0) {
+      fallarVeces--;
+      if (modoFallo === '413') {
+        res.writeHead(413, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ type: 'error', error: { type: 'request_too_large', message: 'Request exceeds the maximum allowed number of bytes.' } }));
+        return;
+      }
+      if (modoFallo === '400img') {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'messages.0.content.0.image.source.base64: image exceeds 5 MB maximum' } }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+      sse(res, 'message_start', { message: { id: 'msg_prueba', type: 'message', role: 'assistant', model: json.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 12, output_tokens: 0 } } });
+      if (modoFallo === 'sobrecarga') {
+        res.write(`event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } })}\n\n`);
+        res.end();
+        return;
+      }
+      // la conexión se corta: antes de escribir nada, o con un pedazo de texto ya mostrado
+      sse(res, 'content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+      if (modoFallo === 'corte-con-texto') sse(res, 'content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Hola' } });
+      await sleep(30);
+      res.socket.destroy();
       return;
     }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -176,7 +207,8 @@ const correr = async (p, { abortAfter, con = responder, key = KEY, sesion = null
   const b = req.body;
   check(b.model === 'claude-opus-5-5' && b.stream === true, 'normal: el pedido no es un streaming a ese modelo');
   check(b.system === 'Sos de prueba.', `normal: las instrucciones viajaron como ${JSON.stringify(b.system)}`);
-  check(JSON.stringify(b.messages) === JSON.stringify([{ role: 'user', content: 'hola' }, { role: 'assistant', content: 'buenas' }, { role: 'user', content: 'seguí' }]), `normal: los mensajes viajaron como ${JSON.stringify(b.messages)}`);
+  // (lo del usuario va en bloques, y el último lleva la marca del caché: ver marcarCache en anthropic.cjs)
+  check(JSON.stringify(b.messages) === JSON.stringify([{ role: 'user', content: [{ type: 'text', text: 'hola' }] }, { role: 'assistant', content: 'buenas' }, { role: 'user', content: [{ type: 'text', text: 'seguí', cache_control: { type: 'ephemeral' } }] }]), `normal: los mensajes viajaron como ${JSON.stringify(b.messages)}`);
   check(b.output_config?.effort === 'medium', `normal: el esfuerzo viajó como ${JSON.stringify(b.output_config)}`);
   check(b.max_tokens >= 16000, `normal: max_tokens es ${b.max_tokens}`);
   check(b.fallbacks === 'default' && String(req.headers['anthropic-beta']).includes('server-side-fallback-2026-07-01'), `normal: sin respaldo ante un rechazo (fallbacks ${JSON.stringify(b.fallbacks)}, beta ${req.headers['anthropic-beta']})`);
@@ -352,6 +384,47 @@ const aVenice ={ con: deVenice.responder, key: KEY_VENICE };
   check(m.inicial === 'alfa-2', `venice, modelos: el inicial es ${m.inicial}`);
   check(m.lista[0].nota === 'private, no retention · 128k context' && m.lista[2].nota === 'anonymized · 1M context', `venice, modelos: las notas son «${m.lista[0].nota}» y «${m.lista[2].nota}»`);
   check(seen.at(-1).url === '/models?type=text', `venice, modelos: pidió ${seen.at(-1).url}`);
+}
+
+// 13. Lote B de la auditoría (02/12/2026): qué se reintenta y cómo se dice
+//     lo que falló.
+{
+  mode = 'ok';
+  const pedidosDe = async (p, opciones) => { const antes = seen.length; const r = await correr(p, opciones); return { ...r, pedidos: seen.length - antes }; };
+  // a) saturado a mitad del stream, sin texto mostrado: se pide de nuevo y sale
+  modoFallo = 'sobrecarga'; fallarVeces = 1;
+  const a = await pedidosDe(pedido('claude-opus-5-5'));
+  check(!a.err && a.fin?.motivo === 'fin' && a.textos.join('') === TROZOS.join('') && a.pedidos === 2, `saturado una vez: ${a.err?.message ?? JSON.stringify(a.fin)} en ${a.pedidos} pedidos`);
+  // b) siempre saturado: una frase que se entiende (era «error (no code)»)
+  modoFallo = 'sobrecarga'; fallarVeces = 9;
+  const b = await pedidosDe(pedido('claude-opus-5-5'));
+  check(b.err?.message === 'Anthropic is overloaded right now. Try again in a moment.' && b.pedidos === 3, `saturado siempre: «${b.err?.message}» en ${b.pedidos} pedidos`);
+  // c) la conexión se corta antes del texto: se pide de nuevo (hasta la 1.36.0 no: APIConnectionError hereda de APIError)
+  modoFallo = 'corte'; fallarVeces = 1;
+  const c = await pedidosDe(pedido('claude-opus-5-5'));
+  check(!c.err && c.fin?.motivo === 'fin' && c.pedidos === 2, `corte: ${c.err?.message ?? JSON.stringify(c.fin)} en ${c.pedidos} pedidos`);
+  // d) se corta con texto ya mostrado: no se pide de nuevo (saldría dos veces), y el error lo dice
+  modoFallo = 'corte-con-texto'; fallarVeces = 1;
+  const d = await pedidosDe(pedido('claude-opus-5-5'));
+  check(d.err && d.pedidos === 1 && d.textos.join('') === 'Hola' && !/terminated/i.test(d.err.message) && /connection to Anthropic dropped/i.test(d.err.message), `corte con texto: «${d.err?.message}» en ${d.pedidos} pedidos`);
+  // e) 413: el chat no entra (era «Try again in a while», y no hay «en un rato» que lo arregle)
+  modoFallo = '413'; fallarVeces = 1;
+  const e = await pedidosDe(pedido('claude-opus-5-5'));
+  check(/too big to send/.test(e.err?.message ?? '') && /new chat/.test(e.err?.message ?? '') && e.pedidos === 1, `413: «${e.err?.message}» en ${e.pedidos} pedidos`);
+  // f) 400: lo que dijo la API, sin el JSON crudo alrededor
+  modoFallo = '400img'; fallarVeces = 1;
+  const f = await pedidosDe(pedido('claude-opus-5-5'));
+  check(f.err?.message === 'The API rejected the request: messages.0.content.0.image.source.base64: image exceeds 5 MB maximum', `400: «${f.err?.message}»`);
+  fallarVeces = 0;
+  // g) Venice: un stream que se corta sin terminar es un error, no una respuesta completa
+  mode = 'cortado';
+  const g = await correr(pedido('alfa-2'), aVenice);
+  check(g.err?.message === 'The connection to Venice dropped in the middle of the answer.' && g.textos.length === TROZOS.length, `venice cortado: «${g.err?.message}» ${JSON.stringify(g.fin)}`);
+  // h) Venice 413
+  mode = '413';
+  const h = await correr(pedido('alfa-2'), aVenice);
+  check(/too big to send to Venice/.test(h.err?.message ?? ''), `venice 413: «${h.err?.message}»`);
+  mode = 'ok';
 }
 
 // 12. Sin red, cada uno dice que no se pudo conectar.

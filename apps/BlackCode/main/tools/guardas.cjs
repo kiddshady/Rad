@@ -180,7 +180,7 @@ function traceLines(rows, compact) {
     : `${p.i + 1}. ${neutralize(p.r.tool)}(${neutralize(p.r.content || '')}) -> ${st(p.r)}${Array.isArray(p.r.facts) && p.r.facts.length ? ` · ${p.r.facts.map(neutralize).join(' · ')}` : ''}${Array.isArray(p.r.saved) && p.r.saved.length ? ` · saved: ${p.r.saved.map(neutralize).join(', ')}` : ''}`)).join('\n');
 }
 
-function toolsRanBlock(rows, compact) {
+function toolsRanBlock(rows, compact, sinRespuesta = false) {
   if (!rows.length) return '';
   // La aclaración de `blocked` va SOLO si hay alguna, y no siempre, por dos
   // motivos: la cabecera es prefijo cacheado y está fijada por tests, y sobre
@@ -191,7 +191,11 @@ function toolsRanBlock(rows, compact) {
     ? ' A step marked `blocked` was NOT dispatched: the app refused it because it was being repeated in a loop.'
     : '';
   return `<tools_ran>\n`
-    + 'Record from the BlackCode app, not from the user and not from you: these tools ran before the reply that follows.'
+    + (sinRespuesta
+      // un turno que se frenó o falló antes de que el modelo contestara: las
+      // tools corrieron igual, y el modelo tiene que saberlo
+      ? 'Record from the BlackCode app, not from the user and not from you: these tools ran in your previous turn, which was stopped or failed before you replied. Their effects are real.'
+      : 'Record from the BlackCode app, not from the user and not from you: these tools ran before the reply that follows.')
     // Lo que sigue lo agregó BlackCode (0.19.1). El registro trae la llamada
     // y cómo terminó, no lo que devolvió. Sin decirlo, un modelo cuidadoso
     // lee su respuesta anterior (que citaba una ruta, un tamaño), busca eso
@@ -203,9 +207,8 @@ function toolsRanBlock(rows, compact) {
 }
 
 /** Pliega las filas `tool` en un mensaje propio, puesto JUSTO ANTES del assistant
- *  que vino después de ellas. Las filas huérfanas — un turno abortado sin
- *  respuesta — se descartan al llegar el siguiente user: no hay a qué turno
- *  pegarlas.
+ *  que vino después de ellas. Las filas de un turno frenado o fallido, sin
+ *  respuesta, van en su propio registro justo antes del user siguiente.
  *
  *  El registro NO va adentro del assistant, y ese es el punto entero de esta
  *  función. Antes se le concatenaba al `content` de un mensaje con rol
@@ -242,14 +245,22 @@ function foldToolRows(messages) {
       pending = [];
       continue;
     }
-    if (m.role === 'user') pending = []; // arrancó otro turno: lo pendiente ya no tiene dueño
+    // Arrancó otro turno y lo pendiente no tuvo respuesta: el turno se frenó o
+    // falló. Hasta la 1.36.0 esas filas se tiraban, y el modelo no sabía que
+    // había borrado o escrito algo antes del Stop (auditoría, 02/12/2026).
+    // Ahora van en su propio registro, antes del mensaje nuevo.
+    if (m.role === 'user' && pending.length) {
+      out.push({ role: 'user', _trace: pending, _sinRespuesta: true, appRecord: true });
+      marks.push(out.length - 1);
+      pending = [];
+    }
     out.push(m);
   }
   return out.map((m, i) => {
     if (!m._trace) return m;
     const pos = marks.length - 1 - marks.indexOf(i); // 0 = el más reciente
-    const { _trace, ...rest } = m;
-    return { ...rest, content: toolsRanBlock(_trace, pos >= TRACE_WINDOW) };
+    const { _trace, _sinRespuesta, ...rest } = m;
+    return { ...rest, content: toolsRanBlock(_trace, pos >= TRACE_WINDOW, _sinRespuesta === true) };
   });
 }
 

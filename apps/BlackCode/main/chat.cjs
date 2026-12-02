@@ -760,6 +760,32 @@ function wire(rad, { llave }) {
     const avisar =(tipo, extra = {}) => rad.send('chat:evento', { id: pedido.id, tipo, ...extra });
     const control = new AbortController();
     activos.set(pedido.id, control);
+    // Todo lo que arma el turno va en un try: si algo tira antes de que el
+    // trabajo arranque (un MCP al listar sus tools, una sesión que no se puede
+    // armar), el turno se cierra con su error. Hasta la 1.36.0 el pedido
+    // quedaba en `activos` para siempre: el chat no terminaba nunca y las
+    // tareas programadas no volvían a correr hasta reiniciar (auditoría, 02/12/2026).
+    try {
+      return empezarTurno(pedido, control, avisar);
+    } catch (err) {
+      activos.delete(pedido.id);
+      avisar('error', { mensaje: `The turn could not start: ${err?.message ?? err}` });
+      return { ok: true };
+    }
+  });
+
+  // El vigía del turno: lo corta si el proveedor se queda mudo. Es de
+  // inactividad, no de duración (una respuesta larga es legítima), y mientras
+  // corre una tool o espera una tarjeta no cuenta: eso no es el proveedor.
+  // Sin él, una respuesta que nunca cerraba dejaba el chat «respondiendo» y
+  // las tareas programadas frenadas detrás (auditoría, 02/12/2026).
+  const TURNO_MUDO_MS = 5 * 60 * 1000;
+  const MUDO = `It was cut after ${TURNO_MUDO_MS / 60000} minutes with no activity from the provider.`;
+  function empezarTurno(pedido, control, avisar) {
+    let reloj = null;
+    let mudo = false;
+    const toque = () => { clearTimeout(reloj); reloj = setTimeout(() => { mudo = true; control.abort(); }, TURNO_MUDO_MS); };
+    const pausar = () => { clearTimeout(reloj); reloj = null; };
 
     // Las tools, si el agente las tiene prendidas y el modelo las acepta (un
     // modelo de Venice que no las soporta conversa como siempre).
@@ -788,8 +814,14 @@ function wire(rad, { llave }) {
         if (!m.imagenes?.length) return m;
         const n = m.imagenes.length;
         const nota = `[${n} image${n === 1 ? ' was' : 's were'} attached to this message, but this model cannot see images.]`;
-        return { rol: m.rol, texto: m.texto.trim() ? `${m.texto}\n\n${nota}` : nota };
+        // (sin las imágenes, pero con su hora: hasta la 1.36.0 esta rama la perdía)
+        const { imagenes: _fuera, ...resto } = m;
+        return { ...resto, texto: m.texto.trim() ? `${m.texto}\n\n${nota}` : nota };
       });
+    } else {
+      // Las imágenes que viajan: las de los mensajes más recientes, con tope
+      // (ver achicar.cjs). Las de antes quedan en el chat, con una nota.
+      pedido.mensajes = require('./achicar.cjs').recortar(pedido.mensajes);
     }
     let sesion = null;
     if ((pedido.tools.length || pedido.telefono) && elModelo?.tools !== false) {
@@ -862,6 +894,11 @@ function wire(rad, { llave }) {
       }
       if (!sesion.activa) sesion = null;
     }
+    // (mientras corre una tool, o su tarjeta espera al usuario, el vigía no cuenta)
+    if (sesion) {
+      const correr = sesion.correr;
+      sesion.correr = async (...a) => { pausar(); try { return await correr(...a); } finally { if (!control.signal.aborted) toque(); } };
+    }
     // La memoria, si el agente la tiene prendida: su Core y su lista van en el
     // system. Se arma UNA vez, al empezar el turno (lo que el agente anote en
     // este turno ya lo sabe: lo acaba de escribir). Con tools, la lleva la
@@ -882,8 +919,9 @@ function wire(rad, { llave }) {
 
     const opciones = {
       signal: control.signal,
-      onPensando: () => avisar('pensando'),
-      onTexto: (texto) => avisar('texto', { texto }),
+      onPensando: () => { toque(); avisar('pensando'); },
+      onTexto: (texto) => { toque(); avisar('texto', { texto }); },
+      onVida: toque,
       sesion,
     };
     let trabajo;
@@ -899,11 +937,13 @@ function wire(rad, { llave }) {
     }
 
     // No se espera acá: el invoke vuelve enseguida y lo demás llega por eventos.
+    // (el corte del vigía lo declara la app: no se disfraza de Stop)
+    toque();
     trabajo
-      .then((fin) => avisar('fin', { ...fin, ...corrio() }), (err) => avisar('error', { mensaje: err.message, ...corrio() }))
-      .finally(() => { activos.delete(pedido.id); });
+      .then((fin) => (mudo ? avisar('error', { mensaje: MUDO, ...corrio() }) : avisar('fin', { ...fin, ...corrio() })), (err) => avisar('error', { mensaje: mudo ? MUDO : err.message, ...corrio() }))
+      .finally(() => { clearTimeout(reloj); activos.delete(pedido.id); });
     return { ok: true };
-  });
+  }
 
   // ---------- Una tarea programada, corriendo ----------
   // El mismo camino que un turno de chat, sin nadie mirando: el agente de la
@@ -965,7 +1005,7 @@ function wire(rad, { llave }) {
 
     let texto = '';
     let error = null;
-    const opciones = { signal: control.signal, onPensando: toque, onTexto: (t) => { texto += t; toque(); }, sesion };
+    const opciones = { signal: control.signal, onPensando: toque, onTexto: (t) => { texto += t; toque(); }, onVida: toque, sesion };
     toque();
     try {
       // (la corrida sabe a qué hora arrancó: la hora va adelante de su encargo)

@@ -1,5 +1,45 @@
 # Changelog
 
+## BlackCode 1.37.0 (2026-12-02): chats que se rompían y el motor
+
+El lote B de la auditoría funcional del 02/12/2026: turnos que quedaban
+colgados o rotos, y lo que el modelo no se enteraba.
+
+- **Un chat con muchas imágenes ya no queda roto.** Cada turno reenviaba todas
+  las del chat: pasado el tope de Anthropic (unos 32 MB o 100 imágenes) cada
+  turno fallaba igual, para siempre. Ahora viajan las de los mensajes más
+  recientes (hasta 8 y 16 MB); las de antes siguen en el chat, se pueden editar
+  con generate_image, y el modelo lee una nota en su lugar. Una imagen de más
+  de 4,5 MB se achica, y las que llegan por Telegram (sobre todo las mandadas
+  como archivo, que llegaban enteras) se achican al lado largo de 1568 px como
+  las del redactor.
+- **Las tools de un turno frenado no se olvidan.** Si el agente borró o
+  escribió algo y le diste Stop (o falló el proveedor) antes de que contestara,
+  el turno siguiente lo sabe: va en su registro, dicho como un turno cortado.
+- **Un turno que no arranca ya no deja todo trabado.** Si algo fallaba al
+  armarlo (un MCP al listar sus tools), el chat quedaba «respondiendo» y las
+  tareas programadas no volvían a correr hasta reiniciar. Ahora termina con su
+  error.
+- **Un vigía por turno.** Si el proveedor se queda mudo 5 minutos, el turno se
+  corta y lo dice. Mientras corre una tool o espera una tarjeta no cuenta.
+- **El caché de Anthropic se reusa con tools.** La nota de la app iba pegada al
+  último mensaje y en el turno siguiente ese mensaje viajaba distinto: cada
+  turno pagaba de nuevo la escritura del historial entero. Ahora lo del usuario
+  va en su propio bloque, con una marca de caché antes de la nota.
+- **Errores que se entienden, y reintentos donde sirven.** Un corte de la
+  conexión o Anthropic saturado a mitad de la respuesta, si todavía no se mostró
+  nada, se pide de nuevo (hasta 2 veces); antes un corte nunca se reintentaba.
+  Ya no aparecen «terminated», «error (no code)» ni el JSON crudo de un 400, y
+  un chat demasiado grande (413) dice que hay que abrir otro. Un reintento ya no
+  manda dos veces la nota del turno.
+- **Venice.** Un stream que se corta sin terminar es un error, no una respuesta
+  completa; dos llamadas rescatadas en un turno ya no comparten id; y un modelo
+  sin visión ya no pierde la hora de los mensajes que tenían imágenes.
+- **Si el envío no sale, lo escrito vuelve al redactor**, con sus adjuntos.
+- **Una tarea programada ya no corre dos veces a la vez.** Un latido que entraba
+  mientras otro guardaba el resultado de una corrida volvía a correr la
+  siguiente de la lista (lo agarró el humo).
+
 ## BlackCode 1.36.0 (2026-12-02): permisos y seguridad
 
 El lote A de la auditoría funcional del 02/12/2026: lo que un agente podía hacer

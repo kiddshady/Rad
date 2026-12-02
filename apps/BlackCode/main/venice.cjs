@@ -30,6 +30,7 @@ function explicar(status, detalle) {
   if (status === 402) return 'The Venice account has no balance left.';
   if (status === 403) return 'This Venice key cannot be used from this network.';
   if (status === 429) return 'Too many requests in a row to Venice. Wait a moment and try again.';
+  if (status === 413) return 'This chat is too big to send to Venice (usually because of its images). Start a new chat to keep going.';
   if (status === 503) return 'That Venice model is overloaded. Try again in a while, or use another one.';
   if (status === 400 || status === 404 || status === 415) return `Venice rejected the request: ${detalle || status}`;
   return `Venice answered with an error (${status}). Try again in a while.`;
@@ -70,9 +71,13 @@ async function modelos({ key, signal } = {}) {
 // lo que trajo: el texto, lo que pensó, las llamadas a tools y cómo terminó.
 // Los eventos llegan partidos en cualquier lado: se junta hasta el salto de
 // línea y se lee renglón por renglón.
-async function leerRonda(res, ronda, { signal, onTexto, onPensando }) {
+async function leerRonda(res, ronda, { signal, onTexto, onPensando, onVida }) {
   const r = { content: '', reasoning: '', reasoningDetails: [], calls: [], motivo: 'fin', uso: null };
   let pensando = false;
+  // ¿El modelo dijo que terminó? (un `finish_reason` o el `[DONE]`). Sin
+  // ninguno de los dos, el stream se cortó: hasta la 1.36.0 eso se guardaba
+  // como una respuesta completa (auditoría, 02/12/2026).
+  let cerrada = false;
   // Las llamadas se arman de a pedazos. La documentación de Venice avisa que
   // dos llamadas en paralelo pueden compartir el `index` y que lo único que
   // las distingue es el `id`: un id nuevo en un índice ya usado abre otra.
@@ -103,6 +108,7 @@ async function leerRonda(res, ronda, { signal, onTexto, onPensando }) {
       if (tc.function?.name) call.function.name += tc.function.name;
       if (tc.function?.arguments) call.function.arguments += tc.function.arguments;
     }
+    if (opcion.finish_reason) cerrada = true;
     if (opcion.finish_reason === 'length') r.motivo = 'largo';
     else if (opcion.finish_reason === 'content_filter') r.motivo = 'rechazo';
   };
@@ -113,7 +119,7 @@ async function leerRonda(res, ronda, { signal, onTexto, onPensando }) {
   const renglon = (linea) => {
     if (!linea.startsWith('data:')) return;
     const texto = linea.slice(5).trim();
-    if (texto === '[DONE]') { fin = true; return; }
+    if (texto === '[DONE]') { fin = true; cerrada = true; return; }
     if (!texto) return;
     let dato;
     try { dato = JSON.parse(texto); } catch { return; } // un renglón roto no tira la respuesta
@@ -121,6 +127,7 @@ async function leerRonda(res, ronda, { signal, onTexto, onPensando }) {
   };
   try {
     for await (const trozo of res.body) {
+      onVida?.();
       resto += decoder.decode(trozo, { stream: true });
       const lineas = resto.split(/\r?\n/);
       resto = lineas.pop();
@@ -134,6 +141,7 @@ async function leerRonda(res, ronda, { signal, onTexto, onPensando }) {
     throw new Error('The connection to Venice dropped in the middle of the answer.');
   }
   if (signal.aborted) return { ...r, motivo: 'frenado' };
+  if (!cerrada) throw new Error('The connection to Venice dropped in the middle of the answer.');
   for (const c of r.calls) delete c.idReal;
   return r;
 }
@@ -157,7 +165,7 @@ async function leerRonda(res, ronda, { signal, onTexto, onPensando }) {
  * Y de la documentación de Venice: el mensaje del modelo se devuelve con lo
  * que pensó (`reasoning_content`, `reasoning_details`) tal cual llegó.
  */
-async function responder({ modelo, instrucciones, mensajes }, { key, signal, onTexto, onPensando, sesion = null }) {
+async function responder({ modelo, instrucciones, mensajes }, { key, signal, onTexto, onPensando, onVida = null, sesion = null }) {
   const conTools = Boolean(sesion?.activa);
   // Un mensaje del usuario con imágenes adjuntas va en partes: el texto y,
   // después, cada imagen (el formato de OpenAI).
@@ -208,7 +216,7 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
     }
     if (!res.ok) throw new Error(explicar(res.status, await detalleDe(res)));
 
-    const r = await leerRonda(res, ronda, { signal, onTexto, onPensando });
+    const r = await leerRonda(res, ronda, { signal, onTexto, onPensando, onVida });
     if (r.uso) { uso.entrada += r.uso.entrada; uso.salida += r.uso.salida; }
     if (r.motivo === 'frenado') return { motivo: 'frenado', modelo, uso };
     if (!conTools || final) return { motivo: r.motivo, modelo, uso };
@@ -216,7 +224,9 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
     let calls = r.calls.filter((c) => c.function.name);
     let rescatada = false;
     if (!calls.length) {
-      const rescate = sesion.rescatar(r.content);
+      // (con la ronda en el id: dos rondas que rescatan una llamada cada una
+      // daban `salvaged_1` las dos, y el historial quedaba con dos ids iguales)
+      const rescate = sesion.rescatar(r.content, `salvaged_r${ronda}`);
       if (rescate?.length) { calls = rescate; rescatada = true; }
     }
     if (!calls.length || r.motivo !== 'fin') return { motivo: r.motivo, modelo, uso };

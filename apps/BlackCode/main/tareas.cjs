@@ -277,6 +277,10 @@ function crear({ leer, escribir, leerBandeja, escribirBandeja, correr, ocupado =
     for (const t of vencidas()) {
       // (se mira antes de cada una: un chat pudo empezar mientras corría la anterior)
       if (ocupado()) break;
+      // …y otra corrida también: un latido que entró mientras esta guardaba el
+      // resultado de la anterior ya está corriendo una de esta misma lista, y
+      // sin esto la corrían los dos a la vez (lo agarró el humo, 02/12/2026)
+      if (enCurso) break;
       // (pudo apagarse o borrarse mientras corría la anterior)
       const viva = buscar(t.id);
       if (!viva || !viva.activa || viva.proxima > ahora()) continue;

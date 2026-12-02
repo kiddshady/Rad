@@ -35,6 +35,7 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
 const formato = require('./telegram-formato.cjs');
+const { achicar } = require('./achicar.cjs');
 
 const API = 'https://api.telegram.org';
 const DOC = '_telegram';
@@ -426,14 +427,18 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
     let audio = false;
     try {
       if (m.foto) {
-        const { datos, ruta } = await tg.descargar(m.foto.id);
-        imagenes.push(`data:${TIPOS_IMAGEN[extDe(ruta)] ?? 'image/jpeg'};base64,${datos.toString('base64')}`);
+        // (achicada como las del redactor: una foto pesada rompía el chat, ver achicar.cjs)
+        const { datos: crudos, ruta } = await tg.descargar(m.foto.id);
+        const { datos, tipo } = achicar(crudos, TIPOS_IMAGEN[extDe(ruta)] ?? 'image/jpeg');
+        imagenes.push(`data:${tipo};base64,${datos.toString('base64')}`);
       }
       if (m.documento) {
         const ext = extDe(m.documento.nombre);
         if (/^image\/(png|jpeg|webp|gif)$/.test(m.documento.tipo) || TIPOS_IMAGEN[ext]) {
-          const { datos } = await tg.descargar(m.documento.id, 10 * 1024 * 1024);
-          imagenes.push(`data:${/^image\//.test(m.documento.tipo) ? m.documento.tipo : TIPOS_IMAGEN[ext]};base64,${datos.toString('base64')}`);
+          // (una imagen mandada como archivo llega entera, hasta 10 MB: se achica)
+          const { datos: crudos } = await tg.descargar(m.documento.id, 10 * 1024 * 1024);
+          const { datos, tipo } = achicar(crudos, /^image\//.test(m.documento.tipo) ? m.documento.tipo : TIPOS_IMAGEN[ext]);
+          imagenes.push(`data:${tipo};base64,${datos.toString('base64')}`);
         } else if (/^text\//.test(m.documento.tipo) || /json|xml|yaml|csv|javascript/.test(m.documento.tipo) || EXT_TEXTO.has(ext)) {
           if (m.documento.peso > 4 * 1024 * 1024) { await responder('That file is too big: send text files of up to 4 MB.'); return; }
           const { datos } = await tg.descargar(m.documento.id, 4 * 1024 * 1024);

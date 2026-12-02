@@ -46,17 +46,52 @@ const MAX_TOKENS = 64000;
 const ESFUERZO_LLAMADA = 'low';
 const RECORDATORIO_LLAMADA = '(Voice call: this is read aloud as it arrives. Answer right away, in one to three short spoken sentences: no lists, no emoji, no markdown.)';
 
-/** Un error de la API en una frase para Fran. Por clase, nunca por el texto. */
+// Un corte de la conexión a mitad de la respuesta: el SDK no lo envuelve, y
+// llega como el error crudo de undici («terminated», «other side closed»).
+const esCorte = (err) => !(err instanceof Anthropic.APIError) && (/\b(terminated|other side closed|socket hang up|ECONNRESET)\b/i.test(String(err?.message ?? ''))
+  || ['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'].includes(err?.cause?.code));
+// Un error que llegó como evento ADENTRO del stream (status 200 ya dado): el
+// SDK lo arma sin status, y lo único que dice qué fue es su `type`.
+const delStream = (err) => err instanceof Anthropic.APIError && err.status == null && !(err instanceof Anthropic.APIConnectionError);
+
+/** ¿Vale pedir la ronda de nuevo? Un corte de la conexión o una saturación
+ *  pasajera, sí; un pedido mal armado o una llave mala, no (fallaría igual).
+ *  (Hasta la 1.36.0 la condición era «no es un APIError», y APIConnectionError
+ *  HEREDA de APIError: un corte nunca se reintentaba. Auditoría, 02/12/2026.) */
+function reintentable(err) {
+  if (err instanceof Anthropic.APIUserAbortError) return false;
+  if (err instanceof Anthropic.APIConnectionError || esCorte(err)) return true;
+  // (unos argumentos de tool que el SDK no pudo leer ni a medias: no es un
+  // error de la API, y la ronda pedida de nuevo suele salir bien)
+  if (err instanceof Anthropic.AnthropicError && !(err instanceof Anthropic.APIError)) return true;
+  return delStream(err) && ['overloaded_error', 'api_error'].includes(err.type);
+}
+
+/** Un error de la API en una frase para Fran. Por clase, nunca por el texto.
+ *  (`apiMessage` es lo que dijo la API, sin el JSON crudo alrededor.) */
 function explicar(err) {
+  const dijo = err?.apiMessage || err?.error?.error?.message || '';
   if (err instanceof Anthropic.AuthenticationError) return 'The key is invalid or was revoked. Check it in Settings.';
   if (err instanceof Anthropic.PermissionDeniedError) return 'This key does not have permission to use that model.';
   if (err instanceof Anthropic.NotFoundError) return 'That model does not exist for this key.';
   if (err instanceof Anthropic.RateLimitError) return 'Too many requests in a row. Wait a moment and try again.';
-  if (err instanceof Anthropic.BadRequestError) return `The API rejected the request: ${err.message}`;
+  if (err instanceof Anthropic.ContentTooLargeError) return 'This chat is too big to send to Anthropic (usually because of its images). Start a new chat to keep going.';
+  if (err instanceof Anthropic.BadRequestError) return `The API rejected the request: ${dijo || err.message}`;
   if (err instanceof Anthropic.APIConnectionError) return 'Could not connect to Anthropic. Is there an internet connection?';
-  if (err instanceof Anthropic.APIError) return `Anthropic answered with an error (${err.status ?? 'no code'}). Try again in a while.`;
+  if (esCorte(err)) return 'The connection to Anthropic dropped in the middle of the answer. Try again.';
+  if (err instanceof Anthropic.OverloadedError || (delStream(err) && err.type === 'overloaded_error')) return 'Anthropic is overloaded right now. Try again in a moment.';
+  if (delStream(err)) return `Anthropic cut the answer short (${err.type || 'no details'}${dijo ? `: ${dijo}` : ''}). Try again.`;
+  if (err instanceof Anthropic.APIError) return `Anthropic answered with an error (${err.status}${dijo ? `: ${dijo}` : ''}). Try again in a while.`;
   return `Something failed while requesting the answer: ${err?.message ?? err}`;
 }
+
+/** Espera un rato antes de reintentar (un Stop la corta). */
+const esperar = (ms, signal) => new Promise((resolve) => {
+  if (signal?.aborted) { resolve(); return; }
+  const listo = () => { clearTimeout(t); signal?.removeEventListener('abort', listo); resolve(); };
+  const t = setTimeout(listo, ms);
+  signal?.addEventListener('abort', listo, { once: true });
+});
 
 // Cuánto se espera la respuesta al comprobar una llave.
 const COMPROBAR_MS = 10000;
@@ -96,17 +131,34 @@ async function comprobar(key) {
 // Dos mensajes `user` seguidos no entran en Anthropic (la alternancia es
 // estricta): se funden en uno. Pasa con el registro de tools de un turno
 // anterior, que viaja como un mensaje de la app justo después del del usuario.
+//
+// Cada mensaje del usuario va como una lista de bloques, y al fundirse se
+// SUMAN los bloques (no se pega el texto). Es por el caché: el turno en que se
+// mandó, el mensaje viajó como [su texto, la nota de la app]; en los turnos
+// siguientes viaja como [su texto, el registro de sus tools]. Con el texto en
+// su propio bloque, lo de antes de la nota es idéntico byte a byte y el caché
+// marcado ahí (marcarCache) se reusa. Pegado en un solo texto, el mensaje
+// cambiaba y el turno pagaba de nuevo el historial entero (auditoría, 02/12/2026).
 function fusionarUsersSeguidos(mensajes) {
   const out = [];
   for (const m of mensajes) {
     const prev = out[out.length - 1];
-    // dos `user` seguidos se funden, y con ellos sus imágenes, en orden
-    if (prev && prev.role === 'user' && m.role === 'user') {
-      prev.content = [prev.content, m.content].filter((t) => String(t ?? '').trim()).join('\n\n');
-      if (m.images?.length) prev.images = [...(prev.images ?? []), ...m.images];
-    } else out.push({ role: m.role, content: m.content, ...(m.images?.length ? { images: m.images } : {}) });
+    if (m.role !== 'user') { out.push({ role: m.role, content: m.content }); continue; }
+    const bloques = bloquesDeUser(m);
+    if (prev && prev.role === 'user') prev.content.push(...bloques);
+    else out.push({ role: 'user', content: bloques });
   }
   return out;
+}
+
+// Un mensaje del usuario con imágenes adjuntas: los bloques de imagen primero
+// y el texto al final (si no escribió nada, una frase: el contenido no puede
+// ir vacío).
+function bloquesDeUser(m) {
+  const imagenes = (m.images ?? []).map(bloqueDeImagen).filter(Boolean);
+  const texto = String(m.content ?? '');
+  if (texto.trim()) return [...imagenes, { type: 'text', text: texto }];
+  return imagenes.length ? [...imagenes, { type: 'text', text: 'Look at this image.' }] : [{ type: 'text', text: texto || '(empty message)' }];
 }
 
 // Agrega un bloque de texto al final del último mensaje `user` (el que lleva
@@ -114,9 +166,21 @@ function fusionarUsersSeguidos(mensajes) {
 // de la app va adentro de ese.
 function agregarAlUltimoUser(convo, texto) {
   const last = convo[convo.length - 1];
-  if (!last || last.role !== 'user') { convo.push({ role: 'user', content: texto }); return; }
+  if (!last || last.role !== 'user') { convo.push({ role: 'user', content: [{ type: 'text', text: texto }] }); return; }
   const blocks = Array.isArray(last.content) ? last.content : [{ type: 'text', text: String(last.content ?? '') }];
   last.content = [...blocks, { type: 'text', text: texto }];
+}
+
+// Un punto de caché explícito en el último bloque de lo que escribió el
+// usuario, ANTES de que la app le pegue su nota o el recordatorio de la
+// llamada. El caché automático (el `cache_control` del pedido) marca el final,
+// que incluye esa nota; en el turno siguiente ese mensaje ya no la trae, y sin
+// esta marca no quedaba ningún prefijo guardado que coincidiera.
+function marcarCache(convo) {
+  const last = convo[convo.length - 1];
+  if (!last || last.role !== 'user' || !Array.isArray(last.content) || !last.content.length) return;
+  const i = last.content.length - 1;
+  last.content[i] = { ...last.content[i], cache_control: { type: 'ephemeral' } };
 }
 
 /**
@@ -141,11 +205,12 @@ function agregarAlUltimoUser(convo, texto) {
  * los pasos nuevos). No es efímero como en el loop de Venice: acá cambiar lo
  * ya enviado invalida el pensamiento que el modelo dejó atrás.
  */
-async function responder({ modelo, instrucciones, mensajes }, { key, signal, onTexto, onPensando, sesion = null }) {
+async function responder({ modelo, instrucciones, mensajes }, { key, signal, onTexto, onPensando, onVida = null, sesion = null }) {
   const info = MODELOS.find((m) => m.id === modelo);
   const client = new Anthropic({ apiKey: key });
   const conTools = Boolean(sesion?.activa);
-  const convo = fusionarUsersSeguidos(mensajes.map((m) => ({ role: m.rol, content: m.texto, images: m.imagenes }))).map(conAdjuntos);
+  const convo = fusionarUsersSeguidos(mensajes.map((m) => ({ role: m.rol, content: m.texto, images: m.imagenes })));
+  marcarCache(convo);
   const enLlamada = Boolean(sesion?.run?.telefono);
   if (enLlamada) agregarAlUltimoUser(convo, RECORDATORIO_LLAMADA);
   const base = {
@@ -163,15 +228,21 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
   const uso = { entrada: 0, salida: 0 };
   let declarados = 0; // pasos que ya figuran en un registro que quedó en la conversación
   let reintentos = 0;
+  // ¿Ya se pegó la nota de esta ronda? Un reintento (o una pausa del servidor)
+  // repite la MISMA ronda: pegarla otra vez la mandaba duplicada.
+  let colaPuesta = false;
 
   for (;;) {
     const final = conTools && sesion.esFinal();
     const params = { ...base, messages: convo };
     if (conTools) {
-      const cola = sesion.cola({ final, desde: declarados });
-      if (cola) {
-        agregarAlUltimoUser(convo, cola);
-        declarados = sesion.run.steps.length;
+      if (!colaPuesta) {
+        const cola = sesion.cola({ final, desde: declarados });
+        if (cola) {
+          agregarAlUltimoUser(convo, cola);
+          declarados = sesion.run.steps.length;
+        }
+        colaPuesta = true;
       }
       if (final) {
         // La última ronda: las tools siguen declaradas (sacarlas cambiaría lo ya
@@ -189,6 +260,8 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
     let salio = false; // ¿esta ronda ya mostró algo?
     try {
       for await (const event of stream) {
+        // (cualquier evento es señal de vida: el vigía del turno, en chat.cjs)
+        onVida?.();
         if (event.type === 'content_block_start' && event.content_block.type === 'thinking') onPensando();
         else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') { salio = true; onTexto(event.delta.text); }
       }
@@ -196,11 +269,13 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
       reintentos = 0;
     } catch (err) {
       if (signal.aborted) return { motivo: 'frenado', uso };
-      // Unos argumentos que no se pudieron leer ni a medias, o la conexión que
-      // se cortó: la ronda se pide de nuevo, pero solo si todavía no mostró
-      // nada (si no, el texto saldría dos veces). Un error de la API no se
-      // reintenta acá: se explica.
-      if (!conTools || err instanceof Anthropic.APIError || salio || reintentos++ >= 2) throw new Error(explicar(err));
+      // La conexión que se cortó o una saturación pasajera a mitad del stream:
+      // la ronda se pide de nuevo, pero solo si todavía no mostró nada (si no,
+      // el texto saldría dos veces). Lo demás (una llave mala, un pedido mal
+      // armado) fallaría igual: se explica.
+      if (salio || !reintentable(err) || reintentos++ >= 2) throw new Error(explicar(err));
+      await esperar(800 * reintentos, signal);
+      if (signal.aborted) return { motivo: 'frenado', uso };
       continue;
     }
     uso.entrada += message.usage?.input_tokens ?? 0;
@@ -231,17 +306,9 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
     }
     convo.push({ role: 'user', content: resultados });
     sesion.cerrarRonda(usos.map((u) => u.name));
+    colaPuesta = false;
     if (signal.aborted) return { motivo: 'frenado', modelo: message.model, uso };
   }
-}
-
-// Un mensaje del usuario con imágenes adjuntas: los bloques de imagen primero
-// y el texto al final (si no escribió nada, una frase: el contenido no puede
-// ir vacío). Sin imágenes queda como estaba, texto a secas.
-function conAdjuntos(m) {
-  const bloques = (m.images ?? []).map(bloqueDeImagen).filter(Boolean);
-  if (m.role !== 'user' || !bloques.length) return { role: m.role, content: m.content };
-  return { role: 'user', content: [...bloques, { type: 'text', text: String(m.content ?? '').trim() ? m.content : 'Look at this image.' }] };
 }
 
 // El contenido de un tool_result: el texto, o el texto y las imágenes que la

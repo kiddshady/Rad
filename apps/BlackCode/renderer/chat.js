@@ -905,10 +905,20 @@ export function montarChat(el, { router }) {
     // mientras contesta no se manda: lo adjuntado queda en el redactor
     if (c && datos.respondiendo(c.id)) return;
     if (!c) c = datos.crearChat(datos.agenteActual().id);
+    // (lo adjuntado, tal cual, por si el envío no sale)
+    const guardados = adjuntos.guardar();
     area.value = '';
     ajustarAlto();
     if (hilo) hilo.pegado = true;
-    await datos.enviar(c.id, texto, adjuntos.tomar());
+    const salio = await datos.enviar(c.id, texto, adjuntos.tomar()).catch(() => false);
+    // Si no salió, lo escrito y lo adjuntado vuelven al redactor: hasta la
+    // 1.36.0 el campo se vaciaba antes y se perdía (auditoría, 02/12/2026).
+    // Solo si el usuario sigue en ese chat y no empezó otra cosa.
+    if (!salio && datos.chatActual()?.id === c.id) {
+      if (!area.value.trim()) { area.value = texto; ajustarAlto(); }
+      if (!adjuntos.hay()) adjuntos.restaurar(guardados);
+      ponerRedactor();
+    }
   }
 
   redactor.addEventListener('submit', (e) => {
