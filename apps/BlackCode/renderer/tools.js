@@ -158,8 +158,29 @@ export function vistaDe(vista) {
   const caja = h('div', 'dm-permiso-vista');
   if (vista.target) caja.append(h('p', 'dm-permiso-ruta rad-mono', {}, vista.target));
   const frase = (t, tono) => caja.append(h('p', 'dm-permiso-frase', tono ? { 'data-tono': tono } : {}, t));
-  if (vista.mode === 'new') frase(`A new file, ${vista.lines} line${vista.lines === 1 ? '' : 's'}.`);
-  else if (vista.mode === 'append') frase('Adds text to the end of this file.');
+  // las líneas de un diff (un cambio, o lo que tendrá un archivo nuevo)
+  const pintarDiff = () => {
+    const diff = h('div', 'dm-diff rad-mono', { role: 'group', 'aria-label': 'Changes' });
+    for (const [i, tramo] of (vista.hunks ?? []).entries()) {
+      if (i) diff.append(h('div', 'dm-diff-salto', { 'aria-hidden': 'true' }));
+      for (const l of tramo.lines) {
+        diff.append(h('div', 'dm-diff-renglon', { 'data-t': l.t === '+' ? 'mas' : l.t === '-' ? 'menos' : 'igual' },
+          h('span', 'dm-diff-signo', { 'aria-hidden': 'true' }, l.t === ' ' ? '' : l.t), h('span', 'dm-diff-texto', {}, l.s)));
+      }
+    }
+    if (diff.childElementCount) caja.append(diff);
+  };
+  // (un archivo nuevo muestra lo que va a tener: un .cmd en Inicio se
+  // aprobaba viendo solo su ruta)
+  if (vista.mode === 'new') {
+    frase(`A new file, ${vista.lines} line${vista.lines === 1 ? '' : 's'}.`);
+    pintarDiff();
+    if (vista.truncated) frase(`${vista.truncated} more lines are not shown.`);
+  } else if (vista.mode === 'unreadable') {
+    frase(vista.edita
+      ? 'That file exists but could not be read, so this edit will fail.'
+      : `This replaces a file that already exists${typeof vista.bytes === 'number' ? ` (${bytes(vista.bytes)})` : ''} and could not be read to preview the change.`, 'warning');
+  } else if (vista.mode === 'append') frase('Adds text to the end of this file.');
   else if (vista.mode === 'missing') frase('That file does not exist, so this edit will fail.', 'warning');
   else if (vista.mode === 'binary') frase('A binary file: there is nothing to preview.', 'warning');
   else if (vista.mode === 'toobig') frase('The file is too large to preview the change.', 'warning');
@@ -197,15 +218,7 @@ export function vistaDe(vista) {
     frase(`Moves this folder and everything in it to the Recycle Bin: ${vista.partial ? 'more than ' : ''}${vista.files} file${vista.files === 1 ? '' : 's'} in ${vista.dirs} folder${vista.dirs === 1 ? '' : 's'}. It can be restored from there.`);
   } else if (vista.mode === 'diff') {
     frase(vista.changed ? `${vista.added} line${vista.added === 1 ? '' : 's'} added, ${vista.removed} removed.` : 'No change: the file would stay the same.');
-    const diff = h('div', 'dm-diff rad-mono', { role: 'group', 'aria-label': 'Changes' });
-    for (const [i, tramo] of (vista.hunks ?? []).entries()) {
-      if (i) diff.append(h('div', 'dm-diff-salto', { 'aria-hidden': 'true' }));
-      for (const l of tramo.lines) {
-        diff.append(h('div', 'dm-diff-renglon', { 'data-t': l.t === '+' ? 'mas' : l.t === '-' ? 'menos' : 'igual' },
-          h('span', 'dm-diff-signo', { 'aria-hidden': 'true' }, l.t === ' ' ? '' : l.t), h('span', 'dm-diff-texto', {}, l.s)));
-      }
-    }
-    if (diff.childElementCount) caja.append(diff);
+    pintarDiff();
     if (vista.truncated) frase(`${vista.truncated} more changed lines are not shown.`);
   }
   return caja;
@@ -228,7 +241,9 @@ export function abrirPermiso(chatId, pide) {
     vista,
     // con un diff a la vista, los argumentos crudos repiten lo mismo en feo
     pide.vista?.mode === 'diff' || pide.vista?.mode === 'new' || pide.vista?.mode === 'tarea' ? null : (args.childElementCount ? args : null),
-    h('label', 'rad-check', {}, confiar, h('span', 'rad-check-box'), 'Don’t ask again in this chat'));
+    // (sin la casilla cuando no vale: un turno de voz sin «Let voice act» y
+    // un servidor MCP que pregunta siempre preguntan igual, ver chat.cjs)
+    pide.sinConfiar ? null : h('label', 'rad-check', {}, confiar, h('span', 'rad-check-box'), 'Don’t ask again in this chat'));
   wireControls(cuerpo);
 
   let porLaApp = false;

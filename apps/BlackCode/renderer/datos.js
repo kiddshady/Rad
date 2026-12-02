@@ -828,7 +828,7 @@ function alLlegar(ev) {
     avisar('canvas', { chat: chatId, canvas: ev.canvas });
   } else if (ev.tipo === 'confirmar') {
     // (`sub`: la pide un subagente; un número si hay varios trabajando a la vez)
-    r.confirmacion = { callId: ev.callId, name: ev.name, label: ev.label, args: ev.args ?? {}, vista: ev.vista ?? null, sub: ev.sub ?? null };
+    r.confirmacion = { callId: ev.callId, name: ev.name, label: ev.label, args: ev.args ?? {}, vista: ev.vista ?? null, sub: ev.sub ?? null, sinConfiar: ev.sinConfiar === true };
     avisar('confirmar', { chat: chatId });
   } else if (ev.tipo === 'fin') {
     // dónde quedó parado el agente (si hizo `cd`, este chat se movió con él)

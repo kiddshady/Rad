@@ -132,6 +132,7 @@ interfaz = (canal, p) => {
   else if (p.que === 'chat') responder(p.chat === 'c1' ? { ok: true, datos: { chat: { id: 'c1' }, mensajes: [], antes: p.antes } } : { ok: false, status: 404, error: 'That chat does not exist anymore.' });
   else if (p.que === 'crear') responder({ ok: true, datos: { id: 'nuevo' } });
   else if (p.que === 'enviar') responder({ ok: true, datos: { ok: true } });
+  else if (p.que === 'confirmar') responder({ ok: true, datos: { ok: true } });
   else if (p.que === 'borrar') responder(p.chat === 'c1' ? { ok: true, datos: { ok: true } } : { ok: false, status: 404, error: 'That chat does not exist anymore.' });
   else if (p.que === 'canvases') responder({ ok: true, datos: [{ id: 'cv1', agente: p.agente }] });
   else if (p.que === 'canvas') responder(p.canvas === 'cv1' ? { ok: true, datos: { id: 'cv1', contenido: '# hola' } } : { ok: false, status: 404, error: 'That canvas does not exist anymore.' });
@@ -171,6 +172,17 @@ await pedir('POST', '/api/chats/c1/send', { clave, cuerpo: { texto: 'hola', imag
 const env = pedidos.at(-1);
 ok('mandar pasa el texto y solo las imágenes de verdad', env.que === 'enviar' && env.chat === 'c1' && env.texto === 'hola' && env.imagenes.length === 1 && env.imagenes[0].startsWith('data:image/png'), JSON.stringify(env).slice(0, 200));
 ok('un JSON roto da 400', (await pedir('POST', '/api/chats', { clave, crudo: '{roto' })).status === 400);
+// [1.36] el permiso desde el celu dice A QUÉ tarjeta contesta: sin eso, un
+// «Allow» tardío aprobaba la tarjeta siguiente, que era otra tool
+await pedir('POST', '/api/chats/c1/confirm', { clave, cuerpo: { callId: 'call-7', permitir: true, confiar: 'si' } });
+const conf = pedidos.at(-1);
+ok('confirmar pasa el callId, y solo un true es true', conf.que === 'confirmar' && conf.chat === 'c1' && conf.callId === 'call-7' && conf.permitir === true && conf.confiar === false, JSON.stringify(conf));
+{
+  const rend = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'renderer', 'movil.js'), 'utf8');
+  ok('la interfaz rechaza un permiso sin callId (una app del celu vieja) o de otra tarjeta', rend.includes("'Update BlackCode Mobile to answer permissions from the phone.'") && rend.includes("'That permission was already answered. Look at the chat again.'"));
+  const apk = path.join(ROOT, '..', 'BlackCodeMobile', 'app', 'src', 'main', 'assets', 'app', 'movil.js');
+  if (fs.existsSync(apk)) ok('la app del celu manda el callId de la tarjeta que mostró', /const \{ callId \} = hilo\.confirmacion;/.test(fs.readFileSync(apk, 'utf8')) && fs.readFileSync(apk, 'utf8').includes('{ callId, permitir: si }'));
+}
 const colgada = await pedir('POST', '/api/chats/c1/stop', { clave });
 ok('si la interfaz no contesta, 503 (y no se cuelga)', colgada.status === 503, colgada.texto);
 

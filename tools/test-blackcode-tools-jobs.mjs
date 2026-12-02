@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS = path.join(ROOT, 'apps', 'BlackCode', 'main', 'tools');
+const ROOT_APP = path.join(ROOT, 'apps', 'BlackCode');
 const base = require(path.join(TOOLS, 'base.cjs'));
 const motor = require(path.join(TOOLS, 'motor.cjs'));
 const J = require(path.join(TOOLS, 'jobs.cjs'));
@@ -138,6 +139,29 @@ try {
     ok_('configurar ignora lo que no es una función', J.jobs.spawn === spawnReal && J.jobs.killTree === base.killTree && J.jobs.foto === J.fotoProcesos);
     J.configurar({ foto: null });
     t('salvo `foto: null`, que la saca', J.jobs.foto, null);
+  }
+
+  // ═══ [1.36] cada job es del agente que lo arrancó ══════════════════════════
+  seccion('jobs · por agente');
+  {
+    const b = banco();
+    const deZac = b.jobs.start({ command: 'npm run dev', cwd: 'C:\\proj', agente: 'zac' });
+    const deNeo = b.jobs.start({ command: 'npm test', cwd: 'C:\\proj', agente: 'neo' });
+    ok_('el job guarda de qué agente es', deZac.agente === 'zac' && deNeo.agente === 'neo');
+    const lee = async (id, agente) => { try { return await b.jobs.read(id, { agente }); } catch (e) { return `error: ${e.message}`; } };
+    ok_('su agente lo lee', /^\[job j1/.test(await lee('j1', 'zac')));
+    const ajeno = await lee('j1', 'neo');
+    ok_('otro agente no lo encuentra, ni ve que existe', /^error: no background job 'j1'/.test(ajeno) && !ajeno.includes('npm run dev') && ajeno.includes('npm test'), ajeno);
+    ok_('otro agente no lo mata', await b.jobs.kill('j1', { agente: 'neo' }).then(() => false, () => true) && !b.muertos.includes(deZac.pid));
+    ok_('ni le ve el árbol (screen_capture con job)', await b.jobs.arbol('j1', { agente: 'neo' }).then(() => false, () => true));
+    const lista = b.jobs.resumen({ agente: 'zac' });
+    ok_('la lista de cada agente trae solo los suyos', lista.includes('npm run dev') && !lista.includes('npm test'), lista);
+    ok_('una corrida sin agente no ve los de nadie', b.jobs.resumen({ agente: null }) === '' && b.jobs.resumen({ agente: '' }) === '');
+    ok_('sin filtro (la app, al cerrar) los ve todos', b.jobs.resumen().includes('npm run dev') && b.jobs.resumen().includes('npm test'));
+    const idx = fs.readFileSync(path.join(ROOT_APP, 'main', 'tools', 'index.cjs'), 'utf8');
+    ok_('el system prompt de cada agente lista solo sus jobs', idx.includes('trabajos: trabajosVivos(s.run.agente)'));
+    const fuente = fs.readFileSync(path.join(ROOT_APP, 'main', 'tools', 'jobs.cjs'), 'utf8');
+    ok_('los tres runners pasan el agente de la corrida', fuente.includes('agente: run.agente ?? null }); }') && (fuente.match(/agente: run\.agente \?\? null/g) ?? []).length >= 4);
   }
 
   // ═══ Lo del test original, sobre la clase ══════════════════════════════════

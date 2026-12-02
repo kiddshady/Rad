@@ -118,8 +118,14 @@ const PEDIDOS = {
     return { ok: true };
   },
 
-  confirmar({ chat: id, permitir, confiar }) {
-    if (!datos.confirmacion(id)) throw new Fallo(409, 'Nothing is waiting for permission in this chat.');
+  confirmar({ chat: id, callId, permitir, confiar }) {
+    const pendiente = datos.confirmacion(id);
+    if (!pendiente) throw new Fallo(409, 'Nothing is waiting for permission in this chat.');
+    // La respuesta es para UNA tarjeta: si esa ya se contestó (en la PC, por
+    // Telegram, en otro celu) y el agente pidió otra, no se aprueba la nueva sin
+    // haberla visto. Un celu viejo que no manda el callId tiene que actualizarse.
+    if (!callId) throw new Fallo(409, 'Update BlackCode Mobile to answer permissions from the phone.');
+    if (pendiente.callId !== callId) throw new Fallo(409, 'That permission was already answered. Look at the chat again.');
     datos.confirmar(id, permitir === true, confiar === true);
     return { ok: true };
   },

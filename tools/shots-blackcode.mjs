@@ -339,7 +339,7 @@ const SCENES = {
     await sleep(1200);`,
   'llamada-boton': `
     await window.rad.invoke('telefono:simular', { que: 'prender' });
-    datos.ponerAgenteEl(oraculo.id, 'agent_4701m8jvmaqtfbqaqdhv0frvqjq9');
+    datos.ponerAgenteEl(oraculo.id, 'agent_0000demo0000shots0000000000');
     const c = await charla(oraculo, 'Talking out loud', 'Hello');
     await quietos();
     datos.elegirChat(c.id);

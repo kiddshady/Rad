@@ -71,6 +71,21 @@ ok('un remoto por http a otra máquina se rechaza', M.revisar({ nombre: 'a', tip
 ok('…por https vale', M.revisar({ nombre: 'a', tipo: 'remoto', url: 'https://example.com/mcp' }).entrada?.url === 'https://example.com/mcp');
 ok('…y por http a esta PC también', Boolean(M.revisar({ nombre: 'a', tipo: 'remoto', url: 'http://127.0.0.1:9/mcp' }).entrada));
 ok('un encabezado con nombre inválido se rechaza', M.revisar({ nombre: 'a', tipo: 'remoto', url: 'https://e.com', headers: { 'X Y': '1' } }).campo === 'headers');
+// [1.36] «esta PC» es el host entero, no un prefijo
+const porHttp = (u) => Boolean(M.revisar({ nombre: 'a', tipo: 'remoto', url: u }).entrada);
+ok('http a localhost, 127.x y [::1] vale', porHttp('http://localhost:3000/mcp') && porHttp('http://127.0.0.1/mcp') && porHttp('http://127.10.20.30:8/mcp') && porHttp('http://[::1]:9/mcp'));
+ok('…pero no a un dominio que empieza igual', !porHttp('http://localhost.ejemplo.com/mcp') && !porHttp('http://127.0.0.1.nip.io/mcp') && !porHttp('http://127evil.com/mcp'));
+ok('esDeEstaPc mira el hostname entero', M.esDeEstaPc('localhost') && M.esDeEstaPc('LOCALHOST') && !M.esDeEstaPc('localhost.') && !M.esDeEstaPc('127.0.0') && !M.esDeEstaPc(''));
+// [1.36] un salto de línea en el valor de un header partía el pedido
+ok('un encabezado con un salto de línea en el valor se rechaza', M.revisar({ nombre: 'a', tipo: 'remoto', url: 'https://e.com', headers: { Authorization: 'Bearer x\r\nX-Otro: y' } }).campo === 'headers');
+ok('…y una variable con un NUL, también', M.revisar({ nombre: 'a', tipo: 'local', comando: 'npx', env: { A: 'x\u0000y' } }).campo === 'env');
+// [1.36] el error de conexión se guarda y se muestra: sin el token adentro
+{
+  const secretos = { headers: { Authorization: 'Bearer sk-abcdef123456' }, env: { API_KEY: 'clave-secreta-9' } };
+  const limpio = M.sinSecretos('401 for Bearer sk-abcdef123456; token sk-abcdef123456 rejected; env clave-secreta-9', secretos);
+  ok('sinSecretos saca el header entero, el token solo y la variable', !limpio.includes('sk-abcdef123456') && !limpio.includes('clave-secreta-9') && limpio.includes('[secret]'), limpio);
+  ok('…y sin secretos deja el texto como está', M.sinSecretos('nada que ver', null) === 'nada que ver' && M.sinSecretos('abc', { headers: { A: 'ab' } }) === 'abc');
+}
 {
   const r = M.revisar({ nombre: '  Uno  ', tipo: 'local', comando: 'npx', args: ['-y', 3, null, {}], env: { A: null, B: 'b' } });
   ok('nace preguntando y activo', r.entrada.preguntar === true && r.entrada.activo === true && r.entrada.nombre === 'Uno');

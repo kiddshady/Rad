@@ -416,6 +416,31 @@ try {
   t('un canvas que no existe se avisa', canvasPreview({ action: 'edit', id: 'no-existe' }).mode, 'gone');
   t('sin id no hay preview', canvasPreview({ action: 'edit' }), null);
 
+  // [1.36] un canvas sin chat (el suyo se borró) o una corrida sin chat (una
+  // tarea programada): editar y reescribir miraban solo el chat, así que
+  // cualquier agente tocaba el canvas huérfano de otro
+  seccion('editar un canvas sin chat');
+  {
+    canvas.configurar({ agenteDeChat: (chat) => ({ 'chat-zac': 'zac', 'chat-mat': 'mat' })[chat] ?? null });
+    const deZac = store.create({ conversationId: 'chat-zac', agentId: 'zac', title: 'de Zac', content: 'hola\n' });
+    store.orphanConversation('chat-zac', 'zac');
+    const deNadie = store.create({ conversationId: 'chat-x', title: 'de nadie', content: 'hola\n' });
+    store.orphanConversation('chat-x');
+    const corrida = (agente, convo) => ({ ...hacerRun(convo), agente });
+    const noEsta = (s, id) => s === `error: canvas not found: ${id}`;
+    ok_('otro agente no edita el huérfano de Zac', noEsta(await runCanvas(corrida('mat', 'chat-mat'), { action: 'edit', id: deZac.id, edits: [{ old: 'hola', new: 'chau' }] }), deZac.id));
+    ok_('…ni lo reescribe', noEsta(await runCanvas(corrida('mat', 'chat-mat'), { action: 'update', id: deZac.id, content: 'otro' }), deZac.id) && store.get(deZac.id).content === 'hola\n');
+    ok_('…ni desde una corrida sin chat', noEsta(await runCanvas(corrida('mat', null), { action: 'update', id: deZac.id, content: 'otro' }), deZac.id));
+    ok_('…y su tarjeta no lo muestra', canvasPreview({ action: 'update', id: deZac.id, content: 'x' }, corrida('mat', 'chat-mat')).mode === 'gone');
+    ok_('Zac sí lo edita', /updated to version/.test(await runCanvas(corrida('zac', 'chat-zac'), { action: 'update', id: deZac.id, content: 'nuevo\n' })) && store.get(deZac.id).content === 'nuevo\n');
+    ok_('…y su tarjeta lo muestra', canvasPreview({ action: 'update', id: deZac.id, content: 'x' }, corrida('zac', 'chat-zac')).mode === 'diff');
+    ok_('el huérfano viejo, sin dueño, sigue siendo de todos', /updated to version/.test(await runCanvas(corrida('mat', 'chat-mat'), { action: 'update', id: deNadie.id, content: 'x' })) && canvasPreview({ action: 'update', id: deNadie.id, content: 'y' }, corrida('mat', 'chat-mat')).mode === 'diff');
+    const delChat = store.create({ conversationId: 'chat-mat', agentId: 'mat', title: 'del chat de Mat', content: 'a\n' });
+    ok_('uno con chat se edita desde su chat, no desde otro del mismo agente', /updated to version/.test(await runCanvas(corrida('mat', 'chat-mat'), { action: 'update', id: delChat.id, content: 'b\n' })) && noEsta(await runCanvas(corrida('mat', 'chat-mat2'), { action: 'update', id: delChat.id, content: 'c\n' }), delChat.id));
+    store.remove(deZac.id); store.remove(deNadie.id); store.remove(delChat.id);
+    canvas.configurar({ agenteDeChat: null });
+  }
+
   seccion('el bloque del system prompt');
   const block = canvas.canvasBlock('chat-A');
   ok_('lista los canvas abiertos', block.includes('Open canvases') && block.includes(newId), block.slice(0, 120));

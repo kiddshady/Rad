@@ -376,7 +376,9 @@ function wire(rad, { llave }) {
     const anotar = (que) => fs.promises.appendFile(abiertos, `${que}\n`);
     herramientas.iniciar({
       carpeta: taller,
-      reservada: rad.store.dir,
+      // (lo reservado es la carpeta entera de la app, no solo sus documentos;
+      // en el humo el taller vive adentro y es del agente)
+      reservada: path.dirname(rad.store.dir), permitidas: [taller],
       alProducir,
       ...paraElCanvas,
       ...paraElNavegador,
@@ -399,7 +401,7 @@ function wire(rad, { llave }) {
     const carpeta = path.join(path.dirname(rad.store.dir), 'tools');
     fs.mkdirSync(carpeta, { recursive: true });
     const { desktopCapturer, screen } = require('electron');
-    herramientas.iniciar({ carpeta, reservada: rad.store.dir, alProducir, trash: (ruta) => shell.trashItem(ruta), shell, capturador: desktopCapturer, pantallas: screen, ...paraElCanvas, ...paraElNavegador, ...paraLaBusqueda, ...paraLosSubagentes, ...paraLaMemoria, ...paraLasImagenes, ...paraMcp, ...paraLasTareas, abrirAfuera: (u) => shell.openExternal(u) });
+    herramientas.iniciar({ carpeta, reservada: path.dirname(rad.store.dir), alProducir, trash: (ruta) => shell.trashItem(ruta), shell, capturador: desktopCapturer, pantallas: screen, ...paraElCanvas, ...paraElNavegador, ...paraLaBusqueda, ...paraLosSubagentes, ...paraLaMemoria, ...paraLasImagenes, ...paraMcp, ...paraLasTareas, abrirAfuera: (u) => shell.openExternal(u) });
     herramientas.setCwd(rad.store.read(DOC_TOOLS)?.carpeta);
   }
   // Al salir, lo que quedó corriendo en segundo plano se mata.
@@ -810,7 +812,11 @@ function wire(rad, { llave }) {
         ...(pedido.telefono ? { telefono: { actuar: false } } : {}),
         // (las tools de un servidor MCP con «preguntar» piden permiso también en automático)
         // …y agendar o borrar una tarea pide permiso SIEMPRE: ni el modo automático ni «no preguntar más en este chat» lo saltean
-        confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || ((pedido.modo !== 'auto' || mcp.pregunta(name)) && !confiados.has(pedido.chat)),
+        // «No preguntar más en este chat» tampoco saltea a un servidor MCP que
+        // pregunta antes de cada llamada, ni el manual de un turno de voz sin
+        // «Let voice act»: el chat de voz se reusa media hora y lo dicho cerca
+        // del Echo (o un video) corría tools sin tarjeta (auditoría, 02/12/2026).
+        confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || mcp.pregunta(name) || (pedido.modo !== 'auto' && (pedido.voz || !confiados.has(pedido.chat))),
         // los runners avisan sin saber su callId: se lo pone la corrida
         notify(canal, datos) {
           const callId = datos.callId ?? this._callId;
@@ -826,6 +832,9 @@ function wire(rad, { llave }) {
         async confirm(name, args, callId, quien = null) {
           if (control.signal.aborted) return 'abort';
           const vista = await herramientas.vistaPrevia(sesion.run, name, args);
+          // (un Stop mientras se armaba el diff: la tarjeta ya no se muestra,
+          // si no un Allow corría la tool con el turno frenado)
+          if (control.signal.aborted) return 'abort';
           return new Promise((resolve) => {
             const alFrenar = () => { pendientes.delete(callId); resolve('abort'); };
             control.signal.addEventListener('abort', alFrenar, { once: true });
@@ -834,7 +843,7 @@ function wire(rad, { llave }) {
               pendientes.delete(callId);
               resolve(permitir);
             });
-            avisar('confirmar', { callId, name, label: String(name).startsWith('mcp_') ? '' : herramientas.argsDigest(name, args), args: recortar(args), vista, ...(quien?.sub ? { sub: quien.sub } : {}) });
+            avisar('confirmar', { callId, name, label: String(name).startsWith('mcp_') ? '' : herramientas.argsDigest(name, args), args: recortar(args), vista, ...(quien?.sub ? { sub: quien.sub } : {}), ...(pedido.voz || mcp.pregunta(name) ? { sinConfiar: true } : {}) });
           });
         },
       });

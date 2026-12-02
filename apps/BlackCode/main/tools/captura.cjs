@@ -100,7 +100,7 @@ function rankearVentanas(fuentes, quiere) {
 // forma de saber cuál es la suya. Devuelve { src, que } o { error, fatal } —
 // fatal es lo que no se arregla esperando (el job no existe o ya terminó).
 const CAPTURA_ESPERA_MAX = 30;
-async function buscarVentana({ quiere, job, pid }) {
+async function buscarVentana({ quiere, job, pid, agente }) {
   // sin miniaturas: acá solo se elige; la foto la saca capturarVentana
   const fuentes = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
   if (job || pid) {
@@ -108,7 +108,7 @@ async function buscarVentana({ quiere, job, pid }) {
     let de;
     if (job) {
       let r;
-      try { r = await agentJobs.arbol(job); } catch (err) { return { fatal: true, error: err.message }; }
+      try { r = await agentJobs.arbol(job, { agente }); } catch (err) { return { fatal: true, error: err.message }; }
       if (r.job.fin) return { fatal: true, error: `job ${r.job.id} is not running: ${agentJobs.estado(r.job)}` };
       arbol = r.arbol;
       de = `job ${r.job.id}`;
@@ -196,7 +196,7 @@ async function runScreenCapture(run, { window: ventana, display, region, job, pi
       const hasta = Date.now() + seg * 1000;
       let r;
       for (;;) {
-        r = await buscarVentana({ quiere, job: jobId, pid: elPid });
+        r = await buscarVentana({ quiere, job: jobId, pid: elPid, agente: run.agente ?? null });
         if (r.src || r.fatal || Date.now() >= hasta || run.ac?.signal?.aborted) break;
         await new Promise((res) => setTimeout(res, 700));
       }

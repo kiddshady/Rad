@@ -819,6 +819,35 @@ try {
     check(out.startsWith('error: web search failed: ') && Date.now() - t0 < 1000 && requests.length === 1, `web_search: Stop no cortó el pedido: ${corto(out)}`);
   }
 
+  // ═══ [1.36] el cuerpo tiene tope: una URL sin fin no llena la memoria ═════
+  {
+    // un stream que no termina nunca: 64 KB por pedazo, para siempre
+    let pedazos = 0;
+    let cancelado = false;
+    const sinFin = () => new ReadableStream({
+      pull(c) { pedazos++; c.enqueue(new Uint8Array(64 * 1024).fill(97)); },
+      cancel() { cancelado = true; },
+    });
+    const conStream = (status = 200, tipo = 'text/plain') => {
+      globalThis.fetch = async () => new Response(sinFin(), { status, headers: { 'content-type': tipo } });
+    };
+    const r = await web.leerCuerpo(new Response(sinFin()), 1 << 20);
+    check(r.cortado === true && r.buf.length === 1 << 20 && cancelado, `leerCuerpo corta en el tope y cancela el stream (${r.buf.length}, cancelado ${cancelado})`);
+    const chico = await web.leerCuerpo(new Response('hola'));
+    check(chico.cortado === false && chico.buf.toString() === 'hola', 'leerCuerpo con un cuerpo chico lo trae entero');
+    igual(web.BODY_MAX_BYTES, 10 << 20, 'el tope es de 10 MB');
+
+    pedazos = 0; cancelado = false;
+    conStream();
+    const f = await runners.fetch(hacerRun(), { url: 'https://ejemplo.com/infinito' });
+    check(/only the first 10 MB/.test(f) && cancelado && pedazos <= 170, `fetch sobre un stream sin fin termina y lo dice (${pedazos} pedazos): ${corto(f)}`);
+
+    pedazos = 0; cancelado = false;
+    conStream();
+    const h = await http({ url: 'https://api.ejemplo.com/infinito' });
+    check(/only the first 10 MB were downloaded/.test(h) && cancelado && pedazos <= 170, `http_request sobre un stream sin fin termina y lo dice (${pedazos} pedazos): ${corto(h)}`);
+  }
+
   // ═══ el nombre de la otra app no llega al modelo ══════════════════════════
   {
     conSecretos();

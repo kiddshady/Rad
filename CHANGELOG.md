@@ -1,5 +1,47 @@
 # Changelog
 
+## BlackCode 1.36.0 (2026-12-02): permisos y seguridad
+
+El lote A de la auditoría funcional del 02/12/2026: lo que un agente podía hacer
+sin que la tarjeta de permiso lo dijera, o sin tarjeta.
+
+- **Rutas de red y de dispositivo, afuera.** Ninguna tool toma una ruta que
+  empiece con `\\` o `//`: un `\\?\C:\…` salía de la carpeta vedada (la
+  comparación no la reconocía) y un `\\.\pipe\…` o un servidor que no contesta
+  colgaba la app. Se rechaza antes de la tarjeta, como la carpeta de la app.
+- **La carpeta vedada es la de la app entera**, no solo `data`: también los
+  canvas, las notas, la base de `db_query` y las cookies del navegador. Quedan
+  para el agente sus imágenes (`tools\images`) y el taller de `run_code`.
+- **SQLite sin ATTACH ni VACUUM INTO.** Abrían o creaban otro archivo por
+  debajo de la guardia de rutas. Los niega el authorizer de SQLite; el VACUUM
+  común sigue andando.
+- **Cada agente con lo suyo.** Los procesos de fondo (`job_*`, y el
+  `screen_capture` de un job), las tareas programadas (`schedule list` y
+  `delete`) y los canvas que quedaron sin chat: otro agente no los ve ni los
+  toca. Un canvas huérfano sin dueño sigue siendo de todos.
+- **«Don’t ask again in this chat» ya no saltea** un servidor MCP puesto en
+  «Ask before each call» ni la voz en modo manual; esas tarjetas no ofrecen la
+  casilla (ni el botón «Always in this chat» en Telegram).
+- **Una tarjeta aprueba solo lo que mostró.** Los botones de Telegram llevan
+  una marca al azar por tarjeta (el «Allow» de un arranque anterior aprobaba la
+  primera tarjeta nueva); el celu contesta con el id de la llamada (una
+  respuesta tardía aprobaba la tarjeta siguiente); y un Stop mientras la tarjeta
+  espera frena la tool aunque después llegue un sí.
+- **La tarjeta de fs_write no miente.** Un archivo que existe y no se puede leer
+  ya no se anuncia como «A new file»; una carpeta, tampoco. Y un archivo nuevo
+  muestra lo que va a tener, renglón por renglón (un `.cmd` en Inicio se
+  aprobaba viendo solo su ruta).
+- **fetch y http_request bajan hasta 10 MB** del cuerpo y lo dicen: una URL que
+  devuelve gigas o un stream sin fin llenaba la memoria.
+- **MCP:** http sin cifrar solo para `localhost`, `127.x.x.x` y `[::1]` enteros
+  (`localhost.ejemplo.com` pasaba); un header con un salto de línea se rechaza;
+  y el error de conexión ya no guarda el token.
+- `tools/shots-blackcode.mjs` usa un ID de agente de ElevenLabs inventado.
+
+Cada arreglo tiene su test, y cada test se probó al revés: con el arreglo
+deshecho, falla. BlackCode Mobile tiene que actualizarse para contestar
+permisos desde el celu (manda el id de la llamada).
+
 ## BlackCode 1.35.1 (2026-12-01): los íconos de las tools con el trazo de la app
 
 La decisión 1 de la auditoría estética. Los íconos de las filas de tools vienen

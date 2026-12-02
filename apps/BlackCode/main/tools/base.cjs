@@ -129,7 +129,7 @@ function cwdDe(run) {
 // eso no lo frena una lista de carpetas. Esto cuida que tener MENOS que eso
 // no alcance para dárselo.)
 let reservada = null;
-const RESERVADA = "that path is inside BlackCode's own data folder (its settings, agents, chats and keys), which tools cannot read or change";
+const RESERVADA = "that path is inside BlackCode's own data folder (its settings, agents, chats, keys, canvases, notes and browser data), which tools cannot read or change";
 const parejo = (s) => (process.platform === 'win32' ? s.toLowerCase() : s);
 /** El camino de verdad de una ruta: sin junctions, enlaces ni nombres cortos
  *  (FRANCI~1), hasta donde exista; lo que todavía no existe queda como vino. */
@@ -146,10 +146,33 @@ function caminoReal(p) {
   }
 }
 const adentro = (base, ruta) => { const r = path.relative(base, ruta); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
-function setReservada(dir) { reservada = dir ? parejo(caminoReal(dir)) : null; }
+// Lo reservado es la carpeta ENTERA de la app (userData: los documentos, la
+// carpeta `tools` con canvas.db, notes.db, agent.db y el historial del
+// navegador, y `Partitions` con sus cookies), salvo lo que la app deja a la
+// vista a propósito (`permitidas`: las imágenes generadas y el taller de
+// run_code, que el agente tiene que poder abrir o copiar). Hasta la 1.35.1 era
+// solo `data`, y la auditoría del 02/12/2026 encontró que un fs_read o un
+// sqlite_query llegaban a los canvas de todos los agentes y al historial.
+let permitidas = [];
+function setReservada(dir, { permitidas: libres = [] } = {}) {
+  reservada = dir ? parejo(caminoReal(dir)) : null;
+  permitidas = reservada ? libres.filter(Boolean).map((p) => parejo(caminoReal(p))) : [];
+}
 const getReservada = () => reservada;
-/** ¿Esa ruta está en la carpeta de la app (o es la carpeta)? */
-const esDeLaApp = (abs) => Boolean(reservada) && adentro(reservada, parejo(caminoReal(abs)));
+/** Una ruta de red o de dispositivo (\\servidor\…, \\?\…, \\.\pipe\…, //…).
+ *  Ninguna tool las toma: una UNC a la propia PC (\\localhost\C$\…) esquivaba
+ *  la reservada, una a un host que no contesta congelaba el proceso ~20 s
+ *  antes de la tarjeta (y a uno que contesta le mandaba el hash NTLM de
+ *  Windows), y un pipe colgaba fs_read para siempre. */
+const esDeRed = (p) => /^[\\/]{2}/.test(String(p));
+/** ¿Esa ruta está en la carpeta de la app (o es la carpeta)? Una de red o de
+ *  dispositivo cuenta como de la app: no se puede saber adónde va. */
+const esDeLaApp = (abs) => {
+  if (!reservada) return false;
+  if (esDeRed(abs)) return true;
+  const real = parejo(caminoReal(abs));
+  return adentro(reservada, real) && !permitidas.some((p) => adentro(p, real));
+};
 /** ¿Esa ruta CONTIENE a la carpeta de la app? (borrar o mover eso se la lleva puesta) */
 const contieneLoDeLaApp = (abs) => Boolean(reservada) && adentro(parejo(caminoReal(abs)), reservada);
 
@@ -157,8 +180,12 @@ const contieneLoDeLaApp = (abs) => Boolean(reservada) && adentro(parejo(caminoRe
  *  `path.resolve(persistentCwd, …)` que estaban repartidos por cada runner.
  *  Tira si la ruta cae en la carpeta de la app: pasan por acá todas las tools
  *  que toman una ruta, así que es el único lugar donde hay que cuidarlo. */
+const DE_RED = 'that is a network or device path (\\\\server\\…, \\\\?\\…, \\\\.\\…): tools only take paths on this PC\'s drives, like C:\\…';
 const resolverEn = (run, p) => {
+  // antes de cualquier syscall: un realpath sobre una UNC ya sale a la red
+  if (esDeRed(p)) throw Object.assign(new Error(DE_RED), { code: 'DE_RED' });
   const abs = path.resolve(cwdDe(run), String(p));
+  if (esDeRed(abs)) throw Object.assign(new Error(DE_RED), { code: 'DE_RED' });
   if (esDeLaApp(abs)) throw Object.assign(new Error(RESERVADA), { code: 'RESERVADA' });
   return abs;
 };
@@ -223,6 +250,8 @@ function killTree(child) {
 function resolveCwd(run, cwd) {
   if (!cwd || !String(cwd).trim()) return cwdDe(run);
   const abs = path.resolve(cwdDe(run), String(cwd));
+  // (un existsSync sobre una UNC que no contesta congela el main ~20 s)
+  if (esDeRed(cwd) || esDeRed(abs)) throw Object.assign(new Error(DE_RED), { code: 'DE_RED' });
   if (!fs.existsSync(abs)) throw new Error(`cwd does not exist: ${abs}`);
   // TIENE que ser un directorio. Sin este chequeo, un `cwd` que apuntaba a un
   // archivo pasaba `existsSync` y se guardaba en `persistentCwd`, que es
@@ -250,5 +279,5 @@ function setCwd(dir) {
 module.exports = {
   atomicWriteText, SHELL_MAX_CHARS, SHELL_MAX_TIMEOUT, cwdDe, resolverEn, truncateOut,
   boundedSink, killTree, resolveCwd, getCwd, setCwd,
-  setReservada, getReservada, esDeLaApp, contieneLoDeLaApp, caminoReal, RESERVADA,
+  setReservada, getReservada, esDeLaApp, contieneLoDeLaApp, caminoReal, RESERVADA, esDeRed, DE_RED,
 };

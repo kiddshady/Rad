@@ -29,6 +29,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
@@ -398,6 +399,32 @@ async function probarEdit() {
   p = await preview('fs_write', { path: 'bin.dat', content: 'texto' });
   t('un archivo binario no finge un diff', p.mode, 'binary');
 
+  // [1.36] un archivo nuevo enseña lo que va a tener, no solo cuántas líneas
+  p = await preview('fs_write', { path: 'nuevo2.js', content: 'uno\ndos\n' });
+  ok_('un archivo nuevo trae su contenido como diff', p.mode === 'new' && Array.isArray(p.hunks) && p.hunks.length > 0 && JSON.stringify(p.hunks).includes('dos'), JSON.stringify(p));
+  fs.mkdirSync(path.join(TMP, 'una-carpeta'), { recursive: true });
+  p = await preview('fs_write', { path: 'una-carpeta', content: 'x' });
+  t('escribir sobre una carpeta falla en la tarjeta, no dice «archivo nuevo»', p.mode, 'fail');
+  ok_('  y el runner tampoco la pisa', /not a regular file/.test(String(await runners.fs_write(run, { path: 'una-carpeta', content: 'x' }))) && fs.statSync(path.join(TMP, 'una-carpeta')).isDirectory());
+  // un archivo que existe pero no se puede leer: antes la tarjeta decía «A new file»
+  const cerrado = path.join(TMP, 'cerrado.txt');
+  fs.writeFileSync(cerrado, 'secreto\n');
+  const quien = process.env.USERNAME;
+  let sinLectura = false;
+  if (process.platform === 'win32' && quien) {
+    try {
+      execFileSync('icacls', [cerrado, '/deny', `${quien}:(R)`], { stdio: 'ignore' });
+      try { fs.readFileSync(cerrado); } catch { sinLectura = true; }
+    } catch { /* sin icacls: no se prueba */ }
+  }
+  if (sinLectura) {
+    p = await preview('fs_write', { path: 'cerrado.txt', content: 'otro' });
+    ok_('un archivo que existe y no se lee NO se anuncia como nuevo', p.mode === 'unreadable' && p.edita === false, JSON.stringify(p));
+    p = await preview('fs_edit', { path: 'cerrado.txt', edits: [{ old: 'a', new: 'b' }] });
+    ok_('  y un fs_edit sobre él avisa que va a fallar', p.mode === 'unreadable' && p.edita === true, JSON.stringify(p));
+    try { execFileSync('icacls', [cerrado, '/remove:d', quien], { stdio: 'ignore' }); } catch { /* */ }
+  } else console.warn('  (sin un archivo ilegible a mano: la tarjeta «unreadable» no se probó)');
+
   t('una tool que no escribe no tiene preview', await preview('shell_exec', { command: 'dir' }), null);
   t('sin path tampoco', await preview('fs_write', { content: 'x' }), null);
 }
@@ -708,9 +735,39 @@ try {
   const porSqlite = await (async () => { try { return String(await sqlite.runners.sqlite_query(run, { db: path.join(deLaApp, 'x.db'), sql: 'select 1' })); } catch (e) { return `error: ${e.message}`; } })();
   ok_('sqlite_query no abre una base ahí', vedado(porSqlite), porSqlite);
   const motorFuente = fs.readFileSync(path.join(TOOLS, 'motor.cjs'), 'utf8');
-  ok_('el motor la rechaza ANTES de pedir permiso', motorFuente.includes("if (err?.code === 'RESERVADA') throw err;") && motorFuente.includes('if (!rechazo) { try { congelarRutas(run, name, args); } catch (err) { rechazo = `error: ${String(err?.message || err)}`; } }'));
+  ok_('el motor la rechaza ANTES de pedir permiso', motorFuente.includes("if (err?.code === 'RESERVADA' || err?.code === 'DE_RED') throw err;") &&motorFuente.includes('if (!rechazo) { try { congelarRutas(run, name, args); } catch (err) { rechazo = `error: ${String(err?.message || err)}`; } }'));
   const chatFuente = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'main', 'chat.cjs'), 'utf8');
-  ok_('la app les dice a las tools cuál es su carpeta, también en el humo', (chatFuente.match(/reservada: rad\.store\.dir/g) ?? []).length === 2);
+  ok_('la app les dice a las tools cuál es su carpeta (la de la app entera, no solo data), también en el humo', (chatFuente.match(/reservada: path\.dirname\(rad\.store\.dir\)/g) ?? []).length === 2);
+  const indexFuente = fs.readFileSync(path.join(TOOLS, 'index.cjs'), 'utf8');
+  ok_('…y le deja al agente sus imágenes y el taller de run_code', indexFuente.includes("path.join(carpeta, 'images'), path.join(carpeta, 'code-workspace')"));
+
+  // [1.36] la carpeta entera de la app: también tools\ (canvas.db, notes.db,
+  // agent.db) y Partitions (las cookies del navegador), salvo lo que es del agente
+  const app = fresh('bc-app-');
+  const herr = path.join(app, 'tools');
+  fs.mkdirSync(path.join(herr, 'images'), { recursive: true });
+  fs.mkdirSync(path.join(app, 'Partitions'), { recursive: true });
+  fs.writeFileSync(path.join(herr, 'canvas.db'), 'x');
+  fs.writeFileSync(path.join(herr, 'images', 'foto.png'), 'png');
+  fs.writeFileSync(path.join(app, 'Partitions', 'Cookies'), 'c');
+  base.setReservada(app, { permitidas: [path.join(herr, 'images'), path.join(herr, 'code-workspace')] });
+  ok_('los canvas y las notas de la app no se leen', vedado(await pedir('fs_read', { paths: [path.join(herr, 'canvas.db')] })));
+  ok_('las cookies del navegador tampoco', vedado(await pedir('fs_read', { paths: [path.join(app, 'Partitions', 'Cookies')] })));
+  ok_('las imágenes que generó el agente sí', (await pedir('fs_read', { paths: [path.join(herr, 'images')] })).includes('foto.png'));
+  ok_('…pero una ruta que sale de images con .. no', vedado(await pedir('fs_read', { paths: [path.join(herr, 'images', '..', 'canvas.db')] })));
+
+  // [1.36] las rutas de red y de dispositivo: \\servidor\…, \\?\…, \\.\pipe\…
+  // salían de la carpeta vedada (\\?\C:\…\data no es C:\…\data para la
+  // comparación), y un pipe o un servidor que no contesta colgaba la app
+  const deRed = (salida) => /^error: /.test(salida) && /network or device path/.test(salida);
+  const largo = `\\\\?\\${path.join(app, 'tools', 'canvas.db')}`;
+  ok_('una ruta \\\\?\\ a la carpeta de la app se rechaza', deRed(await pedir('fs_read', { paths: [largo] })), await pedir('fs_read', { paths: [largo] }));
+  ok_('un pipe se rechaza sin colgarse', deRed(await pedir('fs_read', { paths: ['\\\\.\\pipe\\blackcode-test'] })));
+  ok_('una carpeta compartida de otra PC se rechaza', deRed(await pedir('fs_write', { path: '\\\\servidor-que-no-existe\\c$\\x.txt', content: 'x' })));
+  ok_('…con barras al derecho también', deRed(await pedir('fs_read', { paths: ['//servidor-que-no-existe/share/x.txt'] })));
+  ok_('y como cwd de un comando, también', (() => { try { base.resolveCwd(run, '\\\\servidor-que-no-existe\\share'); return false; } catch (e) { return e.code === 'DE_RED'; } })());
+  ok_('esDeRed reconoce lo que es y lo que no', base.esDeRed('\\\\a\\b') && base.esDeRed('//a/b') && !base.esDeRed('C:\\a') && !base.esDeRed('a\\b'));
+  base.setReservada(deLaApp);
   // sin carpeta reservada (un test, una app que no la pasa) no se veda nada
   base.setReservada(null);
   ok_('sin carpeta reservada no se veda nada', (await pedir('fs_read', { paths: [agentes] })).includes('Zac'));

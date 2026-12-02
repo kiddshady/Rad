@@ -106,7 +106,7 @@ export function montarTelegram() {
     if (!pide || tarjetas.get(chat) === pide.callId) return;
     tarjetas.set(chat, pide.callId);
     const a = datos.agente(datos.chat(chat)?.agente);
-    window.rad.invoke('telegram:permiso', { chat, callId: pide.callId, agente: a?.nombre ?? 'BlackCode', name: pide.name, label: pide.label, args: pide.args }).catch(() => {});
+    window.rad.invoke('telegram:permiso', { chat, callId: pide.callId, agente: a?.nombre ?? 'BlackCode', name: pide.name, label: pide.label, args: pide.args, sinConfiar: pide.sinConfiar === true }).catch(() => {});
   });
   // Terminó un turno: si era de Telegram, la respuesta vuelve allá; y si había un mensaje esperando, sale.
   datos.on('turno', async (t) => {

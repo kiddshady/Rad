@@ -37,6 +37,10 @@ function specDe(a = {}) {
   if (a.kind === 'once') return a.at !== undefined && a.at !== null && a.at !== '' ? { kind: 'once', a: a.at } : { kind: 'once', minutos: a.minutes_from_now };
   return { kind: a.kind };
 }
+// Un agente ve y borra solo las tareas que corre él: las de otro agente no
+// existen para él (ni para listarlas ni para borrarlas).
+const suya = (run, t) => !!run?.agente && t?.agente === run.agente;
+
 const accionDe = (a) => (a?.action === 'list' || a?.action === 'delete' ? a.action : 'create');
 
 async function runSchedule(run, a = {}) {
@@ -46,8 +50,8 @@ async function runSchedule(run, a = {}) {
 
   if (accion === 'list') {
     run.notify('tool:activity', { reqId: run.reqId, kind: 'schedule', label: 'list' });
-    const l = T.lista();
-    if (!l.length) return 'No tasks are scheduled.';
+    const l = T.lista().filter((t) => suya(run, t));
+    if (!l.length) return 'You have no scheduled tasks.';
     return `Scheduled tasks:\n${l.map((t) => `- ${t.id} · "${t.titulo}" · ${t.cuando} · agent ${nombreDe(t.agente)} · ${!t.activa ? (t.spec.kind === 'once' && t.corridas ? 'done' : 'paused') : `next run ${fecha(t.proxima)}`}${t.actuar ? ' · allowed to act' : ' · read-only'}`).join('\n')}`;
   }
 
@@ -55,7 +59,7 @@ async function runSchedule(run, a = {}) {
     const id = String(a.id ?? '').trim();
     if (!id) return 'error: id is required to delete a task. Call schedule with action "list" to see the ids';
     const tarea = T.buscar(id);
-    if (!tarea) return `error: there is no task ${JSON.stringify(id)}. Call schedule with action "list" to see the ids`;
+    if (!suya(run, tarea)) return `error: you have no task ${JSON.stringify(id)}. Call schedule with action "list" to see the ids`;
     run.notify('tool:activity', { reqId: run.reqId, kind: 'schedule', label: tarea.titulo });
     await T.quitar(id);
     try { deps.alBorrar(tarea); } catch { /* el aviso no tumba la tool */ }
@@ -80,7 +84,7 @@ function vista(run, a = {}) {
   if (!T || accion === 'list') return null;
   if (accion === 'delete') {
     const tarea = T.buscar(String(a.id ?? '').trim());
-    return tarea
+    return suya(run, tarea)
       ? { mode: 'tarea', accion: 'delete', titulo: tarea.titulo, cuando: describir(tarea.spec), agente: nombreDe(tarea.agente) }
       : { mode: 'fail', error: 'There is no task with that id.' };
   }

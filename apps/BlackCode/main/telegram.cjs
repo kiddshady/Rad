@@ -32,6 +32,7 @@
 // telegram.mjs lo prueba con node pelado contra main/telegram-simulado.cjs).
 // `wire` lo une con la app.
 
+const crypto = require('node:crypto');
 const path = require('node:path');
 const formato = require('./telegram-formato.cjs');
 
@@ -537,7 +538,11 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
   rad.handle('telegram:avisar', async (r) => ({ ok: (await responder(String(r?.texto ?? ''))) !== null }));
 
   // ---------- Los permisos, con botones ----------
-  const permisos = new Map(); // serie → { chat (de BlackCode), callId, mensaje, html, cerrado }
+  // serie-marca → { chat (de BlackCode), callId, mensaje, html, cerrado }.
+  // La marca es al azar por tarjeta: con la serie sola, que arranca de cero en
+  // cada arranque, el «Allow» de una tarjeta vieja (de antes de reiniciar)
+  // aprobaba la primera tarjeta nueva, que era otra tool (auditoría, 02/12/2026).
+  const permisos = new Map();
   let serie = 0;
   const resumenArgs = (args) => {
     if (!args || typeof args !== 'object') return '';
@@ -551,10 +556,11 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
     const callId = String(p?.callId ?? '');
     // (la misma tarjeta no se manda dos veces)
     for (const x of permisos.values()) if (x.callId === callId && !x.cerrado) return { ok: true };
-    const n = ++serie;
+    const n = `${++serie}-${crypto.randomBytes(4).toString('hex')}`;
     const args = resumenArgs(p?.args);
     const html = `<b>${formato.escapar(String(p?.agente ?? 'BlackCode'))} needs your permission</b>\n${formato.escapar(String(p?.label || p?.name || ''))}${args ? `\n<pre>${formato.escapar(args)}</pre>` : ''}`;
-    const botones = [[{ text: 'Allow', callback_data: `p:${n}:a` }, { text: 'Always in this chat', callback_data: `p:${n}:t` }], [{ text: 'Deny', callback_data: `p:${n}:d` }]];
+    // («Always in this chat» no va cuando no vale: un servidor MCP que pregunta siempre)
+    const botones = [[{ text: 'Allow', callback_data: `p:${n}:a` }, ...(p?.sinConfiar === true ? [] : [{ text: 'Always in this chat', callback_data: `p:${n}:t` }])], [{ text: 'Deny', callback_data: `p:${n}:d` }]];
     pararEscribiendo();
     try {
       const mensaje = await tg.mandarHtml(chat, html, { botones });
@@ -568,9 +574,10 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
     if (chat !== null && x.mensaje) tg.editarHtml(chat, x.mensaje, `${x.html}\n\n<i>${como}</i>`).catch(() => {});
   };
   async function alBoton({ datos }) {
-    const m = /^p:(\d+):([atd])$/.exec(datos);
-    if (!m) return '';
-    const x = permisos.get(Number(m[1]));
+    const m = /^p:(\d+-[0-9a-f]{8}):([atd])$/.exec(datos);
+    // (un botón con el formato de antes es de otro arranque de la app)
+    if (!m) return /^p:\d+:[atd]$/.test(datos) ? 'This was already answered.' : '';
+    const x = permisos.get(m[1]);
     if (!x || x.cerrado) return 'This was already answered.';
     const permitir = m[2] !== 'd';
     const confiar = m[2] === 't';

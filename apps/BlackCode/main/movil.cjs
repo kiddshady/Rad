@@ -219,7 +219,9 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS } = {
   ruta('POST', '/api/call/end', () => preguntar('llamadaCortar', {}));
   // borrar un chat desde el celu (1.13.3): lo hace la interfaz, como el tacho de la PC
   ruta('DELETE', '/api/chats/:id', ({ p }) => preguntar('borrar', { chat: p.id }));
-  ruta('POST', '/api/chats/:id/confirm', ({ p, b }) => preguntar('confirmar', { chat: p.id, permitir: b.permitir === true, confiar: b.confiar === true }));
+  // (con el callId de la tarjeta que se vio: sin él, el toque aprobaba la que
+  // estuviera pendiente, que podía ser otra; ver renderer/movil.js)
+  ruta('POST', '/api/chats/:id/confirm', ({ p, b }) => preguntar('confirmar', { chat: p.id, callId: String(b.callId ?? ''), permitir: b.permitir === true, confiar: b.confiar === true }));
   // los canvas de un agente (en el celu se leen, no se editan)
   ruta('GET', '/api/canvases', ({ q }) => preguntar('canvases', { agente: String(q.get('agente') ?? '') }));
   ruta('GET', '/api/canvases/:id', ({ p, q }) => preguntar('canvas', { canvas: p.id, agente: String(q.get('agente') ?? '') }));

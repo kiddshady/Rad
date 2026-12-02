@@ -154,6 +154,28 @@ function mapa(obj, patron) {
  * entrada. `{ entrada, secretos }` o `{ error, campo }`. En `secretos`, un valor
  * `null` quiere decir «el que ya estaba guardado»: la interfaz no los tiene.
  */
+// http sin cifrar solo para esta PC. Se mira el hostname entero: el patrón de
+// antes («empieza con localhost o 127.») dejaba pasar localhost.ejemplo.com.
+function esDeEstaPc(host) {
+  const h = String(host || '').toLowerCase();
+  return h === 'localhost' || h === '[::1]' || /^127(\.\d{1,3}){3}$/.test(h);
+}
+
+/** Saca de un texto los valores secretos de un servidor (headers y env). */
+function sinSecretos(textoCrudo, secretos) {
+  let t = String(textoCrudo ?? '');
+  const valores = [...Object.values(secretos?.headers ?? {}), ...Object.values(secretos?.env ?? {})]
+    .filter((v) => typeof v === 'string' && v.length >= 4)
+    .sort((a, b) => b.length - a.length);
+  for (const v of valores) {
+    t = t.split(v).join('[secret]');
+    // un «Bearer xxx» suele salir solo con el token, sin el «Bearer»
+    const m = /^\s*(?:bearer|basic|token)\s+(\S{4,})\s*$/i.exec(v);
+    if (m) t = t.split(m[1]).join('[secret]');
+  }
+  return t;
+}
+
 function revisar(e = {}) {
   const nombre = texto(e.nombre, 60);
   if (!nombre) return { error: 'Give the server a name.', campo: 'nombre' };
@@ -163,7 +185,11 @@ function revisar(e = {}) {
     if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
       for (const [k, v] of Object.entries(obj)) {
         if (!patron.test(k)) return { error: `${JSON.stringify(k)} is not a valid ${cual} name.` };
-        out[k] = v === null ? null : String(v ?? '').slice(0, 4000);
+        const valor = v === null ? null : String(v ?? '').slice(0, 4000);
+        // un salto de línea en un header partiría el pedido en dos; en una
+        // variable, un NUL corta el valor sin aviso
+        if (valor !== null && /[\r\n\0]/.test(valor)) return { error: `The value of ${JSON.stringify(k)} cannot have line breaks.` };
+        out[k] = valor;
       }
     }
     return { out };
@@ -179,7 +205,7 @@ function revisar(e = {}) {
   }
   let url;
   try { url = new URL(texto(e.url, 2000)); } catch { return { error: 'That is not a valid URL.', campo: 'url' }; }
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && /^(localhost|127\.|\[::1\])/.test(url.host))) return { error: 'A remote server must be an https address (http only for this PC).', campo: 'url' };
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && esDeEstaPc(url.hostname))) return { error: 'A remote server must be an https address (http only for this PC).', campo: 'url' };
   const headers = limpiarSecretos(e.headers, NOMBRE_ENCABEZADO, 'header');
   if (headers.error) return { error: headers.error, campo: 'headers' };
   return { entrada: { ...base, url: url.href }, secretos: { env: {}, headers: headers.out } };
@@ -271,8 +297,9 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
     if (!vigente()) return;
     let client = null;
     let transport = null;
+    let secretos = null;
     try {
-      const secretos = secretosDe(s);
+      secretos = secretosDe(s);
       const cliente = () => new Client({ name: 'blackcode', version: '1.0.0' });
       if (s.tipo === 'remoto') {
         const url = new URL(s.url);
@@ -344,7 +371,7 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
       if (client) { try { await client.close(); } catch { /* ya cerrado */ } }
       if (transport) { try { await transport.close(); } catch { /* ya cerrado */ } }
       if (!vigente()) return;
-      conns.set(id, { epoch, client: null, transport: null, status: 'error', tools: [], cortadas: 0, error: String((err && err.message) || err).slice(0, 400), name: s.nombre });
+      conns.set(id, { epoch, client: null, transport: null, status: 'error', tools: [], cortadas: 0, error: sinSecretos(String((err && err.message) || err), secretos).slice(0, 400), name: s.nombre });
     }
     avisar();
   }
@@ -546,4 +573,4 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
   };
 }
 
-module.exports = { crear, revisar, deJson, resultToText, nombreSeguro, desambiguarNombres, resolveStdioSpawn, withNodePath, slugify, MARCA, TOOLS_POR_SERVIDOR, RESULTADO_MAX };
+module.exports = { crear, revisar, esDeEstaPc, sinSecretos, deJson, resultToText, nombreSeguro, desambiguarNombres, resolveStdioSpawn, withNodePath, slugify, MARCA, TOOLS_POR_SERVIDOR, RESULTADO_MAX };

@@ -88,6 +88,38 @@ function webSearchConfig() {
 // ---------------------------------------------------------------------------
 
 const HTTP_MAX_BODY = 6000;
+// Lo más que se baja de un cuerpo (fetch y http_request). Lo que se le muestra
+// al modelo es mucho menos; esto es para que una URL que devuelve un archivo de
+// gigas, o un stream que no termina, no llene la memoria de la app.
+const BODY_MAX_BYTES = 10 << 20;
+
+/** Lee el cuerpo hasta `max` bytes y corta ahí. { buf, cortado }. */
+async function leerCuerpo(res, max = BODY_MAX_BYTES) {
+  if (!res.body?.getReader) {
+    const b = Buffer.from(await res.arrayBuffer());
+    return { buf: b.subarray(0, max), cortado: b.length > max };
+  }
+  const lector = res.body.getReader();
+  const partes = [];
+  let n = 0;
+  let cortado = false;
+  for (;;) {
+    const { done, value } = await lector.read();
+    if (done) break;
+    const falta = max - n;
+    if (value.length > falta) {
+      partes.push(Buffer.from(value.buffer, value.byteOffset, falta));
+      n += falta;
+      cortado = true;
+      try { await lector.cancel(); } catch { /* ya cerró */ }
+      break;
+    }
+    partes.push(Buffer.from(value.buffer, value.byteOffset, value.length));
+    n += value.length;
+  }
+  return { buf: Buffer.concat(partes, n), cortado };
+}
+const AVISO_CORTADO = `\n…[the body is larger than ${BODY_MAX_BYTES >> 20} MB: only the first ${BODY_MAX_BYTES >> 20} MB were downloaded]`;
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'];
 const HTTP_WRITE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const HTTP_IDEMPOTENT = new Set(['GET', 'HEAD']);
@@ -272,9 +304,17 @@ async function runHttpRequest(run, { method = 'GET', url, headers, body, timeout
     break;
   }
 
-  const raw = await res.text();
+  let raw;
+  let cortado = false;
+  try {
+    const r = await leerCuerpo(res);
+    raw = r.buf.toString('utf8');
+    cortado = r.cortado;
+  } catch (err) {
+    return `error: http_request failed while reading the body: ${err?.name === 'AbortError' ? 'aborted' : redact(String(err?.message || err))}`;
+  }
   const shownBody = raw.length > HTTP_MAX_BODY
-    ? `${raw.slice(0, HTTP_MAX_BODY)}\n…[${raw.length - HTTP_MAX_BODY} more chars truncated]`
+    ? `${raw.slice(0, HTTP_MAX_BODY)}\n…[${raw.length - HTTP_MAX_BODY} more chars truncated]${cortado ? AVISO_CORTADO : ''}`
     : raw;
   const hdrs = HTTP_KEEP_HEADERS.map((h) => [h, res.headers.get(h)]).filter(([, v]) => v)
     .map(([h, v]) => `${h}: ${v}`);
@@ -641,7 +681,7 @@ async function runFetch(run, url) {
     // una página en windows-1252 o shift_jis volvía llena de caracteres de
     // reemplazo, sin ningún aviso, y el modelo leía eso como si fuera el
     // contenido. Se decodifica con el charset declarado cuando lo hay.
-    const buf = Buffer.from(await res.arrayBuffer());
+    const { buf, cortado } = await leerCuerpo(res);
     const charset = (/charset=["']?([\w-]+)/i.exec(type)?.[1] || 'utf-8').toLowerCase();
     let raw;
     try {
@@ -652,7 +692,7 @@ async function runFetch(run, url) {
     const looksHtml = /html|xml/i.test(type) || /^\s*<(!doctype|html)/i.test(raw);
     let text = (looksHtml ? htmlToText(raw) : raw).trim();
     if (text.length > FETCH_CHAR_BUDGET) text = `${text.slice(0, FETCH_CHAR_BUDGET)}\n… [truncated]`;
-    const head = `Fetched ${u} — HTTP ${res.status}`;
+    const head = `Fetched ${u} — HTTP ${res.status}${cortado ? ` (only the first ${BODY_MAX_BYTES >> 20} MB of the body were downloaded)` : ''}`;
     return `${head}\n\n${text || '(empty body)'}`;
   } catch (err) {
     const why = err?.name === 'TimeoutError' ? 'timed out (15s)'
@@ -674,7 +714,7 @@ module.exports = {
   runners, configurar, htmlToText,
   runFetch, runWebSearch, runHttpRequest,
   resolveSecrets, httpBackoffMs, abortableSleep, wsDdg, wsDdgWeb, leerResultadosDdg, wsTavily, wsBrave,
-  FETCH_CHAR_BUDGET, HTTP_MAX_BODY, HTTP_METHODS, HTTP_WRITE, HTTP_IDEMPOTENT,
+  FETCH_CHAR_BUDGET, HTTP_MAX_BODY, BODY_MAX_BYTES, leerCuerpo, HTTP_METHODS, HTTP_WRITE, HTTP_IDEMPOTENT,
   HTTP_RETRY_STATUS, HTTP_MAX_RETRIES, HTTP_KEEP_HEADERS, HTTP_REDIRECT_STATUS,
   HTTP_MAX_REDIRECTS, WEB_SEARCH_DEFAULTS,
 };

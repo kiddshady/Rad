@@ -235,6 +235,16 @@ function esSuyo(run, c, convoId) {
   return typeof run?.agente === 'string' && run.agente !== '' && dueno === run.agente;
 }
 
+// Editar o reescribir: uno del chat de este run, sí; uno de otro chat, no
+// (aunque sea del mismo agente: se edita desde donde se ve). Sin chat de
+// por medio (el run no tiene chat, o el canvas quedó sin el suyo) decide de
+// quién es: un huérfano con agent_id de otro agente no se toca.
+function puedeEditar(run, c, convoId) {
+  if (!c) return false;
+  if (c.conversation_id && convoId) return c.conversation_id === convoId;
+  return esSuyo(run, c, convoId);
+}
+
 async function runCanvas(run, { action, id, title, kind = 'document', language, content, edits, replace_all: replaceAll, scope } = {}) {
   if (!canvasLista()) return 'error: the canvas store is unavailable';
   const convoId = run.convoId || null;
@@ -306,7 +316,7 @@ async function runCanvas(run, { action, id, title, kind = 'document', language, 
     const list = normalizeEdits(edits);
     if (!list.length) return 'error: edits is required to edit a canvas — pass at least one { old, new }';
     const existing = canvasStore.get(id);
-    if (!existing || (convoId && existing.conversation_id && existing.conversation_id !== convoId)) {
+    if (!puedeEditar(run, existing, convoId)) {
       return `error: canvas not found: ${id}`;
     }
     // Los fragmentos NO pasan por unwrapOuterFence, al revés que `content`: acá
@@ -364,7 +374,7 @@ async function runCanvas(run, { action, id, title, kind = 'document', language, 
     if (!id) return 'error: id is required to update a canvas';
     if (!body.trim()) return 'error: content is required to update a canvas';
     const existing = canvasStore.get(id);
-    if (!existing || (convoId && existing.conversation_id && existing.conversation_id !== convoId)) {
+    if (!puedeEditar(run, existing, convoId)) {
       return `error: canvas not found: ${id}`;
     }
     const c = canvasStore.update(id, { content: body, title, language });
@@ -452,7 +462,7 @@ function canvasPreview(a, run = null) {
   // fs_write", que sobre un canvas no significa nada.
   // [BlackCode] Uno de otro agente también: la tarjeta no muestra lo que la
   // tool después va a rechazar (ver esSuyo).
-  if (!c || (run && (a.action === 'delete' ? !esSuyo(run, c, run.convoId || null) : !(run.convoId && c.conversation_id === run.convoId) && Boolean(agenteDeChat)))) return { target: `canvas ${a.id}`, mode: 'gone' };
+  if (!c || (run && (a.action === 'delete' ? !esSuyo(run, c, run.convoId || null) : !puedeEditar(run, c, run.convoId || null)))) return { target: `canvas ${a.id}`, mode: 'gone' };
   const antes = String(c.content ?? '');
   const etiqueta = `Canvas “${c.title}”`;
   // borrar: lo que se pierde es el documento entero, y eso es lo que hay que ver

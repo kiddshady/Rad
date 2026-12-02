@@ -278,7 +278,7 @@ ok('cada cuánto, en palabras', T.describir({ kind: 'daily', a: '09:00' }) === '
   const borradas = [];
   agenda.configurar({ tareas: w.T, agentes: () => [{ id: 'a1', nombre: 'Agent one' }, { id: 'a2', nombre: 'Agent two' }], alBorrar: (t) => borradas.push(t.id) });
   const run = (agente = 'a1') => ({ reqId: 'r', agente, notify() {} });
-  ok('sin tareas, list lo dice', await agenda.runSchedule(run(), { action: 'list' }) === 'No tasks are scheduled.');
+  ok('sin tareas, list lo dice', await agenda.runSchedule(run(), { action: 'list' }) === 'You have no scheduled tasks.');
   const out = await agenda.runSchedule(run(), { title: 'Water the plants', prompt: 'Remind me to water the plants', kind: 'daily', at: '9:00' });
   ok('create es la acción de fábrica, y dice cuándo corre y dónde cae', out.startsWith('Scheduled "Water the plants" (every day at 09:00). First run: ') && out.includes('read-only') && out.includes('Tasks tab, not in this chat'), out);
   const creada = w.T.lista()[0];
@@ -289,8 +289,11 @@ ok('cada cuánto, en palabras', T.describir({ kind: 'daily', a: '09:00' }) === '
     && (await agenda.runSchedule(run(), { title: 'Bad', prompt: 'p' })).startsWith('error: The task must run once') && (await agenda.runSchedule(run(), { title: 'Bad', prompt: 'p', kind: 'daily', at: '25:00' })).startsWith('error: ') && w.T.lista().every((t) => t.titulo !== 'Bad'));
   ok('una corrida sin agente no agenda', (await agenda.runSchedule({ reqId: 'r', notify() {} }, { title: 'X', prompt: 'p', kind: 'daily', at: '9:00' })).startsWith('error: this run does not belong to an agent'));
   const lista = await agenda.runSchedule(run(), { action: 'list' });
-  ok('list trae el id, cada cuánto, de quién es y cuándo corre', lista.startsWith('Scheduled tasks:\n') && lista.includes(`- ${creada.id} · "Water the plants" · every day at 09:00 · agent Agent one · next run `) && lista.includes('agent Agent two') && lista.includes('· read-only'), lista);
-  ok('delete pide un id que exista', (await agenda.runSchedule(run(), { action: 'delete' })).startsWith('error: id is required') && (await agenda.runSchedule(run(), { action: 'delete', id: 'nada' })).startsWith('error: there is no task "nada"'));
+  ok('list trae el id, cada cuánto, de quién es y cuándo corre', lista.startsWith('Scheduled tasks:\n') && lista.includes(`- ${creada.id} · "Water the plants" · every day at 09:00 · agent Agent one · next run `) && lista.includes('· read-only'), lista);
+  const deOtro = await agenda.runSchedule(run('a2'), { action: 'list' });
+  ok('cada agente lista solo las suyas', !lista.includes('agent Agent two') && !lista.includes('"X"') && deOtro.includes('"X"') && !deOtro.includes('Water the plants') && (await agenda.runSchedule({ reqId: 'r', notify() {} }, { action: 'list' })) === 'You have no scheduled tasks.', deOtro);
+  ok('un agente no borra la de otro, ni su tarjeta la muestra', (await agenda.runSchedule(run('a2'), { action: 'delete', id: creada.id })).startsWith(`error: you have no task "${creada.id}"`) && w.T.buscar(creada.id) !== null && agenda.vista(run('a2'), { action: 'delete', id: creada.id }).mode === 'fail' && borradas.length === 0);
+  ok('delete pide un id que exista', (await agenda.runSchedule(run(), { action: 'delete' })).startsWith('error: id is required') && (await agenda.runSchedule(run(), { action: 'delete', id: 'nada' })).startsWith('error: you have no task "nada"'));
   const del = await agenda.runSchedule(run(), { action: 'delete', id: creada.id });
   ok('delete la borra y le avisa al usuario, que la puede recuperar', del.startsWith('Deleted the task "Water the plants".') && w.T.buscar(creada.id) === null && borradas.join() === creada.id && (await w.T.restaurar(creada.id)).ok === true);
 
@@ -376,7 +379,14 @@ ok('cada cuánto, en palabras', T.describir({ kind: 'daily', a: '09:00' }) === '
 // ---------- 9. el cableado ----------
 {
   const chat = fs.readFileSync(path.join(APP, 'main', 'chat.cjs'), 'utf8');
-  ok('agendar o borrar pide permiso siempre: ni el automático ni «no preguntar más» lo saltean', chat.includes("confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || ((pedido.modo !== 'auto' || mcp.pregunta(name)) && !confiados.has(pedido.chat)),"));
+  ok('agendar o borrar pide permiso siempre: ni el automático ni «no preguntar más» lo saltean', chat.includes("confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || mcp.pregunta(name) || (pedido.modo !== 'auto' && (pedido.voz || !confiados.has(pedido.chat))),"));
+  ok('«siempre en este chat» no saltea un servidor MCP que pregunta ni la voz en modo manual, y esas tarjetas no ofrecen la casilla', chat.includes("...(pedido.voz || mcp.pregunta(name) ? { sinConfiar: true } : {})"));
+  {
+    const tarjeta = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'renderer', 'tools.js'), 'utf8');
+    const tg = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'main', 'telegram.cjs'), 'utf8');
+    const datos = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'renderer', 'datos.js'), 'utf8');
+    ok('…ni en la PC ni en Telegram', tarjeta.includes("pide.sinConfiar ? null : h('label', 'rad-check'") && tg.includes("...(p?.sinConfiar === true ? [] : [{ text: 'Always in this chat'") && datos.includes('sinConfiar: ev.sinConfiar === true'));
+  }
   ok('una tarea no compite con un turno de chat', chat.includes('ocupado: () => activos.size > 0,'));
   ok('la corrida no pide permiso, y un servidor MCP que pregunta queda afuera', chat.includes('confirma: false,') && chat.includes('.filter((n) => !mcp.pregunta(n));'));
   ok('las tareas y su bandeja van en documentos que la interfaz no lee', chat.includes("rad.store.read('_tareas')") && chat.includes("rad.store.write('_tareas_bandeja', doc)"));

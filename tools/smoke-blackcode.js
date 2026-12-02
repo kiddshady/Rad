@@ -1189,6 +1189,10 @@ else {
   if (!p1) fail('una tool en modo manual no pidió permiso');
   else {
     if (!p1.textContent.includes('Allow fs_write?') || !p1.textContent.includes('A new file, 2 lines.')) fail(`la tarjeta de permiso dice: ${p1.textContent.slice(0, 160)}`);
+    // [1.36] un archivo nuevo muestra lo que va a tener, renglón por renglón
+    const nuevos = [...p1.querySelectorAll('.dm-diff-renglon')].map((r) => `${r.dataset.t}:${r.querySelector('.dm-diff-texto').textContent}`);
+    if (nuevos.join() !== 'mas:one,mas:two') fail(`la tarjeta de un archivo nuevo no muestra su contenido: ${nuevos.join(' | ')}`);
+    if (!p1.querySelector('.rad-check')) fail('la tarjeta de una tool común perdió «Don’t ask again in this chat»');
     if (tools().length) fail('la tool dejó su fila antes de que se contestara la tarjeta');
     enIngles('con la tarjeta de permiso');
     primary().click();
@@ -6843,6 +6847,16 @@ await go('ajustes', 'about');
     if (!t || !t.params.text.includes(agenteT.nombre + ' needs your permission') || !t.params.text.includes('tg-allow.txt') || teclas.map((b) => b.text).join() !== 'Allow,Always in this chat,Deny') fail('telegram: lo que pide permiso no llegó con sus botones: ' + JSON.stringify(t?.params).slice(0, 300));
     if (!datosT.confirmacion(chatT?.id)) fail('telegram: el turno no quedó esperando permiso');
     const allow = teclas.find((b) => b.text === 'Allow')?.callback_data;
+    // [1.36] cada tarjeta lleva su marca al azar: un botón de un arranque
+    // anterior (p:1:a) ya no aprueba la primera tarjeta de este
+    if (!/^p:\d+-[0-9a-f]{8}:a$/.test(allow || '')) fail('telegram: el botón no lleva la marca de su tarjeta: ' + allow);
+    const yaContestados = async () => (await enviados('answerCallbackQuery')).filter((x) => x.params.text === 'This was already answered.').length;
+    const antesViejo = await yaContestados();
+    await sim({ que: 'boton', boton: 'p:1:a', mensaje: t?.id });
+    if (!await until(async () => (await yaContestados()) > antesViejo, 3000) || !datosT.confirmacion(chatT?.id)) fail('telegram: un botón con el formato de antes aprobó la tarjeta, o no avisó');
+    const antesOtro = await yaContestados();
+    await sim({ que: 'boton', boton: allow.replace(/-[0-9a-f]{8}:/, '-00000000:'), mensaje: t?.id });
+    if (!await until(async () => (await yaContestados()) > antesOtro, 3000) || !datosT.confirmacion(chatT?.id)) fail('telegram: un botón con la marca equivocada aprobó la tarjeta');
     await sim({ que: 'boton', boton: allow, mensaje: t?.id });
     await quietoT(chatT?.id);
     const hilo = (await datosT.hilo(chatT?.id)).get().mensajes;
@@ -6853,8 +6867,9 @@ await go('ajustes', 'about');
     // …y después de la tool, la respuesta llega (lo que escribió el agente en el turno)
     if (!await until(async () => (await enviados('sendMessage')).some((x) => !x.params.reply_markup && x.params.text.includes('Tool run')), 4000)) fail('telegram: después de permitir la tool, la respuesta del turno no llegó a Telegram');
     // el mismo botón, otra vez: ya está contestado
+    const antesRepetido = await yaContestados();
     await sim({ que: 'boton', boton: allow, mensaje: t?.id });
-    if (!await until(async () => (await enviados('answerCallbackQuery')).some((x) => x.params.text === 'This was already answered.'), 3000)) fail('telegram: un botón viejo no avisó que ya estaba contestado');
+    if (!await until(async () => (await yaContestados()) > antesRepetido, 3000)) fail('telegram: un botón viejo no avisó que ya estaba contestado');
   }
   // …y si se contesta en la PC, los botones del celu se van.
   await sim({ que: 'limpiar' });

@@ -43,7 +43,13 @@ const FLOTANTES = '--enable-features=OverlayScrollbar';
 const command = EXE ? [EXE, [FLOTANTES]] : [electron, [FLOTANTES, path.join(ROOT, 'apps', 'BlackCode')]];
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'rad-blackcode-real-'));
-const destino = (prov) => path.join(data, `escrito-por-${prov}.txt`);
+// La app vive en `app` y la tool escribe al lado, en `trabajo`: la carpeta de
+// la app entera está vedada para las tools (1.36.0).
+const carpetaApp = path.join(data, 'app');
+const trabajo = path.join(data, 'trabajo');
+fs.mkdirSync(carpetaApp, { recursive: true });
+fs.mkdirSync(trabajo, { recursive: true });
+const destino = (prov) => path.join(trabajo, `escrito-por-${prov}.txt`);
 
 // ---------- Las dos APIs, de mentira ----------
 const vistos = []; // { api, url, body }
@@ -177,7 +183,7 @@ const env = {
   RAD_SMOKE_SHOT: shot,
   RAD_SMOKE_SCRIPT: script,
   RAD_SMOKE_QUIT: 'close',
-  RAD_DATA: data,
+  RAD_DATA: carpetaApp,
   ANTHROPIC_BASE_URL: `http://127.0.0.1:${PUERTO}`,
   VENICE_BASE_URL: `http://127.0.0.1:${PUERTO}/venice`,
 };
@@ -235,8 +241,8 @@ for (const api of ['anthropic', 'venice']) {
   if (escrito !== `hecho por ${api}\n`) failures.push(`${api}: la tool no escribió su archivo (quedó ${JSON.stringify(escrito)})`);
 }
 // las llaves de mentira no quedan en claro en el disco
-for (const f of fs.readdirSync(path.join(data, 'data'))) {
-  if (fs.readFileSync(path.join(data, 'data', f), 'utf8').includes('no-es-una-llave')) failures.push(`una llave quedó en claro en ${f}`);
+for (const f of fs.readdirSync(path.join(carpetaApp, 'data'))) {
+  if (fs.readFileSync(path.join(carpetaApp, 'data', f), 'utf8').includes('no-es-una-llave')) failures.push(`una llave quedó en claro en ${f}`);
 }
 
 if (process.env.RAD_SMOKE_KEEP) console.log(`smoke real: los datos quedaron en ${data}`);

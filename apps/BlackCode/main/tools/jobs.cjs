@@ -168,20 +168,25 @@ class Jobs {
 
   vivos() { return [...this.jobs.values()].filter((j) => !j.fin); }
 
+  // Cada job es del agente que lo arrancó: otro agente no lo ve, no lo lee ni lo
+  // mata. `agente` undefined = sin filtro (la app, al cerrar o en los tests);
+  // las tools siempre pasan el del run (null si el run no es de un agente).
+  static deAgente(j, agente) { return agente === undefined || (j.agente || null) === (agente || null); }
+
   /** El job de ese id, o un error que le dice al modelo cuáles hay. */
-  buscar(id) {
+  buscar(id, agente) {
     const pedido = String(id || '').trim();
     const job = this.jobs.get(pedido);
-    if (job) return job;
+    if (job && Jobs.deAgente(job, agente)) return job;
     const m = ID_RE.exec(pedido);
     const viejo = m && (m[2] || '') !== this.sesion
       ? ' That id is from an earlier run of the app: jobs do not survive a restart.' : '';
-    const hay = this.resumen();
+    const hay = this.resumen({ agente });
     throw new Error(`no background job '${id}'.${viejo} ${hay ? `Jobs in this session:\n${hay}` : 'No jobs exist in this session (they do not survive an app restart).'}`);
   }
 
   /** Arranca un job. Devuelve el job o tira con un mensaje para el modelo. */
-  start({ command, cwd, name }) {
+  start({ command, cwd, name, agente = null }) {
     const cmd = String(command || '').trim();
     if (!cmd) throw new Error('command is required');
     if (this.vivos().length >= MAX_RUNNING) {
@@ -193,7 +198,7 @@ class Jobs {
         `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ${cmd}`],
       { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const job = {
-      id, command: cmd, cwd, name: String(name || '').trim() || null,
+      id, command: cmd, cwd, name: String(name || '').trim() || null, agente: agente || null,
       pid: child.pid, child, t0: this.now(),
       buf: '', total: 0, leido: 0,
       fin: null, // { code, t, killed } cuando terminó
@@ -247,8 +252,8 @@ class Jobs {
   }
 
   /** El job y, si sigue vivo, su árbol; tira con un mensaje para el modelo si no hay job. */
-  async arbol(id) {
-    const job = this.buscar(id);
+  async arbol(id, { agente } = {}) {
+    const job = this.buscar(id, agente);
     return { job, arbol: job.fin ? null : await this.arbolDe(job.pid) };
   }
 
@@ -292,8 +297,8 @@ class Jobs {
    * en la salida nueva o hasta que se cumpla el tiempo — lo que pase primero.
    * El `signal` es el del turno: un Stop corta la ESPERA, nunca el job.
    */
-  async read(id, { wait, until, all } = {}, signal) {
-    const job = this.buscar(id);
+  async read(id, { wait, until, all, agente } = {}, signal) {
+    const job = this.buscar(id, agente);
     const seg = Math.min(Math.max(Number(wait) || 0, 0), WAIT_MAX_S);
     const re = patron(until);
     let vio = false;
@@ -336,8 +341,8 @@ class Jobs {
    * `foto`, además, dice qué procesos bajó y avisa si alguno del árbol quedó
    * vivo: un Electron huérfano no se ve en la salida del job.
    */
-  async kill(id) {
-    const job = this.buscar(id);
+  async kill(id, { agente } = {}) {
+    const job = this.buscar(id, agente);
     if (job.fin) return `[${this.estado(job)}] — it had already finished, nothing to stop.`;
     // la foto va ANTES: muerto el powershell, el árbol ya no se puede armar
     const antes = await this.arbolDe(job.pid);
@@ -375,8 +380,8 @@ class Jobs {
   }
 
   /** Una línea por job, para job_output sin id y para el system prompt. */
-  resumen({ soloVivos = false } = {}) {
-    const rows = [...this.jobs.values()].filter((j) => !soloVivos || !j.fin);
+  resumen({ soloVivos = false, agente } = {}) {
+    const rows = [...this.jobs.values()].filter((j) => (!soloVivos || !j.fin) && Jobs.deAgente(j, agente));
     if (!rows.length) return '';
     return rows.map((j) => `- ${this.estado(j)} · \`${j.command.length > 80 ? j.command.slice(0, 79) + '…' : j.command}\` in ${j.cwd}`).join('\n');
   }
@@ -443,7 +448,7 @@ async function runJobStart(run, { command, cwd, name } = {}) {
   try { dir = resolveCwd(run, cwd); } catch (err) { return `error: ${err.message}`; }
   run.notify('tool:activity', { reqId: run.reqId, kind: 'job_start', label: cmd });
   let job;
-  try { job = agentJobs.start({ command: cmd, cwd: dir, name }); } catch (err) { return `error: ${err.message}`; }
+  try { job = agentJobs.start({ command: cmd, cwd: dir, name, agente: run.agente ?? null }); } catch (err) { return `error: ${err.message}`; }
   // Un vistazo al arranque antes de contestar: un comando mal escrito muere en
   // el primer segundo, y decir "started" sobre algo que ya está muerto es
   // exactamente lo que el registro de la app no puede afirmar.
@@ -454,13 +459,13 @@ async function runJobStart(run, { command, cwd, name } = {}) {
 
 async function runJobOutput(run, { id, wait, until, all } = {}) {
   run.notify('tool:activity', { reqId: run.reqId, kind: 'job_output', label: id ? String(id) : 'all jobs' });
-  if (!id) return agentJobs.resumen() || 'No background jobs in this session.';
-  try { return await agentJobs.read(id, { wait, until, all }, run.ac?.signal); } catch (err) { return `error: ${err.message}`; }
+  if (!id) return agentJobs.resumen({ agente: run.agente ?? null }) || 'No background jobs in this session.';
+  try { return await agentJobs.read(id, { wait, until, all, agente: run.agente ?? null }, run.ac?.signal); } catch (err) { return `error: ${err.message}`; }
 }
 
 async function runJobKill(run, { id } = {}) {
   run.notify('tool:activity', { reqId: run.reqId, kind: 'job_kill', label: String(id || '') });
-  try { return await agentJobs.kill(id); } catch (err) { return `error: ${err.message}`; }
+  try { return await agentJobs.kill(id, { agente: run.agente ?? null }); } catch (err) { return `error: ${err.message}`; }
 }
 
 /** Baja todos los jobs que sigan vivos, con su árbol. Es lo que la app llama al

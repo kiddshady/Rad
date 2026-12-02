@@ -460,8 +460,8 @@ function congelarRutas(run, name, args) {
   if (!args || typeof args !== 'object') return args;
   const congelar = (v) => {
     if (typeof v !== 'string' || !v.trim()) return v;
-    // (una ruta imposible: que falle el runner, con su mensaje. Una de la carpeta de la app, no: se rechaza acá, antes de la tarjeta)
-    try { return resolverEn(run, v); } catch (err) { if (err?.code === 'RESERVADA') throw err; return v; }
+    // (una ruta imposible: que falle el runner, con su mensaje. Una de la carpeta de la app o de red, no: se rechaza acá, antes de la tarjeta)
+    try { return resolverEn(run, v); } catch (err) { if (err?.code === 'RESERVADA' || err?.code === 'DE_RED') throw err; return v; }
   };
   for (const k of ARGS_DE_RUTA[name] || []) {
     const v = args[k];
@@ -574,6 +574,11 @@ async function runTool(run, name, args) {
       // y el runner nunca corre. Se emite acá para que el rechazo se vea.
       run.notify('tool:activity', { reqId: run.reqId, callId, kind: name, label: step.args });
       return settle(verdict === 'abort' ? 'aborted' : 'declined', 'the user declined to run this tool');
+    }
+    // aprobada, pero el turno se frenó mientras la tarjeta esperaba: no corre
+    if (run.ac?.signal?.aborted) {
+      run.notify('tool:activity', { reqId: run.reqId, callId, kind: name, label: step.args });
+      return settle('aborted', 'the run was stopped before this tool ran');
     }
   }
   try {

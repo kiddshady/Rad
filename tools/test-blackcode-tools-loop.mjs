@@ -328,6 +328,15 @@ try {
     check(s.resumen().map((x) => x.status).join() === 'ok,declined' && s.sistema('').includes('can be DECLINED'), 'confirmación: el rechazo no quedó en el registro, o el protocolo no avisa de las tarjetas');
   }
 
+  // 12b. [1.36] Un Stop mientras la tarjeta espera: aunque después llegue un
+  //      «sí» (de Telegram, del celu), la tool no corre.
+  {
+    let s;
+    s = nuevaSesion({ confirma: true, confirm: async () => { s.run.ac.abort(); return true; } });
+    const r = await s.correr('fs_write', { path: 'frenado.txt', content: 'x' });
+    check(r.error && /stopped before this tool ran/.test(r.out) && !fs.existsSync(path.join(taller, 'frenado.txt')), `confirmación: un Stop durante la tarjeta dejó correr la tool (${JSON.stringify(r)})`);
+  }
+
   // 13. Anthropic: la captura de screen_capture viaja ADENTRO del tool_result
   //     de esa llamada, como bloque de imagen; el de una tool sin imagen sigue
   //     siendo texto.

@@ -295,6 +295,29 @@ try {
     ok_('no deja el archivo tomado', pudo);
   }
 
+  // [1.36] ATTACH y VACUUM INTO abren o crean OTRO archivo por debajo de la
+  // guardia de rutas: con ellos, sqlite_query leía o escribía en la carpeta de
+  // la app. Se niegan los dos; el VACUUM común sigue andando. (Con Electron
+  // lo niega el authorizer de SQLite; con un Node sin setAuthorizer, el texto.)
+  {
+    const ajena = path.join(TMP, 'ajena.db');
+    const copia = path.join(TMP, 'copia.db');
+    const noAutorizado = (s) => /^error: /.test(s) && /not authorized|authorization denied/i.test(s);
+    let r = await sq({ db: 'datos.db', sql: `ATTACH DATABASE '${ajena}' AS otra` }, runA());
+    ok_('sqlite_query: ATTACH se niega', noAutorizado(r) && !fs.existsSync(ajena), r);
+    r = await sq({ db: 'datos.db', sql: `attach '${ajena}' as otra; create table otra.t(a);` }, runA());
+    ok_('  en minúsculas y dentro de un script, también', noAutorizado(r) && !fs.existsSync(ajena), r);
+    r = await sq({ db: 'datos.db', sql: `VACUUM INTO '${copia}'` }, runA());
+    ok_('sqlite_query: VACUUM INTO se niega', noAutorizado(r) && !fs.existsSync(copia), r);
+    r = await dbq({ sql: `VACUUM INTO '${copia}'` });
+    ok_('db_query: VACUUM INTO tampoco', noAutorizado(r) && !fs.existsSync(copia), r);
+    r = await dbq({ sql: `ATTACH '${ajena}' AS otra` });
+    ok_('db_query: ATTACH tampoco', noAutorizado(r) && !fs.existsSync(ajena), r);
+    r = await sq({ db: 'datos.db', sql: 'VACUUM' }, runA());
+    ok_('el VACUUM común anda', /^OK/.test(r), r);
+    ok_('un ATTACH en memoria no abre nada y se deja', process.versions.electron ? /^OK/.test(await sq({ db: 'datos.db', sql: "ATTACH ':memory:' AS m" }, runA())) : true);
+  }
+
   seccion('sqlite_query: errores');
   {
     const r = await sq({ db: 'datos.db', sql: 'SELEC 1' }, runA());

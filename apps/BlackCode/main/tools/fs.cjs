@@ -88,6 +88,18 @@ const FS_READ_TOTAL_CHARS = 12000;
 // por completa. 200 entra cómodo en cualquier carpeta de trabajo (C:\ y C:\tools
 // caben enteras) y lo que igual se pase ahora se anuncia — ver runFsRead.
 const FS_READ_DIR_ENTRIES = 200;
+// Más que esto no se carga entero: se lee el principio (un log de 2 GB llegaba
+// a memoria completo para quedarse con 4000 caracteres, o reventaba).
+const FS_READ_MAX_BYTES = 4 << 20;
+
+async function leerPrincipio(abs, bytes) {
+  const fh = await fsp.open(abs, 'r');
+  try {
+    const buf = Buffer.alloc(bytes);
+    const { bytesRead } = await fh.read(buf, 0, bytes, 0);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } finally { await fh.close(); }
+}
 
 async function runFsRead(run, { paths } = {}) {
   const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean).slice(0, FS_READ_MAX_FILES);
@@ -129,7 +141,11 @@ async function runFsRead(run, { paths } = {}) {
         if (total > FS_READ_TOTAL_CHARS) { parts.push('…[total read budget reached — ask for fewer paths]'); break; }
         continue;
       }
-      let txt = await fsp.readFile(abs, 'utf8');
+      // Solo archivos de verdad: un dispositivo (CON, NUL, COM1…) o algo que
+      // no es un archivo dejaba readFile esperando para siempre, sin Stop.
+      if (!st.isFile()) { parts.push(`== ${abs} ==\nerror: that is not a regular file`); continue; }
+      // y de uno enorme se lee el principio: lo que viaja son 4000 caracteres
+      let txt = st.size > FS_READ_MAX_BYTES ? await leerPrincipio(abs, FS_READ_MAX_BYTES) : await fsp.readFile(abs, 'utf8');
       if (txt.length > FS_READ_FILE_CHARS) {
         txt = `${txt.slice(0, FS_READ_FILE_CHARS)}\n…[truncated ${txt.length - FS_READ_FILE_CHARS} chars]`;
       }
@@ -156,6 +172,9 @@ async function runFsWrite(run, args = {}) {
   const abs = resolverEn(run, p);
   run.notify('tool:activity', { reqId: run.reqId, kind: 'fs_write', label: path.basename(abs) });
   try {
+    // escribir solo sobre un archivo o sobre nada (un dispositivo, no)
+    const st = await fsp.stat(abs).catch(() => null);
+    if (st && !st.isFile()) return 'error: that path exists and is not a regular file';
     const text = String(content ?? '');
     const append = esAppend(args);
     // el journal del deshacer: los bytes previos ANTES de mutar, la fila recién
@@ -357,19 +376,33 @@ async function writePreview(run, name, args) {
   let abs;
   try { abs = resolverEn(run, a.path); } catch { return null; }
 
-  let antes = null;
-  try { antes = await fsp.readFile(abs, 'utf8'); } catch { antes = null; } // no existe o no se puede leer
+  // ¿Existe? Que NO se pueda leer no quiere decir que no exista: un archivo sin
+  // permiso de lectura salía como «A new file» y el usuario aprobaba pisarlo
+  // creyendo que no había nada (auditoría del 02/12/2026). Solo ENOENT es nuevo.
+  let st = null;
+  let falta = false;
+  try { st = await fsp.stat(abs); } catch (err) { falta = err?.code === 'ENOENT' || err?.code === 'ENOTDIR'; }
+  if (st && !st.isFile()) return { target: abs, mode: 'fail', error: 'That path exists and is not a file, so this will fail.' };
 
   if (name === 'fs_write') {
     // Un archivo nuevo no tiene contra qué difear, pero que sea NUEVO es
     // justamente lo que la tarjeta nunca decía: se dice. Va ANTES del append
     // porque un append sobre algo que no existe también lo crea, y anunciarlo
-    // como "no cambia nada de lo que ya está" sería falso.
-    if (antes === null) return { target: abs, mode: 'new', lines: splitLines(a.content).lines.length };
+    // como "no cambia nada de lo que ya está" sería falso. Y se muestra lo que
+    // va a tener: un .cmd en Inicio se aprobaba viendo solo su ruta.
+    if (falta) {
+      const { hunks, truncated } = diffLines('', String(a.content ?? ''));
+      return { target: abs, mode: 'new', lines: splitLines(a.content).lines.length, hunks, truncated };
+    }
     if (esAppend(a)) return { target: abs, mode: 'append' };
-  } else if (antes === null) {
+  } else if (falta) {
     return { target: abs, mode: 'missing' };
   }
+  // existe pero no se puede mirar (sin permiso, o ni el stat anduvo)
+  if (!st) return { target: abs, mode: 'unreadable', edita: name === 'fs_edit' };
+  if (st.size > PREVIEW_MAX_CHARS * 4) return { target: abs, mode: 'toobig' };
+  let antes;
+  try { antes = await fsp.readFile(abs, 'utf8'); } catch { return { target: abs, mode: 'unreadable', bytes: st.size, edita: name === 'fs_edit' }; }
 
   if (antes.includes('\0')) return { target: abs, mode: 'binary' };
   if (antes.length > PREVIEW_MAX_CHARS) return { target: abs, mode: 'toobig' };

@@ -276,10 +276,28 @@ class Database {
     if (fileMustExist && !fs.existsSync(filename)) throw new Error('unable to open database file');
     this.db = new DatabaseSync(filename, { readOnly: !!readonly, timeout, defensive: true });
     this.cuenta = null;
+    // Sin ATTACH a otro archivo (ni VACUUM INTO, que adentro es un ATTACH):
+    // con eso db_query y sqlite_query abrían bases de la carpeta de la app
+    // (los canvas de todos los agentes) y creaban archivos ahí, por encima de
+    // la reservada (auditoría, 02/12/2026). Una base temporal ('' o
+    // ':memory:') sí: es lo que usa por dentro un VACUUM común. Con el Node de
+    // Electron 44 lo frena SQLite; un Node sin setAuthorizer (los tests con el
+    // node del sistema) mira el texto.
+    const { constants: k } = require('node:sqlite');
+    if (typeof this.db.setAuthorizer === 'function' && k?.SQLITE_ATTACH) {
+      this.db.setAuthorizer((accion, archivo) => (accion === k.SQLITE_ATTACH && archivo !== '' && archivo !== ':memory:' ? k.SQLITE_DENY : k.SQLITE_OK));
+      this.mirarTexto = false;
+    } else this.mirarTexto = true;
+  }
+
+  /** (solo sin setAuthorizer) el mismo veto, sobre el texto */
+  vetar(sql) {
+    if (this.mirarTexto && /\bATTACH\b|\bVACUUM\b[\s\S]*\bINTO\b/i.test(String(sql))) throw new Error('not authorized');
   }
 
   prepare(sql) {
     const vacia = () => new RangeError('The supplied SQL string contains no statements');
+    this.vetar(sql);
     let stmt;
     try {
       stmt = this.db.prepare(sql);
@@ -295,7 +313,7 @@ class Database {
     return new Sentencia(this, stmt, fuente);
   }
 
-  exec(sql) { this.db.exec(sql); return this; }
+  exec(sql) { this.vetar(sql); this.db.exec(sql); return this; }
 
   pragma(fuente) { this.db.exec(`PRAGMA ${fuente}`); }
 

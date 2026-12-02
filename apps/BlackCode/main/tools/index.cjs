@@ -69,9 +69,10 @@ function sincronizarMcp() {
  *   imagenes           { getKey(), ajustes(), deMentira }: la llave de Venice, lo
  *                      elegido en Settings y si es el humo (generate_image)
  */
-function iniciar({ carpeta = null, trash = null, shell = null, capturador = null, pantallas = null, titulosDeChats = null, avisar = null, ventana = null, modeloVe = null, abrirAfuera = null, alProducir = null, getKey = null, getSecret = null, webSearch = null, subagentes = null, memoria: memoriaApp = null, chats: chatsApp = null, skills: skillsApp = null, imagenes: imagenesApp = null, mcp: mcpDeLaApp = null, tareas: tareasApp = null, reservada = null } = {}) {
-  // (la carpeta de los documentos de la app: ninguna tool que toma una ruta entra ahí; ver base.cjs)
-  base.setReservada(reservada);
+function iniciar({ carpeta = null, trash = null, shell = null, capturador = null, pantallas = null, titulosDeChats = null, avisar = null, ventana = null, modeloVe = null, abrirAfuera = null, alProducir = null, getKey = null, getSecret = null, webSearch = null, subagentes = null, memoria: memoriaApp = null, chats: chatsApp = null, skills: skillsApp = null, imagenes: imagenesApp = null, mcp: mcpDeLaApp = null, tareas: tareasApp = null, reservada = null, permitidas = [] } = {}) {
+  // (la carpeta de la app: ninguna tool que toma una ruta entra ahí, salvo a lo
+  // que es para el agente: las imágenes que generó y el taller de run_code; ver base.cjs)
+  base.setReservada(reservada, { permitidas: [...permitidas, ...(carpeta ? [path.join(carpeta, 'images'), path.join(carpeta, 'code-workspace')] : [])] });
   archivos.configurar({ trash });
   web.configurar({ getKey, getSecret, webSearch });
   abrir.configurar({ shell });
@@ -156,8 +157,8 @@ async function vistaPrevia(run, name, args) {
 /** Los jobs que siguen vivos, para el system prompt: sobreviven al turno y al
  *  chat, y sin esta lista el modelo de un chat nuevo no sabe que dejó un
  *  servidor corriendo en otro. '' si no hay ninguno. */
-function trabajosVivos() {
-  try { return trabajos.jobs.vivos().length ? trabajos.jobs.resumen({ soloVivos: true }) : ''; } catch { return ''; }
+function trabajosVivos(agente) {
+  try { return trabajos.jobs.vivos().length ? trabajos.jobs.resumen({ soloVivos: true, agente: agente ?? null }) : ''; } catch { return ''; }
 }
 
 module.exports = {
@@ -201,7 +202,7 @@ module.exports = {
     };
     // …y lo que la app recuerda del usuario: el texto lo deja en la corrida
     // quien arma el turno (chat.cjs), una vez, al empezar
-    s.sistema = (instrucciones) => sistema(instrucciones, { trabajos: trabajosVivos(), canvas: canvas(), navegador: delNavegador(), memoria: typeof s.run.memoria === 'string' ? s.run.memoria : '', skills: typeof s.run.skills === 'string' ? s.run.skills : '', glosario: typeof s.run.glosario === 'string' ? s.run.glosario : '' });
+    s.sistema = (instrucciones) => sistema(instrucciones, { trabajos: trabajosVivos(s.run.agente), canvas: canvas(), navegador: delNavegador(), memoria: typeof s.run.memoria === 'string' ? s.run.memoria : '', skills: typeof s.run.skills === 'string' ? s.run.skills : '', glosario: typeof s.run.glosario === 'string' ? s.run.glosario : '' });
     return s;
   },
   // el canvas y el navegador, para los canales que usan sus paneles
