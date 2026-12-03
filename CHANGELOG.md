@@ -1,5 +1,11 @@
 # Changelog
 
+## BlackCode 1.42.1 (2026-12-03): BlackCode con nombre en OpenRouter
+
+- En la actividad de la cuenta de OpenRouter, «Top Apps» mostraba los pedidos
+  de BlackCode como «Unknown». Ahora cada pedido manda también la dirección de
+  la app (la del repo de Rad), y OpenRouter la reconoce como BlackCode.
+
 ## BlackCode 1.42.0 (2026-12-03): OpenRouter
 
 Un tercer proveedor de chat: una llave de OpenRouter da cientos de modelos de

@@ -483,7 +483,7 @@ const aOR = { con: deOpenRouter.responder, key: KEY_OR };
   const b = req.body;
   check(req.url === '/or/chat/completions' && b.model === 'z-ai/glm-5.4' && b.stream === true, `openrouter: el pedido fue a ${req.url} con ${b.model}`);
   check(!('venice_parameters' in b) && b.reasoning === undefined, `openrouter: el cuerpo lleva ${JSON.stringify({ v: b.venice_parameters, r: b.reasoning })}`);
-  check(req.headers.authorization === `Bearer ${KEY_OR}` && req.headers['x-title'] === 'BlackCode', 'openrouter: faltan la llave o el nombre de la app en las cabeceras');
+  check(req.headers.authorization === `Bearer ${KEY_OR}` && req.headers['x-title'] === 'BlackCode' && req.headers['http-referer'] === 'https://github.com/kiddshady/Rad', 'openrouter: faltan la llave, el nombre o la dirección de la app en las cabeceras');
   check(!JSON.stringify(b).includes(KEY_OR) && !req.url.includes(KEY_OR), 'openrouter: la llave viajó en la dirección o en el cuerpo');
 }
 

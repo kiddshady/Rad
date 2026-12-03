@@ -25,8 +25,11 @@
 const { crear, detalleDe, contexto } = require('./openai-compat.cjs');
 
 const BASE = () => (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
-// (con qué nombre aparece BlackCode en la actividad de la cuenta de OpenRouter)
-const CABECERAS = { 'x-title': 'BlackCode' };
+// Con qué nombre aparece BlackCode en la actividad de la cuenta de OpenRouter.
+// La app se reconoce por la dirección (`http-referer`): con el nombre solo,
+// en «Top Apps» salía «Unknown» (Fran lo vio el 3/12/2026). Es la del repo,
+// que es público.
+const CABECERAS = { 'http-referer': 'https://github.com/kiddshady/Rad', 'x-title': 'BlackCode' };
 
 /** Un error de OpenRouter en una frase para Fran. */
 function explicar(status, detalle) {
