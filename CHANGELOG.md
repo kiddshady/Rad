@@ -1,5 +1,23 @@
 # Changelog
 
+## Krums 0.2.3 · Idiolect 0.4.3 · BlackCode 1.41.2 (2026-12-03): un ícono por idea
+
+Las tres apps con el núcleo 0.26.1: los íconos que se repetían entre apps son
+ahora uno solo, el de `/@core/iconos.js`.
+
+- **Ajustes es el engranaje en todas.** En Idiolect y BlackCode eran dos
+  deslizadores.
+- **Krums:** la carpeta, el «más» y el de actualizar son los comunes; los
+  propios (Resumen, Relaciones, Registro, Informes) pesan lo mismo que ellos.
+- **Idiolect:** la lupa, el lápiz, el tacho, copiar, los tres puntos, el tilde
+  y el de actualizar son los comunes, con el trazo de 1,5 de todas (antes 1,4).
+  Duplicar lleva un «más» y ya no se confunde con Copiar en «Más acciones».
+- **BlackCode:** las filas de tools usan los íconos de la app para todo lo que
+  la app ya dibuja (carpeta, lápiz, tacho, lupa, terminal, globo, reloj, ojo,
+  memoria, chat, skills, cuaderno, canvas, varita, código); antes tenían su
+  propia copia de NeonCode.
+- En las tres, la cruz de los avisos mide como las demás cruces.
+
 ## @rad/core 0.26.1 (2026-12-03): los humos no roban el foco
 
 Fran no podía seguir usando la UCX mientras corrían los humos: la ventana se
