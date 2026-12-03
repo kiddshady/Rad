@@ -53,6 +53,9 @@ function tarjeta({ etiqueta, tipo, placeholder, pista, estadoTexto, guardar, sac
 
 // «Buscar actualizaciones» y lo que contestó. Las celdas de relevo nacen
 // vacías y se llenan con swapText (un texto suelto adentro no se relevaría).
+// Mientras busca, el botón no cambia de rótulo (antes decía «Buscando…» y se
+// achicaba): se apaga y la luz del reborde dice que trabaja, como en
+// BlackCode. Lo de «buscando» va en el estado de al lado (Fran, 3/12/2026).
 function actualizar() {
   const version = estado.info()?.version ?? '';
   const rotulo = h('span', 'rad-swap');
@@ -61,9 +64,10 @@ function actualizar() {
   const msg = h('span', 'kr-aj-estado rad-swap');
   swapText(msg, `Krums ${version}`);
   busca.addEventListener('click', async () => {
-    if (busca.getAttribute('aria-busy') === 'true') return;
+    if (busca.disabled) return;
+    busca.disabled = true;
     setBusy(busca, true);
-    swapText(rotulo, 'Buscando…');
+    swapText(msg, 'Buscando actualizaciones…');
     let texto;
     try {
       const r = await window.rad.updates.check();
@@ -75,7 +79,7 @@ function actualizar() {
       texto = `No se pudo saber: ${limpio(e)}`;
     }
     setBusy(busca, false);
-    swapText(rotulo, 'Buscar actualizaciones');
+    busca.disabled = false;
     swapText(msg, texto);
   });
   return h('div', 'kr-aj-fila', {}, busca, msg);

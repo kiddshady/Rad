@@ -211,11 +211,26 @@ if (PASADA === 1) {
     const msgAct = busca?.parentElement.querySelector('.kr-aj-estado');
     if (!busca) fail('Ajustes no tiene «Buscar actualizaciones»');
     else {
+      // Mientras busca, el botón se apaga con la luz del reborde y NO cambia de
+      // rótulo ni de ancho (con «Buscando…» se achicaba; Fran, 3/12/2026).
+      const ancho0 = busca.getBoundingClientRect().width;
       busca.click();
+      if (!busca.disabled || busca.getAttribute('aria-busy') !== 'true') fail(`al buscar, el botón no se apagó con la luz (disabled ${busca.disabled}, aria-busy ${busca.getAttribute('aria-busy')})`);
+      let otroAncho = 0;
+      let otroRotulo = '';
+      const mirar = () => {
+        const w = busca.getBoundingClientRect().width;
+        if (Math.abs(w - ancho0) > 0.5) otroAncho = w;
+        const t = busca.querySelector('.rad-swap').textContent;
+        if (t !== 'Buscar actualizaciones') otroRotulo = t;
+      };
       // (la de desarrollo lo dice; la empaquetada de prueba es un «dir» sin
       // app-update.yml, así que contesta que no pudo saber, o lo que diga GitHub)
       const contesto = () => (EMPAQUETADA ? /Al día|No se pudo saber|Hay una versión/ : /desarrollo/).test(shown(msgAct));
-      if (!(await until(() => contesto() && busca.getAttribute('aria-busy') !== 'true', 15000))) fail(`la búsqueda de actualizaciones quedó «${shown(msgAct)}»`);
+      if (!(await until(() => { mirar(); return contesto() && busca.getAttribute('aria-busy') !== 'true'; }, 15000))) fail(`la búsqueda de actualizaciones quedó «${shown(msgAct)}»`);
+      if (otroAncho) fail(`el botón de actualizar cambió de ancho al buscar: ${ancho0} → ${otroAncho}`);
+      if (otroRotulo) fail(`el botón de actualizar cambió de rótulo al buscar: «${otroRotulo}»`);
+      if (busca.disabled) fail('el botón de actualizar quedó apagado después de buscar');
       await settle();
       if (shown(busca.querySelector('.rad-swap')) !== 'Buscar actualizaciones') fail(`el rótulo del botón quedó «${shown(busca.querySelector('.rad-swap'))}»`);
     }
