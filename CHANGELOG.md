@@ -1,5 +1,15 @@
 # Changelog
 
+## BlackCode 1.39.3 (2026-12-03): una sola despedida al colgar
+
+- **Zac se despide una vez.** Con Sonnet (y antes con Haiku) se despedía,
+  pedía `hang_up` y se volvía a despedir: «Hablamos después, un abrazo.
+  ¡Chau Fran, un abrazo!». El resultado de `hang_up` le decía «despedite en
+  una frase» aunque ya lo hubiera hecho. Ahora el resultado, la descripción de
+  la tool, la guía de tools y la nota de la llamada dicen lo mismo: una sola
+  despedida, antes o después de colgar, no las dos. Opus colgaba primero y
+  hablaba después, así que no le pasaba.
+
 ## BlackCode 1.39.2 (2026-12-02): Funnel que se apagaba solo
 
 - **Funnel ya no queda apagado después de reiniciar.** Al cerrarse, la app

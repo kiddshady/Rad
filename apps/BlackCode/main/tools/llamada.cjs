@@ -15,7 +15,11 @@ module.exports = {
   runners: {
     hang_up: async (run) => {
       run.colgar = true;
-      return 'The call ends right after this reply. Say goodbye in one short sentence, and do not call any other tool.';
+      // Despedirse UNA vez. Antes decía «Say goodbye in one short sentence» a
+      // secas, y el que ya se había despedido antes de pedir la tool lo hacía de
+      // nuevo: «Hablamos después, un abrazo. ¡Chau Fran, un abrazo!» (Haiku y
+      // Sonnet, 03/12/2026; Opus colgaba primero y no le pasaba).
+      return 'The call ends right after this reply. Say goodbye only once: if what you wrote before calling hang_up already says goodbye, write nothing more; if not, say goodbye in one short sentence. Do not call any other tool.';
     },
   },
 };

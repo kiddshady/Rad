@@ -194,6 +194,24 @@ const ses = ep.abrirSesion({ conversacion: 'bc-llamada-1', agente: 'zac' });
   ok('funnel: un comando que termina bien', ok0.ok && ok0.salida.trim() === 'hola', JSON.stringify(ok0));
 }
 
+// ---------- Colgar: despedirse una sola vez ----------
+// Haiku y Sonnet se despedían, pedían hang_up y, con el resultado («Say goodbye
+// in one short sentence»), se despedían otra vez (03/12/2026). Todo lo que le
+// habla de colgar al modelo tiene que decir que es UNA despedida.
+{
+  const { runners } = require(path.join(APP, 'main', 'tools', 'llamada.cjs'));
+  const run = {};
+  const dice = await runners.hang_up(run);
+  ok('colgar: hang_up marca el turno', run.colgar === true);
+  ok('colgar: el resultado de hang_up pide una sola despedida', /only once/i.test(dice) && /write nothing more/i.test(dice), dice);
+  const { TOOL_DEFS } = require(path.join(APP, 'main', 'tools', 'defs.cjs'));
+  const def = TOOL_DEFS.find((d) => d.name === 'hang_up');
+  ok('colgar: la descripción de hang_up pide una sola despedida', /only once/i.test(def?.description ?? ''), def?.description);
+  ok('colgar: la nota de la llamada pide una sola despedida', /hang_up and say one short goodbye: only once/.test(telefono.PHONE_NOTE), telefono.PHONE_NOTE.slice(-200));
+  const guia = require('node:fs').readFileSync(path.join(APP, 'main', 'tools', 'guardas.cjs'), 'utf8').match(/`hang_up`:[^']*/)?.[0] ?? '';
+  ok('colgar: la guía de tools pide una sola despedida', /only once/i.test(guia), guia);
+}
+
 await el.parar();
 await ep.parar();
 
