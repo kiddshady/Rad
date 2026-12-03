@@ -4513,7 +4513,11 @@ else {
       await sleep(dur('base') + 80);
       [...menus()[0].querySelectorAll('.rad-menu-item')].find((i) => i.textContent.includes('Every day')).click();
       const altos = [];
-      for (const t0 = performance.now(); performance.now() - t0 < dur('base') + 200;) { altos.push(parteHora.offsetHeight); await frame(); }
+      // (la hora abre en orden: espera a que la cantidad se pliegue —fast +
+      // base, blackcode.css desde la 1.35.0— y recién ahí se despliega en
+      // base. Mirar solo base + 200 dejaba ver los primeros 60 ms del
+      // despliegue, 1 o 2 px, y la prueba pasaba o no según un cuadro de más.)
+      for (const t0 = performance.now(); performance.now() - t0 < dur('fast') + dur('base') * 2 + 200;) { altos.push(parteHora.offsetHeight); await frame(); }
       await settle();
       const final = parteHora.offsetHeight;
       if (!(final > 20) || parteLapso.offsetHeight !== 0 || !parteLapso.inert || parteHora.inert) fail('tareas: al elegir «Every day» no quedó la hora a la vista y la cantidad plegada (' + final + ' y ' + parteLapso.offsetHeight + ' px)');

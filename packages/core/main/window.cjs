@@ -59,6 +59,7 @@ function createWindow({ skin, window: opts = {}, entry = 'index.html', store, ap
   const remember = opts.remember !== false && store;
   const saved = remember ? store.read(STATE_DOC) : null;
   const target = initialBounds(saved, opts.width ?? 1200, opts.height ?? 780, minWidth, minHeight);
+  const smoke = Boolean(process.env.RAD_SMOKE);
 
   const win = new BrowserWindow({
     x: -20000,
@@ -72,6 +73,13 @@ function createWindow({ skin, window: opts = {}, entry = 'index.html', store, ap
     frame: false,
     show: false,
     paintWhenInitiallyHidden: true,
+    // En el humo la ventana no se puede activar NUNCA (en Windows,
+    // WS_EX_NOACTIVATE): ni maximize(), ni focus(), ni el webContents.focus()
+    // del navegador de BlackCode le sacan el foco a lo que el usuario esté
+    // usando, y no aparece en la barra de tareas. Con solo showInactive() la
+    // ventana igual se activaba al maximizar o al pedir foco (medido el
+    // 3/12/2026: Fran no podía seguir usando la UCX mientras corrían).
+    ...(smoke ? { focusable: false, skipTaskbar: true } : {}),
     backgroundColor: skin.base,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'index.cjs'),
@@ -100,7 +108,6 @@ function createWindow({ skin, window: opts = {}, entry = 'index.html', store, ap
   // En el humo la ventana no toma el foco ni recibe el mouse real: el que
   // esté usando la PC no le mete eventos al guion (un blur cierra menús y
   // tooltips, y el mouse encima dispara los suyos).
-  const smoke = Boolean(process.env.RAD_SMOKE);
   if (smoke) win.setIgnoreMouseEvents(true);
 
   win.once('ready-to-show', () => {

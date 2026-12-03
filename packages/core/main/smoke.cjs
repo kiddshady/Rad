@@ -100,6 +100,10 @@ function attach(win, { skin, store, settleMs = 900, timeoutMs = 15000 }) {
       const off = corner.map((v, i) => Math.abs(v - [r, g, b][i]));
       if (Math.max(...off) > 2) failures.push(`píxel de la esquina = rgb(${corner.join(', ')}), se esperaba el base ${skin.base}`);
 
+      // La ventana del humo no se puede activar: así no le saca el foco al que
+      // está usando la PC mientras corre (window.cjs; Fran, 3/12/2026).
+      if (win.isFocusable()) failures.push('la ventana del humo se puede activar: le roba el foco al que usa la PC');
+
       if (errors.length) failures.push(...errors.map(e => `consola: ${e}`));
 
       const shot = process.env.RAD_SMOKE_SHOT;

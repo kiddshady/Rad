@@ -1,5 +1,22 @@
 # Changelog
 
+## @rad/core 0.26.1 (2026-12-03): los humos no roban el foco
+
+Fran no podía seguir usando la UCX mientras corrían los humos: la ventana se
+activaba y le sacaba el foco.
+
+- **En el humo, la ventana no se puede activar** (`focusable: false`, en
+  Windows WS_EX_NOACTIVATE) **y no sale en la barra de tareas.** Con solo
+  `showInactive()` igual se activaba al maximizar, con `focus()` o con el
+  `webContents.focus()` del navegador de BlackCode (medido: con `focusable:
+  false` la ventana de adelante no cambia en ninguno de los cinco pasos). Ya
+  seguía dibujando aunque otra la tape, así que se puede trabajar encima.
+- El humo del núcleo falla si la ventana se puede activar.
+- Humo de BlackCode: la prueba del pliegue de la hora en Tasks miraba solo
+  `base + 200` ms, pero desde la 1.35.0 la hora espera `fast + base` antes de
+  desplegarse; veía 1 o 2 px y pasaba o no según un cuadro. Ahora mira el
+  retardo y el despliegue enteros.
+
 ## @rad/core 0.26.0 (2026-12-03): un ícono por idea
 
 Fran pidió que los íconos repetidos fueran UNO en todos lados: la lupa, el
