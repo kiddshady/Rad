@@ -48,6 +48,36 @@ function tarjeta({ etiqueta, tipo, placeholder, pista, estadoTexto, guardar, sac
   return { el: h('div', 'kr-aj-tarjeta', {}, campo, h('div', 'kr-aj-fila', {}, bGuardar, bSacar, est)), poner };
 }
 
+// «Buscar actualizaciones» y lo que contestó. Las celdas de relevo nacen
+// vacías y se llenan con swapText (un texto suelto adentro no se relevaría).
+function actualizar() {
+  const version = estado.info()?.version ?? '';
+  const rotulo = h('span', 'rad-swap');
+  swapText(rotulo, 'Buscar actualizaciones');
+  const busca = h('button', 'rad-button', { type: 'button', 'data-accion': 'actualizar' }, icono('actualizar'), rotulo);
+  const msg = h('span', 'kr-aj-estado rad-swap');
+  swapText(msg, `Krums ${version}`);
+  busca.addEventListener('click', async () => {
+    if (busca.getAttribute('aria-busy') === 'true') return;
+    setBusy(busca, true);
+    swapText(rotulo, 'Buscando…');
+    let texto;
+    try {
+      const r = await window.rad.updates.check();
+      if (!r.supported) texto = r.reason === 'dev' ? 'La de desarrollo no se actualiza: solo la instalada.' : 'Esta copia no se puede actualizar sola.';
+      else if (r.error) texto = `No se pudo saber: ${r.error}`;
+      else if (r.available) texto = `Hay una versión nueva: ${r.version}`;
+      else texto = `Al día · ${version}`;
+    } catch (e) {
+      texto = `No se pudo saber: ${limpio(e)}`;
+    }
+    setBusy(busca, false);
+    swapText(rotulo, 'Buscar actualizaciones');
+    swapText(msg, texto);
+  });
+  return h('div', 'kr-aj-fila', {}, busca, msg);
+}
+
 export function abrirAjustes() {
   if (abierto) return abierto;
   const info = estado.info();
@@ -88,7 +118,8 @@ export function abrirAjustes() {
     grupo('Billetera', billetera.el),
     grupo('Datos',
       h('div', 'kr-aj-fila', {}, h('code', 'kr-ruta', { 'data-rad-tip': info?.raiz }, info?.raiz ?? ''), abrirCarpeta),
-      h('p', 'rad-field-hint', {}, `Los CSV que leen también la tarea de los domingos y Claude. El registro cuenta desde el ${info?.desde?.split('-').reverse().join('/') ?? ''}. Versión ${info?.version ?? ''}.`)));
+      h('p', 'rad-field-hint', {}, `Los CSV que leen también la tarea de los domingos y Claude. El registro cuenta desde el ${info?.desde?.split('-').reverse().join('/') ?? ''}.`)),
+    grupo('Versión', actualizar()));
   wireControls(cuerpo);
 
   const m = openModal({ title: 'Ajustes', body: cuerpo, className: 'kr-modal-ajustes', actions: [{ label: 'Listo', variant: 'primary' }] });

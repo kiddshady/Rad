@@ -121,7 +121,7 @@ const PUERTO = servidor.address().port;
 
 function armarGuion(pasada) {
   const destino = path.join(BASE, `guion-${pasada}.js`);
-  fs.writeFileSync(destino, `const PASADA = ${pasada};\nconst LLAVE = ${JSON.stringify(LLAVE)};\nconst DIRECCION = ${JSON.stringify(DIRECCION)};\n${fs.readFileSync(SCRIPT, 'utf8')}`);
+  fs.writeFileSync(destino, `const PASADA = ${pasada};\nconst EMPAQUETADA = ${Boolean(EXE)};\nconst LLAVE = ${JSON.stringify(LLAVE)};\nconst DIRECCION = ${JSON.stringify(DIRECCION)};\n${fs.readFileSync(SCRIPT, 'utf8')}`);
   return destino;
 }
 

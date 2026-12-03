@@ -1,7 +1,7 @@
 // Guion del humo de Krums. Corre adentro de la página (con await) y mide lo que
 // se ve. Devuelve { failures, data }. Lo lanza tools/smoke-krums.mjs sobre una
 // carpeta de datos descartable, precios simulados y un Venice de mentira, con
-// PASADA, LLAVE y DIRECCION adelante.
+// PASADA, EMPAQUETADA, LLAVE y DIRECCION adelante.
 
 const failures = [];
 const data = {};
@@ -194,6 +194,20 @@ if (PASADA === 1) {
     const estadoVen = shown(tarjeta('venice').querySelector('.kr-aj-estado'));
     if (estadoVen !== `Guardada (…${LLAVE.slice(-4)})`) fail(`el estado de la llave dice «${estadoVen}»`);
     if (!barra().includes('Venice: conectada') || !barra().includes('Billetera: al día')) fail(`la barra dice «${barra()}»`);
+
+    // «Buscar actualizaciones»: la de desarrollo lo dice y el rótulo vuelve UNA vez.
+    const busca = aj.querySelector('[data-accion="actualizar"]');
+    const msgAct = busca?.parentElement.querySelector('.kr-aj-estado');
+    if (!busca) fail('Ajustes no tiene «Buscar actualizaciones»');
+    else {
+      busca.click();
+      // (la de desarrollo lo dice; la empaquetada de prueba es un «dir» sin
+      // app-update.yml, así que contesta que no pudo saber, o lo que diga GitHub)
+      const contesto = () => (EMPAQUETADA ? /Al día|No se pudo saber|Hay una versión/ : /desarrollo/).test(shown(msgAct));
+      if (!(await until(() => contesto() && busca.getAttribute('aria-busy') !== 'true', 15000))) fail(`la búsqueda de actualizaciones quedó «${shown(msgAct)}»`);
+      await settle();
+      if (shown(busca.querySelector('.rad-swap')) !== 'Buscar actualizaciones') fail(`el rótulo del botón quedó «${shown(busca.querySelector('.rad-swap'))}»`);
+    }
     modal()?.querySelector('.rad-modal-actions .rad-button')?.click();
     await until(() => !document.querySelector('.rad-overlays .kr-ajustes'), 2500);
   }
@@ -206,6 +220,26 @@ if (PASADA === 1) {
   const consumoRes = filas(vista('resumen').querySelectorAll('.kr-tabla')[1]);
   if (!consumoRes.some((f) => f.textContent.includes('API de Venice'))) fail('el consumo del Resumen no muestra lo que trajo Venice');
   data.barra = barra();
+
+  /* 7. La bandeja: cerrar con la X de la titlebar esconde la ventana, la app sigue viva y vuelve. */
+  const b0 = await window.rad.invoke('bandeja:estado');
+  if (!b0.hay || !b0.visible || !b0.icono) fail(`la app no tiene bandeja, o su ícono no se puede leer: ${JSON.stringify(b0)}`);
+  const cerrar = [...document.querySelectorAll('.rad-winbtn')].find((b) => b.getAttribute('aria-label') === 'Cerrar');
+  if (!cerrar) fail(`no encuentro el botón de cerrar (${[...document.querySelectorAll('.rad-winbtn')].map((b) => b.getAttribute('aria-label')).join(', ')})`);
+  else {
+    cerrar.click();
+    let b1 = null;
+    for (let i = 0; i < 40; i++) { b1 = await window.rad.invoke('bandeja:estado'); if (!b1.visible) break; await sleep(50); }
+    if (b1.visible) fail('cerrar la ventana no la escondió en la bandeja');
+    // (escondida, la app sigue contestando: no se cerró)
+    const t = await window.rad.invoke('datos:todo').catch(() => null);
+    if (!t?.registro?.length) fail('con la ventana en la bandeja la app no contesta');
+    await window.rad.invoke('bandeja:mostrar');
+    let b2 = null;
+    for (let i = 0; i < 40; i++) { b2 = await window.rad.invoke('bandeja:estado'); if (b2.visible) break; await sleep(50); }
+    if (!b2.visible) fail('la ventana no volvió de la bandeja');
+    await sleep(400);
+  }
   // El detalle de cada tarjeta va DEBAJO del valor.
   for (const t of vista('resumen').querySelectorAll('.kr-tile')) {
     const v = t.querySelector('.kr-tile-v').getBoundingClientRect();

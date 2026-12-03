@@ -1,5 +1,17 @@
 # Changelog
 
+## Krums 0.2.0 (2026-12-03): la bandeja y las actualizaciones
+
+- **La X de la titlebar ya no la cierra: la esconde en la bandeja.** Krums
+  sigue viva (con los precios de cada hora) y vuelve con un clic en su ícono;
+  se sale de verdad desde el menú del ícono. El ícono de la bandeja es el
+  mismo dibujo sin baldosa, claro u oscuro según la barra de Windows.
+- **Se actualiza sola** desde `kiddshady/krums-releases`: cuando hay una
+  versión nueva sale un aviso para bajarla, y entra al reiniciar. En Ajustes,
+  «Buscar actualizaciones».
+- Humo: cerrar con la X esconde la ventana, la app sigue contestando y vuelve;
+  y el botón de actualizar dice que la de desarrollo no se actualiza.
+
 ## Krums 0.1.0 (2026-12-03): la app nueva, con la piel classic
 
 - **El nombre:** Kr, el símbolo del kriptón (por lo cripto y por lo críptico),

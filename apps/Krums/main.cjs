@@ -16,6 +16,8 @@ const datos = require('./main/datos.cjs');
 const precios = require('./main/precios.cjs');
 const venice = require('./main/venice.cjs');
 const billetera = require('./main/billetera.cjs');
+// El ícono de la bandeja: claro u oscuro según la barra de Windows.
+const bandeja = require('./main/bandeja.cjs').crear({ dir: path.join(__dirname, 'build'), alCambiar: () => rad.tray?.refresh() });
 
 // Desde cuándo cuenta el registro (lo decidió Fran: lo anterior no importa).
 const DESDE = '2026-12-01';
@@ -63,6 +65,12 @@ rad.handle('billetera:guardar', (texto) => { billetera.guardar(rad.store, texto)
 rad.handle('billetera:borrar', () => { billetera.borrar(rad.store); return billetera.estado(rad.store); });
 rad.handle('billetera:saldos', () => billetera.saldos(rad.store));
 
+// La bandeja: cerrar la ventana la esconde (la app sigue al día, con los
+// precios de cada hora); se sale desde el menú del ícono. El humo la mira y la
+// trae por acá.
+rad.handle('bandeja:estado', () => ({ hay: Boolean(rad.tray), visible: rad.tray?.visible() ?? true, icono: rad.tray?.iconOk() ?? false }));
+rad.handle('bandeja:mostrar', () => { rad.tray?.show(); return { ok: Boolean(rad.tray) }; });
+
 rad.start({
   skin: require('@rad/skin-classic'),
   renderer: path.join(__dirname, 'renderer'),
@@ -76,11 +84,19 @@ rad.start({
     icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     remember: true,
   },
-  // Sin repo de releases todavía: crearlo es algo que decide Fran.
-  updates: false,
+  // Se actualiza desde kiddshady/krums-releases (build.publish del
+  // package.json). Solo la instalada: abierta desde el repo no busca nada.
+  updates: true,
+  tray: {
+    icon: () => bandeja.icono(),
+    tooltip: 'Krums',
+  },
   singleInstance: true,
 }).then((win) => {
   if (!win) return;
+  // ¿La barra de Windows es clara u oscura? Al abrir y cada vez que cambia el tema.
+  bandeja.mirar();
+  require('electron').nativeTheme.on('updated', () => { bandeja.mirar(); });
   try {
     const parar = datos.vigilar(() => rad.send('datos:cambio'));
     app.on('will-quit', parar);

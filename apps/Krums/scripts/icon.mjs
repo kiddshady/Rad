@@ -5,12 +5,13 @@
 // baldosa del fondo de la piel. Si cambian los tokens, se vuelve a correr
 // (npm run icon -w krums).
 //
-// Escribe build/icon.png (1024) y build/icon.ico (16 a 256).
+// Escribe build/icon.png (1024) y build/icon.ico (16 a 256), y los de la
+// bandeja: build/tray.ico y build/tray-dark.ico.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readToken, rasterize, sdRing, sdSegment, encodePNG, encodeICO, ICO_SIZES } from '../../../tools/icon-kit.mjs';
+import { hexToRgb, readToken, rasterize, rasterizeBare, sdRing, sdSegment, encodePNG, encodeICO, ICO_SIZES } from '../../../tools/icon-kit.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKIN_CSS = fs.readFileSync(path.join(APP, '..', '..', 'packages', 'skin-classic', 'tokens.css'), 'utf8');
@@ -21,10 +22,12 @@ const INK = readToken(SKIN_CSS, 'text-1');
 
 // `s` es el diámetro del dibujo, en fracción del lienzo. El trazo es gordo
 // para que a 32 px siga leyéndose una línea que sube.
-const glyph = (s) => {
-  const stroke = 0.105 * s;
+// `s` es el diámetro del dibujo, en fracción del lienzo; `trazo` es el piso
+// del grosor (en fracción del lienzo) para los tamaños chicos de la bandeja.
+const dibujo = (s, anillo, tinta, piso = 0) => {
+  const stroke = Math.max(0.105 * s, piso);
   const ringR = s / 2 - stroke / 2;
-  const line = 0.085 * s;
+  const line = Math.max(0.085 * s, piso * 0.85);
   // La línea: baja, sube fuerte, cae un poco y vuelve a subir. Queda adentro
   // del anillo con aire.
   const k = s * 0.5;
@@ -35,13 +38,25 @@ const glyph = (s) => {
     return d;
   };
   return [
-    { color: RING, sd: (x, y) => sdRing(x, y, ringR, stroke / 2) },
-    { color: INK, sd: sdLinea },
+    { color: anillo, sd: (x, y) => sdRing(x, y, ringR, stroke / 2) },
+    { color: tinta, sd: sdLinea },
   ];
 };
+const glyph = (s) => dibujo(s, RING, INK);
+
+// La bandeja: el mismo dibujo sin baldosa, llenando el lienzo. Claro (el
+// anillo en el acento y la línea blanca) para la barra oscura; oscuro, de una
+// sola tinta, para la clara. Un trazo nunca baja de un píxel y medio.
+const TRAY_SIZES = [16, 20, 24, 32, 40, 48, 64];
+const OSCURO = hexToRgb('#141414');
+const BLANCO = hexToRgb('#ffffff');
+const bandeja = (size, anillo, tinta) => rasterizeBare(size, () => dibujo(0.98, anillo, tinta, 1.5 / size));
 
 const out = path.join(APP, 'build');
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'icon.png'), encodePNG(1024, rasterize(1024, TILE, glyph)));
 fs.writeFileSync(path.join(out, 'icon.ico'), encodeICO(ICO_SIZES.map((size) => ({ size, rgba: rasterize(size, TILE, glyph) }))));
-console.log(`ícono: build/icon.png (1024) y build/icon.ico (${ICO_SIZES.join(', ')})`);
+fs.writeFileSync(path.join(out, 'tray.ico'), encodeICO(TRAY_SIZES.map((size) => ({ size, rgba: bandeja(size, RING, BLANCO) }))));
+fs.writeFileSync(path.join(out, 'tray-dark.ico'), encodeICO(TRAY_SIZES.map((size) => ({ size, rgba: bandeja(size, OSCURO, OSCURO) }))));
+if (process.argv.includes('--muestras')) for (const size of [16, 24, 32]) fs.writeFileSync(path.join(out, `tray-${size}.png`), encodePNG(size, bandeja(size, RING, BLANCO)));
+console.log(`ícono: build/icon.png (1024) y build/icon.ico (${ICO_SIZES.join(', ')}); bandeja: build/tray.ico y tray-dark.ico (${TRAY_SIZES.join(', ')})`);

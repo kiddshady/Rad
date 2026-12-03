@@ -3,6 +3,7 @@
 
 import { createShell } from '/@core/shell.js';
 import { hold } from '/@core/ready.js';
+import { wireUpdates } from '/@core/updates.js';
 import * as estado from './estado.js';
 import { montarResumen } from './resumen.js';
 import { montarRelaciones } from './relaciones.js';
@@ -44,6 +45,10 @@ barra();
 
 // Cada hora, los precios de nuevo (la caché del main dura eso).
 setInterval(() => estado.recargarPrecios(), 60 * 60 * 1000);
+
+// Si hay una versión nueva en kiddshady/krums-releases, un aviso para bajarla
+// (solo la instalada: la de desarrollo no busca).
+wireUpdates({ name: 'Krums' });
 
 release();
 
