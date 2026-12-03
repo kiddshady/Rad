@@ -1,5 +1,15 @@
 # Changelog
 
+## BlackCode 1.41.3 (2026-12-03): los canales hablan del micrófono
+
+Lo dicho puede entrar por el Atom Echo o por un micrófono de la PC (Fran usa
+la webcam), y los textos nombraban solo el Atom Echo.
+
+- **Borrar los chats de canal** pregunta por lo que le dijiste al agente por
+  micrófono, por Telegram y en llamadas (antes no nombraba las llamadas).
+- **Un mensaje dicho** lleva «Said into the mic».
+- **El tooltip de Channels** habla del micrófono.
+
 ## Krums 0.2.3 · Idiolect 0.4.3 · BlackCode 1.41.2 (2026-12-03): un ícono por idea
 
 Las tres apps con el núcleo 0.26.1: los íconos que se repetían entre apps son
