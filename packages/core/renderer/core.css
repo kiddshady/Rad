@@ -691,12 +691,12 @@
     display: grid;
     place-items: center;
   }
+  /* (la cruz es la de /@core/iconos.js, de la grilla de 16 con su trazo) */
   .rad-toast-close svg {
-    width: calc(var(--rad-icon-size) * 0.625);
-    height: calc(var(--rad-icon-size) * 0.625);
+    width: var(--rad-icon-size);
+    height: var(--rad-icon-size);
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.25;
   }
 
   /* Celda de relevo: lo viejo y lo nuevo en el mismo lugar. Doble clase para

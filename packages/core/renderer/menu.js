@@ -26,6 +26,7 @@
 
 import { present, dismiss } from './motion.js';
 import { layer, place, pushOverlay, nextId } from './overlays.js';
+import { ICONOS } from './iconos.js';
 
 let openMenuHandle = null;
 
@@ -33,7 +34,8 @@ export function closeMenus() {
   openMenuHandle?.close({ restoreFocus: false });
 }
 
-const CHECK_ICON = '<svg viewBox="0 0 16 16" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>';
+// (el tilde de todas las apps: /@core/iconos.js)
+const CHECK_ICON = ICONOS.tilde;
 
 // activate: 'first' | 'last' | un índice (entre los items, sin contar
 // separadores). matchAnchorWidth: el menú es por lo menos tan ancho como su

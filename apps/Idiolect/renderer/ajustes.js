@@ -42,7 +42,7 @@ export function abrirAjustes() {
   // volver de «Buscando…» se leía «Buscar actualizaciones» dos veces).
   const rotulo = h('span', 'rad-swap');
   swapText(rotulo, 'Buscar actualizaciones');
-  const busca = h('button', 'rad-button', { type: 'button' }, icono('actualizar'), rotulo);
+  const busca = h('button', 'rad-button', { type: 'button' }, icono('recargar'), rotulo);
   const msg = h('span', 'id-aj-msg rad-swap');
   swapText(msg, `Versión ${g.version}`);
   busca.addEventListener('click', async () => {

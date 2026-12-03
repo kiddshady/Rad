@@ -12,9 +12,11 @@
 import { present, dismiss, flip } from './motion.js';
 import { layer } from './overlays.js';
 import { t } from './strings.js';
+import { ICONOS } from './iconos.js';
 
 const MAX = 4;
-const CLOSE_ICON = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
+// (la cruz de todas las apps: /@core/iconos.js)
+const CLOSE_ICON = ICONOS.cerrar;
 
 let stackEl = null;
 function stack() {

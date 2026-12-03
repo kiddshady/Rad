@@ -17,9 +17,11 @@
 import { swapText } from './motion.js';
 import { openMenu, closeMenus } from './menu.js';
 import { t } from './strings.js';
+import { ICONOS } from './iconos.js';
 
-const CHECK_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path pathLength="1" d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>';
-const CHEVRON = '<svg viewBox="0 0 16 16" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>';
+// (el tilde y el chevron son los de todas las apps: /@core/iconos.js)
+const CHECK_SVG = ICONOS.tilde;
+const CHEVRON = ICONOS.chevron;
 
 /** Completa lo que el HTML no trae: el tilde dibujado de cada check. Lo
     llama boot.js al arrancar y cualquiera que agregue checks después. */

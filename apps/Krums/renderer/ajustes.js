@@ -60,7 +60,7 @@ function actualizar() {
   const version = estado.info()?.version ?? '';
   const rotulo = h('span', 'rad-swap');
   swapText(rotulo, 'Buscar actualizaciones');
-  const busca = h('button', 'rad-button', { type: 'button', 'data-accion': 'actualizar' }, icono('actualizar'), rotulo);
+  const busca = h('button', 'rad-button', { type: 'button', 'data-accion': 'actualizar' }, icono('recargar'), rotulo);
   const msg = h('span', 'kr-aj-estado rad-swap');
   swapText(msg, `Krums ${version}`);
   busca.addEventListener('click', async () => {

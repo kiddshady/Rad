@@ -1,5 +1,36 @@
 # Changelog
 
+## @rad/core 0.26.0 (2026-12-03): un ícono por idea
+
+Fran pidió que los íconos repetidos fueran UNO en todos lados: la lupa, el
+tacho, el lápiz, el «más», copiar, la carpeta, el chevron… estaban copiados en
+cada app y se habían ido separando (un trazo de 1,4 acá, una grilla de 20 allá,
+el tacho medio punto más angosto).
+
+- **`/@core/iconos.js`**: los 17 que comparten las apps (`ICONOS` e
+  `icono(nombre, extra)`), en la grilla de 16 con trazo 1,5, los de BlackCode.
+  El núcleo usa los mismos para la casilla, el tilde del menú, el chevron del
+  select y la cruz del toast (que ahora mide como las demás). La X de la
+  titlebar sigue siendo otra: va en juego con minimizar y maximizar.
+- **Ajustes es el engranaje en todas las apps.** Los sliders quedan uno solo
+  y sin uso (`sliders`).
+- **Duplicar se distingue de Copiar**: lleva un «más» en la hoja de adelante.
+- BlackCode, Idiolect, Krums y la vitrina dejaron sus copias. Las filas de
+  tools de BlackCode usan los de la app para todo lo que la app ya dibuja
+  (carpeta, lápiz, tacho, lupa, terminal, globo, reloj, ojo, memoria, chat,
+  skills, cuaderno, canvas, varita, código); en la grilla de 24 quedan seis.
+  Los propios de Krums e Idiolect pesan lo mismo que los comunes.
+- La vista Controles de la vitrina lleva un switch.
+- **`tools/verify-iconos.mjs`** (en `npm run verify`): falla si un renderer
+  vuelve a dibujar un ícono del núcleo, aunque sea con los números corridos.
+
+## Krums 0.2.2 (2026-12-03): el botón de actualizar no se achica
+
+- Mientras busca, «Buscar actualizaciones» ya no cambia a «Buscando…» (se
+  achicaba): se apaga y la luz del reborde marca que trabaja, como en
+  BlackCode. El «buscando» va en el estado de al lado.
+- Humo: el botón no cambia de ancho ni de rótulo y vuelve a prenderse.
+
 ## BlackCode 1.41.1 (2026-12-03): lo raro de una llamada con Haiku
 
 De una llamada con Zac en Haiku 5.5 (el modelo de Settings › Calls): el aire, las

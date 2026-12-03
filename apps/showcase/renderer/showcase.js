@@ -14,6 +14,7 @@ import { createSelect, setFieldError } from '/@core/controls.js';
 import { wireUpdates } from '/@core/updates.js';
 import { ms, token } from '/@core/motion.js';
 import { setBusy } from '/@core/busy.js';
+import { ICONOS } from '/@core/iconos.js';
 
 // La interfaz se arma después de leer los datos: el arranque espera.
 const release = hold();
@@ -25,8 +26,12 @@ const nota = await openDoc('nota', { texto: '' });
 
 const icon = (paths) => `<svg viewBox="0 0 16 16" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
+// Los íconos que comparten las apps no se copian en el HTML: el lugar dice
+// cuál (`data-icono`) y lo pone /@core/iconos.js, el único que hay.
 const fromTemplate = (id) => (el) => {
-  el.append(document.getElementById(id).content.cloneNode(true));
+  const frag = document.getElementById(id).content.cloneNode(true);
+  for (const caja of frag.querySelectorAll('[data-icono]')) caja.innerHTML = ICONOS[caja.dataset.icono];
+  el.append(frag);
 };
 
 const views = [
@@ -62,11 +67,11 @@ const views = [
       fromTemplate('view-capas')(el);
       const done = (label) => toast({ text: `Elegiste: ${label}` });
       menuButton(el.querySelector('[data-demo="menu"]'), () => [
-        { id: 'dup', label: 'Duplicar', shortcut: 'Ctrl+D', icon: icon('<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/>'), onSelect: (i) => done(i.label) },
-        { id: 'ren', label: 'Renombrar', shortcut: 'F2', icon: icon('<path d="M10.5 2.5l3 3-8 8h-3v-3z"/>'), onSelect: (i) => done(i.label) },
-        { id: 'mov', label: 'Mover a otra carpeta', disabled: true, icon: icon('<path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/>') },
+        { id: 'dup', label: 'Duplicar', shortcut: 'Ctrl+D', icon: ICONOS.duplicar, onSelect: (i) => done(i.label) },
+        { id: 'ren', label: 'Renombrar', shortcut: 'F2', icon: ICONOS.lapiz, onSelect: (i) => done(i.label) },
+        { id: 'mov', label: 'Mover a otra carpeta', disabled: true, icon: ICONOS.carpeta },
         { separator: true },
-        { id: 'del', label: 'Eliminar', shortcut: 'Supr', danger: true, icon: icon('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 9h6l.5-9"/>'), onSelect: (i) => done(i.label) },
+        { id: 'del', label: 'Eliminar', shortcut: 'Supr', danger: true, icon: ICONOS.tacho, onSelect: (i) => done(i.label) },
       ]);
       el.querySelector('[data-demo="modal"]').addEventListener('click', async () => {
         const m = openModal({
@@ -105,7 +110,8 @@ const views = [
   {
     id: 'controles',
     label: 'Controles',
-    icon: icon('<path d="M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6"/><circle cx="10" cy="5" r="1.5"/><circle cx="6" cy="11" r="1.5"/>'),
+    // (un switch: los sliders eran el ícono de ajustes y quedaron sin uso)
+    icon: icon('<rect x="1.75" y="4.25" width="12.5" height="7.5" rx="3.75"/><circle cx="10.5" cy="8" r="1.75"/>'),
     mount(el) {
       fromTemplate('view-controles')(el);
       const form = el.querySelector('[data-demo="form"]');

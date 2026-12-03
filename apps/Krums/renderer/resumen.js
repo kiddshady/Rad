@@ -15,7 +15,7 @@ function tarjeta(k) {
 }
 
 export function montarResumen(el) {
-  const boton = h('button', 'rad-button', { type: 'button', 'data-rad-tip': 'Baja los precios de nuevo y vuelve a leer Venice y la billetera' }, icono('actualizar'), h('span', '', {}, 'Actualizar'));
+  const boton = h('button', 'rad-button', { type: 'button', 'data-rad-tip': 'Baja los precios de nuevo y vuelve a leer Venice y la billetera' }, icono('recargar'), h('span', '', {}, 'Actualizar'));
   boton.addEventListener('click', async () => {
     if (boton.getAttribute('aria-busy') === 'true') return;
     setBusy(boton, true);

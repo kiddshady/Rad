@@ -65,7 +65,7 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
   const hojaLista = h('section', 'id-hoja-lista rad-sheet', {},
     h('header', 'id-cabeza', {},
       h('div', 'id-cabeza-t', {}, h('h1', 'id-titulo', {}, revisar ? 'Por revisar' : 'Glosario'), sub),
-      h('div', 'id-cabeza-acciones', {}, h('label', 'id-buscar', {}, icono('buscar'), buscar), nuevaBtn)),
+      h('div', 'id-cabeza-acciones', {}, h('label', 'id-buscar', {}, icono('lupa'), buscar), nuevaBtn)),
     chips,
     listaScroll);
 
@@ -229,17 +229,17 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
   function fichaNodo(e) {
     if (!e) {
       return h('div', 'id-ficha id-ficha-nada', {},
-        icono('editar'),
+        icono('lapiz'),
         h('span', '', {}, revisar ? 'Elegí un borrador para confirmarlo o corregirlo.' : 'Elegí una expresión para verla y editarla.'));
     }
     const titulo = h('div', 'id-ficha-titulo');
     titulo.textContent = e.expresion;
     const meta = h('div', 'id-ficha-meta rad-swap');
-    const mas = h('button', 'rad-iconbutton', { type: 'button', 'aria-label': 'Más acciones', 'data-rad-tip': 'Más acciones' }, icono('acciones'));
+    const mas = h('button', 'rad-iconbutton', { type: 'button', 'aria-label': 'Más acciones', 'data-rad-tip': 'Más acciones' }, icono('puntos'));
     const cuerpo = h('div', 'id-ficha-cuerpo rad-scroll', { 'data-rad-line': 'top' });
 
     if (!e.confirmada) {
-      const conf = h('button', 'rad-button', { type: 'button', 'data-variant': 'primary' }, icono('check'), 'Confirmar');
+      const conf = h('button', 'rad-button', { type: 'button', 'data-variant': 'primary' }, icono('tilde'), 'Confirmar');
       const desc = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet' }, 'Descartar');
       conf.addEventListener('click', () => setConfirmada(e.id, true));
       desc.addEventListener('click', () => descartar(e.id));
@@ -280,7 +280,7 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
         { label: 'Duplicar', icon: ICONOS.duplicar, onSelect: () => duplicar(e.id), disabled: !x || !x.expresion.trim() },
         { label: 'Copiar la línea del glosario', icon: ICONOS.copiar, disabled: !x || !llega(x), onSelect: () => copiarLinea(e.id) },
         { separator: true },
-        { label: 'Borrar expresión', icon: ICONOS.borrar, danger: true, onSelect: () => borrar(e.id) },
+        { label: 'Borrar expresión', icon: ICONOS.tacho, danger: true, onSelect: () => borrar(e.id) },
       ];
     }, { align: 'end' });
 

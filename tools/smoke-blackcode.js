@@ -1395,10 +1395,11 @@ else {
   // familia lo comparten.
   {
     const ic = (name) => fila(name)?.querySelector('.dm-tool-icono')?.dataset.icono ?? '(genérico)';
-    const esperados = { fs_write: 'edit', fs_read: 'folder', shell_exec: 'terminal', job_start: 'terminal', run_code: 'code', db_query: 'db', os_open: 'external', screen_capture: 'eye' };
+    // (las que tienen pareja en la app llevan el de la app: un ícono por idea, 3/12/2026)
+    const esperados = { fs_write: 'lapiz', fs_read: 'carpeta', shell_exec: 'terminal', job_start: 'terminal', run_code: 'codigo', db_query: 'db', os_open: 'externo', screen_capture: 'ojo' };
     const mal = Object.entries(esperados).filter(([t, i]) => fila(t) && ic(t) !== i).map(([t, i]) => `${t}: ${ic(t)} (se esperaba ${i})`);
     if (mal.length) fail(`íconos de las tools: ${mal.join('; ')}`);
-    const dibujo = fila('run_code')?.querySelector('.dm-tool-icono svg path');
+    const dibujo = fila('db_query')?.querySelector('.dm-tool-icono svg path');
     if (!dibujo || dibujo.getBoundingClientRect().width < 6) fail('el ícono de una tool no se dibuja');
     // El trazo, ya en px de pantalla: el de las tools (grilla de 24) tiene que
     // quedar igual que el de la app (grilla de 16, 1,5). Fran, 01/12/2026.
@@ -1408,8 +1409,8 @@ else {
       const escala = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
       return Math.round(parseFloat(getComputedStyle(svg.querySelector('path')).strokeWidth) * escala * 100) / 100;
     };
-    const deTool = trazoEnPx(fila('run_code')?.querySelector('.dm-tool-icono'));
-    const deApp = trazoEnPx(fila('run_code')?.querySelector('.dm-tool-chevron'));
+    const deTool = trazoEnPx(fila('db_query')?.querySelector('.dm-tool-icono'));
+    const deApp = trazoEnPx(fila('db_query')?.querySelector('.dm-tool-chevron'));
     if (deTool == null || deApp == null || Math.abs(deTool - deApp) > 0.02) fail(`íconos de las tools: el trazo queda en ${deTool} px y el de la app en ${deApp} px`);
     data.trazoTools = `${deTool}/${deApp}`;
     data.iconos = Object.keys(esperados).filter((t) => fila(t)).map((t) => `${t}=${ic(t)}`).join(' ');
@@ -1525,7 +1526,7 @@ else {
     const doc = () => panel.querySelector('.dm-canvas-doc');
     if (doc()?.querySelector('.dm-titulo')?.textContent !== 'Plan' || doc()?.querySelectorAll('li').length !== 2 || !doc()?.querySelector('.dm-formula')) fail('canvas: el documento no se pintó como markdown (título, lista y fórmula)');
     if (tarjetasC().length !== 1 || !tarjetasC()[0].hasAttribute('data-activa') || !barra.hasAttribute('data-con-tarjetas')) fail('canvas: la barra no muestra la tarjeta del canvas abierto: ' + tarjetasC().length + ' tarjetas, activa ' + tarjetasC()[0]?.hasAttribute('data-activa') + ', barra ' + barra.hasAttribute('data-con-tarjetas') + ', todas ' + barra.querySelectorAll('.dm-canvas-tarjeta').length);
-    if (fila('canvas')?.querySelector('.dm-tool-icono')?.dataset.icono !== 'documento') fail('canvas: su fila no lleva el ícono del canvas (la hojita con el destello)');
+    if (fila('canvas')?.querySelector('.dm-tool-icono')?.dataset.icono !== 'canvas') fail('canvas: su fila no lleva el ícono del canvas (la hojita con el destello)');
     // el panel empuja a la conversación, no la tapa
     const pr = panel.getBoundingClientRect();
     const tr = thread().getBoundingClientRect();
@@ -1719,7 +1720,7 @@ else {
     const ref = (nombre) => new RegExp('\\[(ref_\\d+)\\][^\\n]*"' + nombre + '"').exec(leido)?.[1];
     const [rCampo, rBoton, rLink] = [ref('Your name'), ref('Greet'), ref('Second page')];
     if (!rCampo || !rBoton || !rLink) fail('navegador: browser_read no numeró el campo, el botón y el link: ' + [rCampo, rBoton, rLink].join(', ') + ' en ' + leido.slice(0, 400));
-    if (fila('browser_read')?.querySelector('.dm-tool-icono')?.dataset.icono !== 'globe') fail('navegador: sus filas no llevan el ícono del navegador');
+    if (fila('browser_read')?.querySelector('.dm-tool-icono')?.dataset.icono !== 'globo') fail('navegador: sus filas no llevan el ícono del navegador');
     // la barra y la pestaña dicen dónde está
     await until(() => nav.querySelector('.dm-nav-url').value.includes('127.0.0.1'), 3000);
     const tabsN = () => alive(nav.querySelectorAll('.dm-nav-tab'));
@@ -2286,7 +2287,7 @@ else {
     const leido = lee('notepad');
     const idNota = /\(id: ([0-9a-f-]{36})/.exec(leido)?.[1];
     if (!leido.includes('Shopping') || !leido.includes('- yerba') || !idNota) fail('notas: la tool notepad devolvió: ' + leido.slice(0, 200));
-    if (fila('notepad')?.querySelector('.dm-tool-icono')?.dataset.icono !== 'notepad') fail('notas: la fila de la tool no lleva su ícono');
+    if (fila('notepad')?.querySelector('.dm-tool-icono')?.dataset.icono !== 'cuaderno') fail('notas: la fila de la tool no lleva su ícono');
     // …escribe otra, en una carpeta que no existía: aparece sola en la lista.
     await corre({ name: 'notepad_write', args: { action: 'create', content: '# Ideas\n\nfrom the agent', folder: 'Work' } });
     await until(() => titulos().includes('Ideas'), 4000);
@@ -3180,7 +3181,7 @@ else {
     if (!sale('recall', 0).startsWith('m1 — Has a cat named Miso') || !sale('recall', 0).includes('hates the vacuum cleaner')) fail('memoria: recall por id no trajo el detalle: ' + sale('recall', 0).slice(0, 120));
     if (!sale('recall', 1).includes('(m2) Uses PowerShell 7')) fail('memoria: recall con query no encontró lo anotado: ' + sale('recall', 1).slice(0, 120));
     if (sale('remember', 2) !== 'saved to core memory (always in context)') fail('memoria: remember con core devolvió «' + sale('remember', 2) + '»');
-    if (fila('remember')?.querySelector('.dm-tool-icono')?.dataset.icono !== 'memory' || shown(fila('remember', 0)?.querySelector('.dm-tool-que')) !== 'Uses PowerShell 7') fail('memoria: la fila de remember no lleva su ícono o no dice qué anotó');
+    if (fila('remember')?.querySelector('.dm-tool-icono')?.dataset.icono !== 'memoria' || shown(fila('remember', 0)?.querySelector('.dm-tool-que')) !== 'Uses PowerShell 7') fail('memoria: la fila de remember no lleva su ícono o no dice qué anotó');
     const estadoM = await mem();
     if (estadoM.entradas.map((e) => e.id + ':' + e.de).join() !== 'm1:user,m2:agent' || estadoM.core !== 'I am the smoke user.\nAnswer briefly.\n- Never forgets this\n') fail('memoria: después del turno quedó ' + JSON.stringify(estadoM.entradas.map((e) => e.id + ':' + e.de)) + ' y el Core ' + JSON.stringify(estadoM.core));
 
@@ -3347,7 +3348,7 @@ else {
       if (!busco.includes(`id ${propio.id}`) || busco.includes(ajeno.id) || busco.includes('another agent')) fail('chats: chat_search no encontró el chat propio, o trajo el de otro agente: ' + busco.slice(0, 240));
       if (!sale('chat_read', 0).startsWith('error: none of your chats has the id')) fail('chats: chat_read leyó un chat de otro agente con su id: ' + sale('chat_read', 0).slice(0, 160));
       if (!sale('chat_read', 1).includes('zorrocuchillo') || !sale('chat_read', 1).includes(`(id ${propio.id})`)) fail('chats: chat_read no leyó el chat propio: ' + sale('chat_read', 1).slice(0, 160));
-      if (fila('chat_search')?.querySelector('.dm-tool-icono')?.dataset.icono !== 'bubble' || shown(fila('chat_search', 0)?.querySelector('.dm-tool-que')) !== 'zorrocuchillo') fail('chats: la fila de chat_search no lleva su ícono o no dice qué buscó');
+      if (fila('chat_search')?.querySelector('.dm-tool-icono')?.dataset.icono !== 'chat' || shown(fila('chat_search', 0)?.querySelector('.dm-tool-que')) !== 'zorrocuchillo') fail('chats: la fila de chat_search no lleva su ícono o no dice qué buscó');
       await datosM.borrarAgente(otro.id);
       datosM.elegirAgente(agenteM.id);
       await settle();
@@ -3421,7 +3422,7 @@ else {
     if (sale('skill', 0) !== 'Skill "brief" — a procedure the user wrote or approved. Follow it for this task:\n\n# Brief\n\nThree bullets, no more.') fail('skills: cargar una skill devolvió: ' + sale('skill', 0).slice(0, 140));
     if (sale('skill', 1) !== 'Skills (1):\n- brief: Use it when I ask for a summary') fail('skills: listar devolvió: ' + sale('skill', 1));
     if (sale('skill', 2) !== 'error: there is no skill named "nope". The skills are: brief.' || fila('skill', 2).dataset.estado !== 'error') fail('skills: pedir una que no existe devolvió: ' + sale('skill', 2));
-    if (fila('skill', 0)?.querySelector('.dm-tool-icono')?.dataset.icono !== 'sparkle' || shown(fila('skill', 0)?.querySelector('.dm-tool-que')) !== 'brief') fail('skills: la fila de skill no lleva su ícono o no dice cuál cargó');
+    if (fila('skill', 0)?.querySelector('.dm-tool-icono')?.dataset.icono !== 'skills' || shown(fila('skill', 0)?.querySelector('.dm-tool-que')) !== 'brief') fail('skills: la fila de skill no lleva su ícono o no dice cuál cargó');
 
     // El agente propone una: NO queda en uso, y el usuario se entera.
     await pedir([[{ name: 'create_skill', args: { name: 'weekly-report', description: 'Use it for the weekly report', body: '1. Read the notes.\n2. Three bullets.' } }, { name: 'skill', args: { name: 'weekly-report' } }]]);
