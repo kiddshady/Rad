@@ -243,7 +243,8 @@ export function abrirPermiso(chatId, pide) {
     pide.vista?.mode === 'diff' || pide.vista?.mode === 'new' || pide.vista?.mode === 'tarea' ? null : (args.childElementCount ? args : null),
     // (sin la casilla cuando no vale: un turno de voz sin «Let voice act» y
     // un servidor MCP que pregunta siempre preguntan igual, ver chat.cjs)
-    pide.sinConfiar ? null : h('label', 'rad-check', {}, confiar, h('span', 'rad-check-box'), 'Don’t ask again in this chat'));
+    // (vale para ESTA tool, no para el chat entero: 1.40.0)
+    pide.sinConfiar ? null : h('label', 'rad-check dm-permiso-confiar', {}, confiar, h('span', 'rad-check-box'), h('span', '', {}, 'Don’t ask again for ', h('span', 'rad-mono', {}, pide.name), ' in this chat')));
   wireControls(cuerpo);
 
   let porLaApp = false;

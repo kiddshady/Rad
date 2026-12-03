@@ -452,10 +452,27 @@ function wire(rad, { llave }) {
     if (!taller) await shell.openPath(dir);
     return { ok: true };
   });
-  const pendientes = new Map(); // callId -> resolver de la tarjeta que espera
-  // Los chats donde el usuario tildó «no preguntar más». En memoria: al
-  // reabrir la app, vuelve a preguntar.
-  const confiados = new Set();
+  const pendientes = new Map(); // callId -> { name, chat, resolver } de la tarjeta que espera
+  // Las tools que el usuario dejó de confirmar, chat por chat: chat → Set de
+  // nombres. Por tool y no por chat (1.40.0): tildar «no preguntar más» en un
+  // fs_read dejaba correr sin tarjeta también el shell y el fs_delete de ese
+  // chat (auditoría, 02/12/2026). En memoria: al reabrir la app, vuelve a
+  // preguntar. Settings > Tools las muestra y las olvida.
+  const confiados = new Map();
+  const confiada = (chat, name) => confiados.get(String(chat))?.has(String(name)) === true;
+  const listaConfiados = () => [...confiados].filter(([, s]) => s.size).map(([chat, s]) => ({ chat, tools: [...s].sort() }));
+  const avisarConfiados = () => rad.send('chat:confiados', listaConfiados());
+  rad.handle('chat:confiados', listaConfiados);
+  // (sin chat: todas; con chat: las de ese chat; con tool también: solo esa)
+  rad.handle('chat:olvidar-confiados', (que) => {
+    const chat = typeof que?.chat === 'string' ? que.chat : null;
+    const tool = typeof que?.tool === 'string' ? que.tool : null;
+    if (!chat) confiados.clear();
+    else if (tool) confiados.get(chat)?.delete(tool);
+    else confiados.delete(chat);
+    avisarConfiados();
+    return { ok: true, confiados: listaConfiados() };
+  });
   const recortar = (args) => Object.fromEntries(Object.entries(args || {}).map(([k, v]) => {
     const t = typeof v === 'string' ? v : JSON.stringify(v);
     return [k, t.length > ARG_MAX ? `${t.slice(0, ARG_MAX)}… (${t.length - ARG_MAX} more characters)` : t];
@@ -701,11 +718,17 @@ function wire(rad, { llave }) {
     }
   });
   rad.handle('chat:confirmar', (respuesta) => {
-    const { callId, permitir, confiar, chat } = respuesta ?? {};
-    const resolver = pendientes.get(callId);
-    if (!resolver) return { ok: false };
-    if (permitir === true && confiar === true && chat) confiados.add(String(chat));
-    resolver(permitir === true);
+    const { callId, permitir, confiar } = respuesta ?? {};
+    const espera = pendientes.get(callId);
+    if (!espera) return { ok: false };
+    // (la tool y el chat son los de la tarjeta que espera, no los que diga la
+    // respuesta: confiar vale para lo que se mostró)
+    if (permitir === true && confiar === true && espera.chat) {
+      if (!confiados.has(espera.chat)) confiados.set(espera.chat, new Set());
+      confiados.get(espera.chat).add(espera.name);
+      avisarConfiados();
+    }
+    espera.resolver(permitir === true);
     return { ok: true };
   });
 
@@ -852,7 +875,7 @@ function wire(rad, { llave }) {
         // pregunta antes de cada llamada, ni el manual de un turno de voz sin
         // «Let voice act»: el chat de voz se reusa media hora y lo dicho cerca
         // del Echo (o un video) corría tools sin tarjeta (auditoría, 02/12/2026).
-        confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || mcp.pregunta(name) || (pedido.modo !== 'auto' && (pedido.voz || !confiados.has(pedido.chat))),
+        confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || mcp.pregunta(name) || (pedido.modo !== 'auto' && (pedido.voz || !confiada(pedido.chat, name))),
         // los runners avisan sin saber su callId: se lo pone la corrida
         notify(canal, datos) {
           const callId = datos.callId ?? this._callId;
@@ -874,11 +897,11 @@ function wire(rad, { llave }) {
           return new Promise((resolve) => {
             const alFrenar = () => { pendientes.delete(callId); resolve('abort'); };
             control.signal.addEventListener('abort', alFrenar, { once: true });
-            pendientes.set(callId, (permitir) => {
+            pendientes.set(callId, { name: String(name), chat: String(pedido.chat ?? ''), resolver: (permitir) => {
               control.signal.removeEventListener('abort', alFrenar);
               pendientes.delete(callId);
               resolve(permitir);
-            });
+            } });
             avisar('confirmar', { callId, name, label: String(name).startsWith('mcp_') ? '' : herramientas.argsDigest(name, args), args: recortar(args), vista, ...(quien?.sub ? { sub: quien.sub } : {}), ...(pedido.voz || mcp.pregunta(name) ? { sinConfiar: true } : {}) });
           });
         },

@@ -475,14 +475,51 @@ function tarjetaSubagentes() {
   return tarjeta;
 }
 
+// Las tools que se dejaron de confirmar (1.40.0): una fila por chat, con
+// cuáles y un botón para que vuelvan a preguntar. Sin ninguna, una fila que
+// lo dice (como la lista de MCP: la lista nunca queda vacía, no salta).
+const CONFIADAS_VACIO = 'confiadas:vacio';
+function listaConfiadas() {
+  const lista = h('div', 'dm-mcp-lista dm-confiadas', { role: 'list', 'aria-label': 'Allowed without asking' });
+  const fila = (c) => {
+    if (c.chat === CONFIADAS_VACIO) { const vacia = h('p', 'dm-confiada-vacia rad-swap', { role: 'listitem' }); poner(vacia, c); return vacia; }
+    const olvidar = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'confiadas-olvidar' }, 'Ask again');
+    const nodo = h('div', 'dm-confiada', { role: 'listitem' },
+      h('div', 'dm-skill-textos', {}, h('span', 'dm-skill-nombre rad-swap'), h('span', 'dm-mcp-donde rad-mono rad-swap')),
+      olvidar);
+    olvidar.addEventListener('click', () => { datosApp.olvidarConfiadas(nodo.dataset.chat).catch(() => {}); });
+    poner(nodo, c);
+    return nodo;
+  };
+  function poner(nodo, c) {
+    if (c.chat === CONFIADAS_VACIO) { swapText(nodo, 'None: every call asks.'); return; }
+    nodo.dataset.chat = c.chat;
+    swapText(nodo.querySelector('.dm-skill-nombre'), c.titulo || 'A chat that was deleted');
+    swapText(nodo.querySelector('.dm-mcp-donde'), c.tools.join(', '));
+  }
+  const pintar = () => {
+    const todas = datosApp.toolsConfiadas();
+    reconcile(lista, todas.length ? todas : [{ chat: CONFIADAS_VACIO }], { key: (c) => c.chat, create: fila, update: poner });
+    lista.dataset.cuantas = String(todas.length);
+  };
+  pintar();
+  datosApp.on('confiados', pintar);
+  datosApp.on('chats', pintar);
+  return lista;
+}
+
 function tarjetaTools() {
   const input = h('input', '', { type: 'checkbox', role: 'switch', id: 'dm-tools-preguntar', 'data-campo': 'preguntar' });
+  const confiadas = listaConfiadas();
   const nota = h('p', 'dm-tarjeta-instr rad-swap');
   const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'tools' },
     h('h2', 'dm-tarjeta-nombre', {}, 'Tools'),
     h('p', 'dm-tarjeta-instr', {}, 'An agent with tools can read and write files, run commands and use the web on this PC. Which tools each agent has is set on the agent.'),
     h('label', 'rad-switch', {}, input, h('span', 'rad-switch-track'), 'Ask before each tool call'),
-    nota);
+    nota,
+    h('p', 'rad-field-label', {}, 'Allowed without asking'),
+    h('p', 'dm-tarjeta-instr', {}, 'Tools you ticked “Don’t ask again” for on a permission card. It counts for that tool in that chat only, until BlackCode closes.'),
+    confiadas);
   wireControls(tarjeta);
   const poner = () => {
     const manual = datosApp.modoTools() === 'manual';

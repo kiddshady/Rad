@@ -1,5 +1,23 @@
 # Changelog
 
+## BlackCode 1.40.0 (2026-12-03): confiar en una tool, no en el chat entero
+
+- **«Don’t ask again» vale para esa tool en ese chat.** Antes, tildarlo en
+  cualquier tarjeta dejaba correr sin preguntar TODAS las tools de ese chat:
+  aprobar un `fs_read` dejaba pasar después un `shell_exec` o un `fs_delete`
+  (auditoría, tools 14 y voz 6). Ahora la casilla dice para cuál vale
+  («Don’t ask again for `fs_read` in this chat») y las demás siguen
+  preguntando. Lo que se confía es la tool de la tarjeta que se mostró, no lo
+  que diga la respuesta.
+- **Telegram:** el botón pasa a «Always allow this tool», y el mensaje dice qué
+  tool pide permiso (antes, de un `fs_write` mostraba solo la ruta).
+- **Settings > Tools > Allowed without asking:** una fila por chat con las tools
+  que ya no preguntan, y «Ask again» para que vuelvan a preguntar. Sigue siendo
+  hasta cerrar BlackCode.
+- Siguen igual: agendar o borrar una tarea, un servidor MCP con «Ask before
+  each call» y un turno de voz sin «Let voice act» preguntan siempre, y esas
+  tarjetas no ofrecen la casilla.
+
 ## BlackCode 1.39.4 (2026-12-03): lo que quedó de la auditoría funcional
 
 Lo que los lotes A–D habían dejado afuera, cada arreglo con su prueba (probada

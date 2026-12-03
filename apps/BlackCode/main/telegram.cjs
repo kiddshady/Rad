@@ -8,7 +8,7 @@
 //   - Un chat que sigue: todo va al mismo chat del agente (en Channels) hasta
 //     que manda /new, que arranca otro.
 //   - Los permisos, con botones: lo que pide permiso llega como un mensaje con
-//     Allow / Always in this chat / Deny. «Let Telegram act» (apagado de
+//     Allow / Always allow this tool / Deny. «Let Telegram act» (apagado de
 //     fábrica) lo deja actuar sin preguntar, como «Let voice act».
 //   - Fotos, archivos de texto y audios: un audio se pasa a texto con el
 //     mismo transcriptor del Atom Echo (Whisper o Scribe), y se contesta con una nota de voz (la voz
@@ -567,13 +567,18 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
     for (const x of permisos.values()) if (x.callId === callId && !x.cerrado) return { ok: true };
     const n = `${++serie}-${crypto.randomBytes(4).toString('hex')}`;
     const args = resumenArgs(p?.args);
-    const html = `<b>${formato.escapar(String(p?.agente ?? 'BlackCode'))} needs your permission</b>\n${formato.escapar(String(p?.label || p?.name || ''))}${args ? `\n<pre>${formato.escapar(args)}</pre>` : ''}`;
-    // («Always in this chat» no va cuando no vale: un servidor MCP que pregunta siempre)
-    const botones = [[{ text: 'Allow', callback_data: `p:${n}:a` }, ...(p?.sinConfiar === true ? [] : [{ text: 'Always in this chat', callback_data: `p:${n}:t` }])], [{ text: 'Deny', callback_data: `p:${n}:d` }]];
+    // (qué tool es, siempre: el rótulo solo, de un fs_write, era la ruta, y
+    // «Always allow this tool» tiene que decir cuál)
+    const tool = String(p?.name ?? '');
+    const rotulo = String(p?.label ?? '');
+    const html = `<b>${formato.escapar(String(p?.agente ?? 'BlackCode'))} needs your permission</b>\n${tool ? `<code>${formato.escapar(tool)}</code>` : ''}${tool && rotulo ? ' ' : ''}${formato.escapar(rotulo)}${args ? `\n<pre>${formato.escapar(args)}</pre>` : ''}`;
+    // («Always allow this tool» no va cuando no vale: un servidor MCP que pregunta siempre)
+    // (vale para esa tool en ese chat, no para el chat entero: 1.40.0)
+    const botones = [[{ text: 'Allow', callback_data: `p:${n}:a` }, ...(p?.sinConfiar === true ? [] : [{ text: 'Always allow this tool', callback_data: `p:${n}:t` }])], [{ text: 'Deny', callback_data: `p:${n}:d` }]];
     pararEscribiendo();
     try {
       const mensaje = await tg.mandarHtml(chat, html, { botones });
-      permisos.set(n, { chat: String(p?.chat ?? ''), callId, mensaje, html, cerrado: false });
+      permisos.set(n, { chat: String(p?.chat ?? ''), callId, tool, mensaje, html, cerrado: false });
       return { ok: true };
     } catch (err) { return { ok: false, error: err.message }; }
   });
@@ -590,7 +595,7 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
     if (!x || x.cerrado) return 'This was already answered.';
     const permitir = m[2] !== 'd';
     const confiar = m[2] === 't';
-    cerrarPermiso(x, permitir ? (confiar ? 'Allowed, and it won’t ask again in this chat.' : 'Allowed.') : 'Denied.');
+    cerrarPermiso(x, permitir ? (confiar ? `Allowed, and ${x.tool ? formato.escapar(x.tool) : 'this tool'} won’t ask again in this chat.` : 'Allowed.') : 'Denied.');
     rad.send('telegram:decision', { chat: x.chat, callId: x.callId, permitir, confiar });
     return '';
   }

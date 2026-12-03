@@ -116,6 +116,34 @@ const SCENES = {
     datos.ponerModoTools('manual');
     datos.enviar(c.id, 'TOOLS: ' + JSON.stringify([{ name: 'fs_edit', args: { path: 'notes.md', edits: [{ old: '- two', new: '- two, and a half' }] } }]));
     await sleep(1600);`,
+  // Settings > Tools con las que ya no preguntan (1.40.0): dos chats, cada
+  // uno con lo que se tildó en sus tarjetas.
+  confiadas: `
+    datos.ponerModoTools('manual');
+    const t = datos.crearAgente({ nombre: 'Toolsmith', proveedor: 'anthropic', modelo: 'claude-sonnet-5-5', instrucciones: '', tools: ['fs_read', 'fs_write', 'shell_exec'] });
+    const aprobar = async (n) => {
+      for (let i = 0; i < n; i++) {
+        let m = null;
+        for (let k = 0; k < 100 && !m; k++) { m = [...document.querySelectorAll('.rad-modal[data-permiso]')].find((x) => x.dataset.state === 'open'); if (!m) await sleep(50); }
+        m?.querySelector('.rad-check input')?.click();
+        m?.querySelector('.rad-button[data-variant="primary"]')?.click();
+        await sleep(500);
+      }
+    };
+    const a = datos.crearChat(t.id);
+    datos.enviar(a.id, 'TOOLS: ' + JSON.stringify([{ name: 'fs_write', args: { path: 'notes.md', content: 'one\\n' } }, { name: 'fs_read', args: { paths: ['notes.md'] } }, { name: 'shell_exec', args: { command: 'Get-Date' } }]));
+    await aprobar(3);
+    await quietos();
+    datos.renombrarChat(a.id, 'Notes in order');
+    const b = datos.crearChat(t.id);
+    datos.enviar(b.id, 'TOOLS: ' + JSON.stringify([{ name: 'fs_read', args: { paths: ['notes.md'] } }]));
+    await aprobar(1);
+    await quietos();
+    datos.renombrarChat(b.id, 'Read the notes');
+    await go('ajustes');
+    await pestana('tools');
+    view('ajustes').querySelector('[data-tarjeta="tools"]').scrollIntoView({ block: 'center' });
+    await sleep(1200);`,
   'agente-tools': `
     const t = datos.crearAgente({ nombre: 'Toolsmith', proveedor: 'anthropic', modelo: 'claude-sonnet-5-5', instrucciones: 'You keep my notes in order.', tools: ['fs_read', 'fs_write', 'fs_edit', 'fs_delete', 'code_search'] });
     await go('agentes');

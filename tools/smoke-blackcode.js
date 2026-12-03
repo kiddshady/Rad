@@ -1251,8 +1251,29 @@ else {
   await terminado(6);
   if (fila('fs_edit')?.dataset.estado !== 'declined' || cuenta() !== '1 tool · 1 declined') fail(`una tool rechazada quedó como «${fila('fs_edit')?.dataset.estado}», contador «${cuenta()}»`);
 
-  // Dos rondas, y «no preguntar más en este chat»: la primera tarjeta se
-  // aprueba tildando eso, y las llamadas que siguen corren sin preguntar.
+  // Contesta cada tarjeta que aparezca hasta que pase `listo`: la tilda
+  // («Don’t ask again for X in this chat») y la aprueba. Devuelve, en orden,
+  // las tools que preguntaron.
+  const aprobandoTodo = async (listo, ms) => {
+    const preguntaron = [];
+    const vistas = new Set();
+    const hasta = performance.now() + ms;
+    while (!listo() && performance.now() < hasta) {
+      const p = permiso();
+      if (p && !vistas.has(p.dataset.permiso)) {
+        vistas.add(p.dataset.permiso);
+        preguntaron.push(/Allow (\S+)\?/.exec(p.textContent)?.[1] ?? '?');
+        p.querySelector('.rad-check input')?.click();
+        primary()?.click();
+        await closed();
+      } else await sleep(40);
+    }
+    return preguntaron;
+  };
+
+  // Dos rondas, y «no preguntar más» POR TOOL (1.40.0): la tarjeta de fs_read
+  // se aprueba tildando eso, y en la ronda siguiente fs_edit, shell_exec y
+  // code_search preguntan igual: confiar en una no confía en el chat entero.
   await pedir([
     [{ name: 'fs_read', args: { paths: ['note.txt'] } }],
     [
@@ -1264,12 +1285,11 @@ else {
     ],
   ]);
   await until(() => permiso(), 5000);
-  permiso().querySelector('.rad-check input').click();
-  primary().click();
-  await closed();
-  let otraTarjeta = false;
-  await until(() => { otraTarjeta ||= Boolean(permiso()); return ultimo()?.dataset.estado === 'ok' && msgs().length === 10; }, 30000);
-  if (otraTarjeta) fail('después de «no preguntar más en este chat» volvió a pedir permiso');
+  if (permiso()?.querySelector('.dm-permiso-confiar')?.textContent !== 'Don’t ask again for fs_read in this chat') fail('la casilla de la tarjeta no dice para qué tool vale: «' + permiso()?.querySelector('.dm-permiso-confiar')?.textContent + '»');
+  {
+    const preguntaron = await aprobandoTodo(() => ultimo()?.dataset.estado === 'ok' && msgs().length === 10, 30000);
+    if (preguntaron.join() !== 'fs_read,fs_edit,shell_exec,code_search') fail('«no preguntar más» por tool: preguntaron ' + preguntaron.join(', ') + ' (tenían que preguntar las cuatro, una vez cada una)');
+  }
   if (cuenta() !== '4 tools · 4 done') fail(`con cuatro llamadas en dos rondas el contador dice «${cuenta()}»`);
   if (!fila('code_search')?.querySelector('.dm-tool-pre').textContent.includes('note.txt')) fail(`code_search no encontró el archivo: ${fila('code_search')?.querySelector('.dm-tool-pre').textContent.slice(0, 120)}`);
   // Lo que devolvió cada una se lee abriendo su fila. El fs_read vio el
@@ -1286,9 +1306,10 @@ else {
   const afuera = tools().find((t) => t.getBoundingClientRect().right > col.right + 0.5);
   if (afuera) fail(`la fila de ${afuera.dataset.tool} se sale de la columna`);
 
-  // Las de la segunda etapa, en dos rondas y sin tarjeta (el chat ya es de
-  // confianza): correr código, la base propia del agente, abrir un archivo y
-  // un job en segundo plano que se lee y se mata con el id que devolvió.
+  // Las de la segunda etapa, en dos rondas: correr código, la base propia del
+  // agente, abrir un archivo y un job en segundo plano que se lee y se mata
+  // con el id que devolvió. Cada tool nueva pregunta UNA vez: db_query y
+  // screen_capture se repiten y la segunda ya no pregunta.
   await pedir([
     [
       { name: 'run_code', args: { language: 'node', code: "require('fs').writeFileSync('out.txt', 'hi'); console.log(6 * 7);" } },
@@ -1306,7 +1327,10 @@ else {
       { name: 'screen_capture', args: { region: { x: 0, y: 0, width: 400, height: 300 } } },
     ],
   ]);
-  await until(() => ultimo()?.dataset.estado === 'ok' && msgs().length === 13, 60000);
+  {
+    const preguntaron = await aprobandoTodo(() => ultimo()?.dataset.estado === 'ok' && msgs().length === 13, 60000);
+    if (preguntaron.join() !== 'run_code,db_query,os_open,job_start,job_output,job_kill,screen_capture') fail('«no preguntar más» por tool, segunda etapa: preguntaron ' + preguntaron.join(', '));
+  }
   if (cuenta() !== '10 tools · 10 done') fail(`las tools de la segunda etapa: el contador dice «${cuenta()}»`);
   const salio = (name, n = -1) => fila(name, n)?.querySelector('.dm-tool-pre').textContent ?? '';
   if (!salio('run_code').includes('42') || !salio('run_code').includes('out.txt')) fail(`run_code devolvió: ${salio('run_code').slice(0, 160)}`);
@@ -1406,9 +1430,25 @@ else {
   if (cuenta() !== '' || ultimo()?.querySelector('.dm-msg-cuenta')?.hasAttribute('data-abierto')) fail(`un turno con tools prendidas que no usó ninguna dice «${cuenta()}»`);
   enIngles('en un chat con tools');
 
-  // Modo automático: Settings lo dice, y una escritura corre sin tarjeta.
+  // Settings > Tools dice qué tools de qué chat ya no preguntan, y «Ask
+  // again» las olvida (en la app y en el proceso principal).
+  const chatConfiado = datosB.chatActual()?.id;
   await go('ajustes', 'tools');
   const tarjetaTools = view('ajustes').querySelector('[data-tarjeta="tools"]');
+  {
+    const filasC = () => alive(tarjetaTools.querySelectorAll('.dm-confiada'));
+    const vacias = () => alive(tarjetaTools.querySelectorAll('.dm-confiada-vacia'));
+    await until(() => filasC().length === 1, 3000);
+    const f = filasC()[0];
+    const dicen = shown(f?.querySelector('.dm-mcp-donde'));
+    if (filasC().length !== 1 || f.dataset.chat !== chatConfiado || dicen !== 'code_search, db_query, fs_edit, fs_read, job_kill, job_output, job_start, os_open, run_code, screen_capture, shell_exec' || !shown(f.querySelector('.dm-skill-nombre'))) fail('Settings no muestra las tools que ya no preguntan: ' + filasC().length + ' filas, «' + dicen + '»');
+    f?.querySelector('[data-accion="confiadas-olvidar"]')?.click();
+    await until(() => !filasC().length && shown(vacias()[0]) === 'None: every call asks.', 3000);
+    await sleep(dur('base') + 80);
+    const quedan = await window.rad.invoke('chat:confiados');
+    if (filasC().length || shown(vacias()[0]) !== 'None: every call asks.' || quedan.length) fail('«Ask again» no olvidó las tools: ' + filasC().length + ' filas, el proceso principal tiene ' + JSON.stringify(quedan));
+  }
+  // Modo automático: Settings lo dice, y una escritura corre sin tarjeta.
   const preguntar = tarjetaTools.querySelector('[data-campo="preguntar"]');
   if (!preguntar.checked) fail('de fábrica las tools no piden permiso');
   preguntar.click();
@@ -6911,7 +6951,7 @@ await go('ajustes', 'about');
   {
     const t = await tarjetaTg();
     const teclas = t?.params.reply_markup.inline_keyboard.flat() ?? [];
-    if (!t || !t.params.text.includes(agenteT.nombre + ' needs your permission') || !t.params.text.includes('tg-allow.txt') || teclas.map((b) => b.text).join() !== 'Allow,Always in this chat,Deny') fail('telegram: lo que pide permiso no llegó con sus botones: ' + JSON.stringify(t?.params).slice(0, 300));
+    if (!t || !t.params.text.includes(agenteT.nombre + ' needs your permission') || !t.params.text.includes('tg-allow.txt') || teclas.map((b) => b.text).join() !== 'Allow,Always allow this tool,Deny' || !t.params.text.includes('<code>fs_write</code>')) fail('telegram: lo que pide permiso no llegó con sus botones: ' + JSON.stringify(t?.params).slice(0, 300));
     if (!datosT.confirmacion(chatT?.id)) fail('telegram: el turno no quedó esperando permiso');
     const allow = teclas.find((b) => b.text === 'Allow')?.callback_data;
     // [1.36] cada tarjeta lleva su marca al azar: un botón de un arranque

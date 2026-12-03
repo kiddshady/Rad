@@ -400,13 +400,13 @@ ok('cada cuánto, en palabras', T.describir({ kind: 'daily', a: '09:00' }) === '
 // ---------- 9. el cableado ----------
 {
   const chat = fs.readFileSync(path.join(APP, 'main', 'chat.cjs'), 'utf8');
-  ok('agendar o borrar pide permiso siempre: ni el automático ni «no preguntar más» lo saltean', chat.includes("confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || mcp.pregunta(name) || (pedido.modo !== 'auto' && (pedido.voz || !confiados.has(pedido.chat))),"));
+  ok('agendar o borrar pide permiso siempre: ni el automático ni «no preguntar más» lo saltean', chat.includes("confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || mcp.pregunta(name) || (pedido.modo !== 'auto' && (pedido.voz || !confiada(pedido.chat, name))),"));
   ok('«siempre en este chat» no saltea un servidor MCP que pregunta ni la voz en modo manual, y esas tarjetas no ofrecen la casilla', chat.includes("...(pedido.voz || mcp.pregunta(name) ? { sinConfiar: true } : {})"));
   {
     const tarjeta = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'renderer', 'tools.js'), 'utf8');
     const tg = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'main', 'telegram.cjs'), 'utf8');
     const datos = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'renderer', 'datos.js'), 'utf8');
-    ok('…ni en la PC ni en Telegram', tarjeta.includes("pide.sinConfiar ? null : h('label', 'rad-check'") && tg.includes("...(p?.sinConfiar === true ? [] : [{ text: 'Always in this chat'") && datos.includes('sinConfiar: ev.sinConfiar === true'));
+    ok('…ni en la PC ni en Telegram', tarjeta.includes("pide.sinConfiar ? null : h('label', 'rad-check dm-permiso-confiar'") && tg.includes("...(p?.sinConfiar === true ? [] : [{ text: 'Always allow this tool'") && datos.includes('sinConfiar: ev.sinConfiar === true'));
   }
   ok('una tarea no compite con un turno de chat', chat.includes('ocupado: () => activos.size > 0,'));
   ok('la corrida no pide permiso, y un servidor MCP que pregunta queda afuera', chat.includes('confirma: false,') && chat.includes('.filter((n) => !mcp.pregunta(n));'));

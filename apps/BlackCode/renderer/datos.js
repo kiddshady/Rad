@@ -136,6 +136,9 @@ export async function abrir() {
     podarMcp();
     avisar('mcp');
   });
+  // las tools que se dejaron de confirmar, chat por chat (ver chat.cjs)
+  window.rad.on('chat:confiados', (lista) => { confiados = Array.isArray(lista) ? lista : []; avisar('confiados'); });
+  window.rad.invoke('chat:confiados').then((lista) => { if (Array.isArray(lista)) { confiados = lista; avisar('confiados'); } }).catch(() => {});
   window.rad.on('chat:tools', (nuevo) => { if (Array.isArray(nuevo?.grupos)) { herramientas = nuevo; avisar('tools'); } });
   // El Atom Echo conecta, escucha, transcribe: su estado llega solo.
   window.rad.on('voz:evento', (v) => { if (v && typeof v === 'object') { vozEstado = v; avisar('voz'); } });
@@ -405,6 +408,12 @@ export function ponerSubagentes({ proveedor = null, modelo = '' } = {}) {
 
 /** 'manual' pregunta antes de cada llamada; 'auto' no pregunta nunca. */
 export const modoTools = () => (ui.get().modoTools === 'auto' ? 'auto' : 'manual');
+// [{ chat, tools: [nombres] }]: lo que se tildó «no preguntar más» hasta
+// cerrar la app. Avisa 'confiados'.
+let confiados = [];
+export const toolsConfiadas = () => confiados.map((c) => ({ ...c, titulo: chats?.get().lista.find((x) => x.id === c.chat)?.titulo ?? '' }));
+/** Que vuelvan a preguntar: todas, las de un chat, o una tool de un chat. */
+export const olvidarConfiadas = (chat = null, tool = null) => window.rad.invoke('chat:olvidar-confiados', { chat, tool });
 export function ponerModoTools(modo) {
   ui.patch({ modoTools: modo === 'auto' ? 'auto' : 'manual' });
   avisar('ajustes');
@@ -663,7 +672,7 @@ export function hilo(chatId) {
 export const respondiendo = (chatId) => respuestas.has(chatId);
 /** La tool que está pidiendo permiso en ese chat, o null: { callId, name, label, args, vista }. */
 export const confirmacion = (chatId) => respuestas.get(chatId)?.confirmacion ?? null;
-/** La respuesta a la tarjeta. `confiar`: no preguntar más en este chat. */
+/** La respuesta a la tarjeta. `confiar`: no preguntar más por ESA tool en este chat. */
 export function confirmar(chatId, permitir, confiar = false) {
   const r = respuestas.get(chatId);
   if (!r?.confirmacion) return;
