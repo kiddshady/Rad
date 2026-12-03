@@ -42,6 +42,8 @@ const command = EXE ? [EXE, []] : [electron, [APP]];
 
 // Valores de prueba: ni la llave ni la dirección son de nadie.
 const LLAVE = 'humo-llave-de-prueba-0123456789abcdef';
+// Una de inferencia: sirve para la API pero la facturación le contesta 401.
+const LLAVE_INF = 'VENICE-INFERENCE-KEY-humo-0123456789abcdef';
 const DIRECCION = '0x1111111111111111111111111111111111111111';
 
 fs.mkdirSync(SMOKE, { recursive: true });
@@ -75,12 +77,18 @@ escribir('informe-2026-12-06.md', '## Informe del 6/12\n\n- Un punto\n- Otro **f
 
 // ---- Venice y Base, de mentira ----
 
-const pedidos = { balance: 0, historia: [], rpc: [], sinLlave: 0 };
+const pedidos = { balance: 0, historia: [], rpc: [], sinLlave: 0, limites: 0 };
 const servidor = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   const json = (codigo, cuerpo) => { res.writeHead(codigo, { 'content-type': 'application/json' }); res.end(JSON.stringify(cuerpo)); };
   if (url.pathname.startsWith('/api/v1/')) {
-    if (req.headers.authorization !== `Bearer ${LLAVE}`) { pedidos.sinLlave++; return json(401, { error: 'no' }); }
+    if (url.pathname === '/api/v1/api_keys/rate_limits' && [LLAVE, LLAVE_INF].some((k) => req.headers.authorization === `Bearer ${k}`)) {
+      pedidos.limites++;
+      return json(200, { data: { accessPermitted: true, apiTier: { id: 'paid' }, balances: { USD: 3.5, DIEM: 0.02 }, rateLimits: [] } });
+    }
+    // A la de inferencia la facturación le contesta 401 (no cuenta como pedido sin llave).
+    if (req.headers.authorization === `Bearer ${LLAVE_INF}`) return json(401, { error: 'Authentication failed' });
+    if (req.headers.authorization !== `Bearer ${LLAVE}`) { pedidos.sinLlave++; return json(401, { error: 'Authentication failed' }); }
     if (url.pathname === '/api/v1/billing/balance') {
       pedidos.balance++;
       return json(200, { canConsume: true, consumptionCurrency: 'DIEM', balances: { diem: 0.01, usd: 4.25 }, diemEpochAllocation: 0.0225 });
@@ -121,7 +129,7 @@ const PUERTO = servidor.address().port;
 
 function armarGuion(pasada) {
   const destino = path.join(BASE, `guion-${pasada}.js`);
-  fs.writeFileSync(destino, `const PASADA = ${pasada};\nconst EMPAQUETADA = ${Boolean(EXE)};\nconst LLAVE = ${JSON.stringify(LLAVE)};\nconst DIRECCION = ${JSON.stringify(DIRECCION)};\n${fs.readFileSync(SCRIPT, 'utf8')}`);
+  fs.writeFileSync(destino, `const PASADA = ${pasada};\nconst EMPAQUETADA = ${Boolean(EXE)};\nconst LLAVE = ${JSON.stringify(LLAVE)};\nconst LLAVE_INF = ${JSON.stringify(LLAVE_INF)};\nconst DIRECCION = ${JSON.stringify(DIRECCION)};\n${fs.readFileSync(SCRIPT, 'utf8')}`);
   return destino;
 }
 
@@ -179,10 +187,11 @@ if (pedidos.historia.length < 2 || !pedidos.historia.some((q) => q.includes('cur
 if (!pedidos.historia.some((q) => q.includes('startTimestamp=2026-12-01T03%3A00%3A00.000Z'))) fallas.push(`red: no pidió desde la medianoche del 1/12 en Argentina (${pedidos.historia[0]})`);
 if (!pedidos.rpc.includes('eth_getBalance') || !pedidos.rpc.includes('eth_call')) fallas.push(`red: no leyó la billetera (${pedidos.rpc.join(', ')})`);
 if (pedidos.sinLlave) fallas.push(`red: ${pedidos.sinLlave} pedidos a Venice sin la llave`);
+if (!pedidos.limites) fallas.push('red: ante el 401 de la llave de inferencia no se preguntó a rate_limits');
 
 // La llave no queda en claro en ningún lado; la dirección, solo en el store.
 const todoElTexto = (dir) => fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, f)).filter((f) => fs.statSync(f).isFile() && fs.statSync(f).size < 4e6).map((f) => fs.readFileSync(f, 'latin1')).join('\n') : '';
-if (todoElTexto(RAD).includes(LLAVE)) fallas.push('seguridad: la API key está en claro en el store');
+if (todoElTexto(RAD).includes(LLAVE) || todoElTexto(RAD).includes(LLAVE_INF)) fallas.push('seguridad: la API key está en claro en el store');
 if (todoElTexto(DATOS).includes(LLAVE)) fallas.push('seguridad: la API key está en la carpeta de datos');
 if (todoElTexto(DATOS).toLowerCase().includes(DIRECCION.toLowerCase())) fallas.push('seguridad: la dirección quedó en la carpeta de datos');
 if (fs.readdirSync(DATOS).some((f) => f.endsWith('.tmp'))) fallas.push('disco: quedaron .tmp en la carpeta de datos');

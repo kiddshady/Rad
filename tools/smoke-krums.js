@@ -185,6 +185,17 @@ if (PASADA === 1) {
     if (estadoBil !== 'Guardada (0x1111…1111)') fail(`el estado de la billetera dice «${estadoBil}»`);
     if (aj.querySelector('[data-k="billetera"]').value) fail('el campo de la dirección no se vació al guardar');
 
+    // Una llave de inferencia: la facturación le contesta 401, pero sirve.
+    // El saldo sale de rate_limits y el aviso dice que falta una llave Admin,
+    // no que la llave está mal.
+    escribir(aj.querySelector('[data-k="venice"]'), LLAVE_INF);
+    guardarEn('venice').click();
+    if (!(await until(() => /llave Admin/.test(estado.errores().venice ?? '') && !estado.cargando('venice'), 8000))) fail(`la llave de inferencia no se explicó: ${JSON.stringify(estado.errores())}`);
+    if (estado.saldoVenice()?.usd !== 3.5) fail(`con la llave de inferencia el saldo no salió de rate_limits: ${JSON.stringify(estado.saldoVenice())}`);
+    await settle();
+    const estadoInf = shown(tarjeta('venice').querySelector('.kr-aj-estado'));
+    if (estadoInf !== `Guardada (…${LLAVE_INF.slice(-4)}, llave de inferencia)`) fail(`el estado de la llave de inferencia dice «${estadoInf}»`);
+
     escribir(aj.querySelector('[data-k="venice"]'), LLAVE);
     guardarEn('venice').click();
     if (!(await until(() => estado.saldoVenice()?.usd === 4.25 && !estado.cargando('venice'), 8000))) fail(`Venice no se leyó: ${JSON.stringify(estado.errores())}`);

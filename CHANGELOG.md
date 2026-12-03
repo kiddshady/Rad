@@ -1,5 +1,22 @@
 # Changelog
 
+## Krums 0.2.1 (2026-12-03): por qué Venice rechaza la llave
+
+- **Un 401 de Venice ya no dice siempre «rechazó la API key».** Venice tiene
+  llaves Admin y de inferencia, y la facturación le puede contestar 401 a una de
+  inferencia que anda perfecto. Ante ese 401, Krums le pregunta a
+  `/api_keys/rate_limits`: si la llave sirve, avisa que el consumo de cada día
+  pide una llave Admin; si Venice tampoco la reconoce ahí, que puede estar
+  vencida, borrada o mal pegada.
+- **Con una llave de inferencia igual se ve el saldo**, que sale de
+  `rate_limits`. Lo que da el staking por día sigue saliendo de los movimientos.
+- **Ajustes dice el tipo de llave** por cómo empieza: «Guardada (…abcd, llave de
+  inferencia)». No es secreto y es lo primero que importa ante un 401.
+- **La rueda de Ajustes es un engranaje con lóbulos** (Feather `settings`, el de
+  NeonCode). El de antes era un círculo con rayos y se leía como un sol.
+- Humo: una llave de inferencia de mentira recibe 401 de la facturación y 200 de
+  `rate_limits`; el aviso pide una llave Admin y el saldo sale igual.
+
 ## Krums 0.2.0 (2026-12-03): la bandeja y las actualizaciones
 
 - **La X de la titlebar ya no la cierra: la esconde en la bandeja.** Krums

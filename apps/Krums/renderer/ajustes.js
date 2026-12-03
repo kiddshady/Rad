@@ -21,6 +21,9 @@ function grupo(titulo, ...hijos) {
   return h('section', 'kr-aj-grupo', {}, h('h3', 'kr-aj-h', {}, titulo), ...hijos);
 }
 
+// El tipo de llave de Venice, por cómo empieza: ante un 401 es lo primero que importa.
+const TIPOS = { admin: 'llave Admin', inferencia: 'llave de inferencia' };
+
 // Un campo con su estado al lado y dos botones (guardar y sacar).
 function tarjeta({ etiqueta, tipo, placeholder, pista, estadoTexto, guardar, sacar, k }) {
   const input = h('input', 'rad-input', { type: tipo, placeholder, autocomplete: 'off', spellcheck: 'false', 'data-k': k });
@@ -90,7 +93,7 @@ export function abrirAjustes() {
     pista: 'Se guarda cifrada en esta PC y nunca se muestra. Con ella la app lee tu saldo, el DIEM en staking y el consumo de cada día. Se crea en venice.ai/settings/api.',
     estadoTexto: () => {
       const v = estado.venice();
-      return { hay: v.estado !== 'falta', texto: v.estado === 'lista' ? `Guardada (${v.pista})` : v.estado === 'ilegible' ? 'Hay una que no se puede leer: volvé a pegarla' : 'Sin llave' };
+      return { hay: v.estado !== 'falta', texto: v.estado === 'lista' ? `Guardada (${v.pista}${v.tipo ? `, ${TIPOS[v.tipo]}` : ''})` : v.estado === 'ilegible' ? 'Hay una que no se puede leer: volvé a pegarla' : 'Sin llave' };
     },
     guardar: (x) => estado.guardarVenice(x),
     sacar: () => estado.borrarVenice(),
