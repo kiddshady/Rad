@@ -30,6 +30,28 @@ import { paraElModelo } from './adjuntos.js';
 
 const nuevoId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const GUARDAR_CADA_MS = 1500;
+// …y en un chat pesado, más espaciado: cada guardado viaja y se escribe ENTERO
+// (con su .bak), y uno de 26 MB frenaba el proceso principal 63 ms cada 1,5 s
+// mientras llegaba la respuesta (auditoría funcional, datos 14). El plazo crece
+// con el peso (unos 400 ms por MB), hasta GUARDAR_TOPE_MS. Al cerrar la app
+// (onFlush) y al terminar el turno baja igual, sin esperar.
+const GUARDAR_TOPE_MS = 10000;
+const MS_POR_MB = 400;
+/** Cada cuánto se baja al disco un chat mientras responde, según lo que pesa. */
+export function cadaCuantoGuardar(bytes) {
+  return Math.max(GUARDAR_CADA_MS, Math.min(GUARDAR_TOPE_MS, Math.round((bytes / (1024 * 1024)) * MS_POR_MB)));
+}
+// Lo que pesa un chat, sin serializarlo entero: los textos de cada mensaje y
+// de sus imágenes y archivos (las capturas van como data URL), que son casi todo.
+export function pesoDe(valor) {
+  const textos = (x) => (typeof x === 'string' ? x.length : x && typeof x === 'object' ? Object.values(x).reduce((n, v) => n + (typeof v === 'string' ? v.length : 0), 0) : 0);
+  let n = 0;
+  for (const m of valor?.mensajes ?? []) {
+    n += textos(m) + 100;
+    for (const lista of [m.imagenes, m.archivos]) if (Array.isArray(lista)) for (const x of lista) n += textos(x);
+  }
+  return n;
+}
 const TITULO_MAX = 46;
 const TITULO_NUEVO = 'New chat';
 
@@ -740,7 +762,7 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
   if (primero && titulosConModelo()) nombrar(chatId, { texto: limpio, archivos: archivos.map((f) => f.name), imagenes: imagenes.length });
 
   const pedido = nuevoId();
-  respuestas.set(chatId, { pedido, mensaje: suyo, doc, pensando: false, guardado: Date.now(), voz: dicho === true, telegram: Boolean(telegram), telefono: telefono === true });
+  respuestas.set(chatId, { pedido, mensaje: suyo, doc, pensando: false, guardado: Date.now(), cadaMs: cadaCuantoGuardar(pesoDe(doc.get())), voz: dicho === true, telegram: Boolean(telegram), telefono: telefono === true });
   enviando.delete(chatId);
   porPedido.set(pedido, chatId);
   avisar('chats');
@@ -792,7 +814,7 @@ function bajar(r, ya = false) {
     r.guardado = Date.now();
     r.doc.set(r.doc.get());
   };
-  const falta = GUARDAR_CADA_MS - (Date.now() - r.guardado);
+  const falta = (r.cadaMs ?? GUARDAR_CADA_MS) - (Date.now() - r.guardado);
   if (ya || falta <= 0) guardar();
   else if (!r.porGuardar) r.porGuardar = setTimeout(guardar, falta);
 }

@@ -37,6 +37,10 @@ const SR = 24000;
 const TRAMO = SR * 2 / 5;         // 0,2 s de audio: lo que se junta antes de mandar un tramo
 const POR_PAGINA = 100;
 const PAGINAS = 10;               // de a 100 voces: más que eso no tiene nadie
+// Comprobar la llave y traer el catálogo tienen plazo: sin él, un Fish Audio que no
+// contesta dejaba Settings esperando para siempre (auditoría funcional, red 17).
+// El plazo vale también para leer el cuerpo.
+const PLAZO_MS = 15000;
 // (una voz que todavía se está entrenando, o que falló, no puede hablar)
 const NO_HABLA = new Set(['training', 'failed']);
 
@@ -73,12 +77,12 @@ const encabezados = (key) => ({ authorization: `Bearer ${key}` });
  * ¿Sirve la llave? Se pide la primera voz de la cuenta, que no gasta nada.
  * { fase: 'aceptada' } | { fase: 'rechazada', motivo, detalle } | { fase: 'sin-comprobar', motivo }
  */
-async function comprobar(key, { fetch: f = globalThis.fetch } = {}) {
+async function comprobar(key, { fetch: f = globalThis.fetch, plazoMs = PLAZO_MS } = {}) {
   const b = base();
   if (!b) return { fase: 'aceptada' };
   let res;
   try {
-    res = await f(`${b}/model?self=true&page_size=1&page_number=1`, { headers: encabezados(key) });
+    res = await f(`${b}/model?self=true&page_size=1&page_number=1`, { headers: encabezados(key), signal: AbortSignal.timeout(plazoMs) });
   } catch {
     return { fase: 'sin-comprobar', motivo: 'conexion' };
   }
@@ -89,16 +93,18 @@ async function comprobar(key, { fetch: f = globalThis.fetch } = {}) {
 }
 
 /** Las voces de la cuenta y los modelos: { voces: [{ id, nombre }], modelos: [{ id, nombre }] }. */
-async function catalogo(key, { fetch: f = globalThis.fetch } = {}) {
+async function catalogo(key, { fetch: f = globalThis.fetch, plazoMs = PLAZO_MS } = {}) {
   const b = base();
   if (!b) throw new Error('Fish Audio is not reachable in simulated mode.');
   const voces = [];
   let vistas = 0;
   for (let pagina = 1; pagina <= PAGINAS; pagina++) {
     let res;
-    try { res = await f(`${b}/model?self=true&page_size=${POR_PAGINA}&page_number=${pagina}`, { headers: encabezados(key) }); } catch { throw new Error('There is no connection to Fish Audio.'); }
+    const signal = AbortSignal.timeout(plazoMs);
+    try { res = await f(`${b}/model?self=true&page_size=${POR_PAGINA}&page_number=${pagina}`, { headers: encabezados(key), signal }); } catch { throw new Error(signal.aborted ? 'Fish Audio did not answer in time.' : 'There is no connection to Fish Audio.'); }
     if (!res.ok) throw new Error(frase(await leerError(res)));
-    const r = await res.json();
+    let r;
+    try { r = await res.json(); } catch { throw new Error(signal.aborted ? 'Fish Audio did not answer in time.' : 'Fish Audio sent an answer that could not be read.'); }
     const items = Array.isArray(r?.items) ? r.items : [];
     for (const v of items) {
       const id = typeof v?._id === 'string' && v._id ? v._id : typeof v?.id === 'string' ? v.id : '';

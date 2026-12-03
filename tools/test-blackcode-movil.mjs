@@ -342,6 +342,32 @@ ok('el canal saluda', await until(() => recibido.join('').includes('event: hola'
 ok('la interfaz sabe que hay un celu', await until(() => enviados.some((e) => e.canal === 'movil:clientes' && e.payload === 1)) && invocar('movil:clientes') === 1);
 invocar('movil:evento', { tipo: 'texto', chat: 'c1', id: 'm', desde: 0, texto: 'hola' });
 ok('lo que pasa en los chats llega al celu', await until(() => recibido.join('').includes('event: texto\ndata: {"tipo":"texto","chat":"c1","id":"m","desde":0,"texto":"hola"}')));
+// Un celu congelado (no lee) no puede hacer crecer la memoria sin fin: pasado
+// el tope de lo que queda sin salir, se le corta el canal (auditoría funcional, red 18).
+{
+  let quieto = null;
+  let cortado = false;
+  await new Promise((resolve) => {
+    const pedido = http.get({ host: '127.0.0.1', port: PUERTO, path: '/api/events', headers: { Authorization: `Bearer ${clave}` } }, (res) => {
+      quieto = res;
+      res.once('data', () => { res.pause(); pedido.socket?.pause(); resolve(); });
+      res.on('close', () => { cortado = true; });
+      res.on('error', () => { cortado = true; });
+    });
+    pedido.on('error', () => { cortado = true; });
+    pedido.on('close', () => { cortado = true; });
+  });
+  ok('hay dos celus', await until(() => invocar('movil:clientes') === 2));
+  const grande = 'x'.repeat(512 * 1024);
+  for (let i = 0; i < 40; i++) { invocar('movil:evento', { tipo: 'texto', chat: 'c1', id: 'g' + i, desde: 0, texto: grande }); await new Promise((r) => setImmediate(r)); }
+  ok('un celu que no lee queda afuera pasado el tope', await until(() => invocar('movil:clientes') === 1, 5000), 'clientes: ' + invocar('movil:clientes'));
+  // al volver a leer, lo que había quedado en camino llega y el canal se cierra
+  quieto?.on('data', () => {});
+  quieto?.resume();
+  quieto?.socket?.resume();
+  ok('…y se le corta el canal', await until(() => cortado, 5000));
+  quieto?.destroy();
+}
 estado = await invocar('movil:generar');
 ok('una clave nueva corta a los celus conectados', await until(() => cerrado) && invocar('movil:clientes') === 0);
 ok('la clave vieja ya no sirve', (await pedir('GET', '/api/state', { clave })).status === 401);

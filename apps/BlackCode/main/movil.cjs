@@ -39,6 +39,11 @@ const PUERTO = 3830;               // 3810 es de Umbra y 3820 de NeonCode: convi
 const CUERPO_MAX = 24 * 1024 * 1024; // un mensaje con fotos del celu viaja en base64
 const ESPERA_MS = 15000;           // lo que se espera a la interfaz
 const LATIDO_MS = 15000;
+// Lo que puede quedar sin salir hacia un celu. Un celu congelado con el socket
+// vivo no lee, y cada evento se apilaba en memoria sin fin (auditoría
+// funcional, red 18). Pasado el tope se le corta el canal: al volver, el celu
+// se reconecta y pide el estado de nuevo.
+const ATRASO_MAX = 8 * 1024 * 1024;
 const MINIATURA = 640;
 const DOC = 'movil';
 const DOC_LLAVE = '_movil_llave';
@@ -151,7 +156,18 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS, copi
 
   function difundir(tipo, datos) {
     const linea = `event: ${tipo}\ndata: ${JSON.stringify(datos)}\n\n`;
-    for (const res of clientes) { try { res.write(linea); } catch { /* se fue: lo saca el close */ } }
+    for (const res of clientes) mandar(res, linea);
+  }
+
+  /** Un evento a un celu; si tiene demasiado sin leer, se le corta el canal. */
+  function mandar(res, linea) {
+    if (res.writableLength > ATRASO_MAX) {
+      clientes.delete(res);
+      try { res.destroy(); } catch { /* ya cerrada */ }
+      avisarClientes();
+      return;
+    }
+    try { res.write(linea); } catch { /* se fue: lo saca el close */ }
   }
 
   // ---------- Settings ----------
@@ -303,7 +319,7 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS, copi
     res.write(`event: hola\ndata: ${JSON.stringify({ version: app.getVersion() })}\n\n`);
     clientes.add(res);
     avisarClientes();
-    const latido = setInterval(() => { try { res.write(': latido\n\n'); } catch { /* se fue */ } }, LATIDO_MS);
+    const latido = setInterval(() => mandar(res, ': latido\n\n'), LATIDO_MS);
     req.on('close', () => { clearInterval(latido); clientes.delete(res); avisarClientes(); });
   });
 

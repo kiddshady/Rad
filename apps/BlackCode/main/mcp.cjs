@@ -149,6 +149,22 @@ function mapa(obj, patron) {
   return out;
 }
 
+// Lo que va en la URL de un remoto y suele ser una llave (?api_key=…,
+// usuario:clave@) se guarda cifrado con los headers; la URL que queda en `_mcp`
+// y se ve en Settings lleva esos valores tapados (auditoría funcional, red 9:
+// quedaban en claro). Una URL tapada que vuelve igual del formulario quiere decir
+// «la que ya estaba», como un header en null.
+const TAPADO = '***';
+/** La URL con los valores de la consulta tapados y sin usuario ni clave. */
+function taparUrl(href) {
+  const u = new URL(href);
+  u.username = '';
+  u.password = '';
+  const pares = [...u.searchParams.entries()];
+  if (pares.length) u.search = new URLSearchParams(pares.map(([k]) => [k, TAPADO])).toString();
+  return u.href;
+}
+
 /**
  * Revisa lo que llega de la interfaz (o de un JSON pegado) y lo deja como una
  * entrada. `{ entrada, secretos }` o `{ error, campo }`. En `secretos`, un valor
@@ -164,7 +180,16 @@ function esDeEstaPc(host) {
 /** Saca de un texto los valores secretos de un servidor (headers y env). */
 function sinSecretos(textoCrudo, secretos) {
   let t = String(textoCrudo ?? '');
-  const valores = [...Object.values(secretos?.headers ?? {}), ...Object.values(secretos?.env ?? {})]
+  // de la URL cifrada: la URL entera, la clave y cada valor de la consulta
+  const deUrl = [];
+  if (typeof secretos?.url === 'string') {
+    deUrl.push(secretos.url);
+    try {
+      const u = new URL(secretos.url);
+      deUrl.push(u.password, decodeURIComponent(u.password), ...u.searchParams.values(), ...[...u.searchParams.values()].map((v) => encodeURIComponent(v)));
+    } catch { /* la URL entera alcanza */ }
+  }
+  const valores = [...Object.values(secretos?.headers ?? {}), ...Object.values(secretos?.env ?? {}), ...deUrl]
     .filter((v) => typeof v === 'string' && v.length >= 4)
     .sort((a, b) => b.length - a.length);
   for (const v of valores) {
@@ -208,7 +233,12 @@ function revisar(e = {}) {
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && esDeEstaPc(url.hostname))) return { error: 'A remote server must be an https address (http only for this PC).', campo: 'url' };
   const headers = limpiarSecretos(e.headers, NOMBRE_ENCABEZADO, 'header');
   if (headers.error) return { error: headers.error, campo: 'headers' };
-  return { entrada: { ...base, url: url.href }, secretos: { env: {}, headers: headers.out } };
+  const visible = taparUrl(url.href);
+  // tapada entera, es «la que ya estaba» (null); sin nada que tapar, va como está
+  const valores = [...url.searchParams.values()];
+  const tapada = valores.length > 0 && valores.every((v) => v === TAPADO) && !url.username && !url.password;
+  const urlSecreta = tapada ? null : visible === url.href ? undefined : url.href;
+  return { entrada: { ...base, url: visible }, secretos: { env: {}, headers: headers.out, ...(urlSecreta !== undefined ? { url: urlSecreta } : {}) } };
 }
 
 /**
@@ -233,7 +263,8 @@ function deJson(crudo) {
       ? { nombre, tipo: 'remoto', url: s.url, headers: s.headers }
       : { nombre, tipo: 'local', comando: s.command, args: s.args, env: s.env });
     if (r.error) errores.push(`${nombre}: ${r.error}`);
-    else servidores.push({ ...r.entrada, ...(remoto ? { headers: r.secretos.headers } : { env: r.secretos.env }) });
+    // (un remoto va con su URL entera: la tapada es solo para guardar y mostrar)
+    else servidores.push({ ...r.entrada, ...(remoto ? { headers: r.secretos.headers, url: r.secretos.url ?? r.entrada.url } : { env: r.secretos.env }) });
   }
   if (!servidores.length && !errores.length) errores.push('There are no servers in that JSON.');
   return { servidores, errores };
@@ -266,6 +297,7 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
     const sano = (s) => s && typeof s.id === 'string' && typeof s.nombre === 'string';
     servidores = todos.filter(sano);
     rotos = todos.filter((s) => !sano(s));
+    migrarUrls();
     return servidores;
   };
   const guardarDoc = () => escribir({ v: 1, servidores: [...cargar(), ...rotos] });
@@ -274,11 +306,30 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
 
   /** Los secretos de un servidor, descifrados: { env, headers }. Vacíos si no hay o no se pueden leer. */
   function secretosDe(s) {
-    if (!s?.secreto) return { env: {}, headers: {} };
+    if (!s?.secreto) return { env: {}, headers: {}, url: null };
     try {
       const j = JSON.parse(descifrar(s.secreto) ?? 'null');
-      return { env: mapa(j?.env, NOMBRE_VAR), headers: mapa(j?.headers, NOMBRE_ENCABEZADO) };
-    } catch { return { env: {}, headers: {} }; }
+      return { env: mapa(j?.env, NOMBRE_VAR), headers: mapa(j?.headers, NOMBRE_ENCABEZADO), url: typeof j?.url === 'string' ? j.url : null };
+    } catch { return { env: {}, headers: {}, url: null }; }
+  }
+
+  // Los que se guardaron antes de la 1.39.4 con la llave en claro en la URL: se
+  // pasa a lo cifrado una vez, al cargar. Sin cifrado de Windows quedan como estaban.
+  function migrarUrls() {
+    let cambio = false;
+    for (const s of servidores) {
+      if (s.tipo !== 'remoto' || typeof s.url !== 'string') continue;
+      let visible;
+      try { visible = taparUrl(s.url); } catch { continue; }
+      if (visible === s.url) continue;
+      const secretos = secretosDe(s);
+      const blob = cifrar(JSON.stringify({ env: secretos.env, headers: secretos.headers, url: s.url }));
+      if (!blob) continue;
+      s.secreto = blob;
+      s.url = visible;
+      cambio = true;
+    }
+    if (cambio) Promise.resolve(guardarDoc()).catch(() => { /* la próxima carga lo intenta de nuevo */ });
   }
 
   // ---------- Conectar ----------
@@ -309,7 +360,7 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
       secretos = secretosDe(s);
       const cliente = () => new Client({ name: 'blackcode', version: '1.0.0' });
       if (s.tipo === 'remoto') {
-        const url = new URL(s.url);
+        const url = new URL(secretos.url ?? s.url);
         const requestInit = Object.keys(secretos.headers).length ? { headers: secretos.headers } : undefined;
         // Primero el transporte de ahora (Streamable HTTP); si el servidor es de
         // los de antes y no lo habla, el de SSE.
@@ -513,7 +564,10 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
     const viejos = secretosDe(previo);
     const mezclar = (nuevos, de) => Object.fromEntries(Object.entries(nuevos).map(([k, v]) => [k, v === null ? de[k] : v]).filter(([, v]) => typeof v === 'string'));
     const secretos = { env: mezclar(r.secretos.env, viejos.env), headers: mezclar(r.secretos.headers, viejos.headers) };
-    const hay = Object.keys(secretos.env).length + Object.keys(secretos.headers).length > 0;
+    // la URL tapada que vuelve igual es la que ya estaba; con otra dirección, va como llegó
+    if (r.secretos.url === null && previo && r.entrada.url === previo.url && viejos.url) secretos.url = viejos.url;
+    else if (typeof r.secretos.url === 'string') secretos.url = r.secretos.url;
+    const hay = Object.keys(secretos.env).length + Object.keys(secretos.headers).length > 0 || Boolean(secretos.url);
     const blob = hay ? cifrar(JSON.stringify(secretos)) : null;
     if (hay && !blob) return { ok: false, error: 'Windows encryption is not available, so the variables of this server cannot be saved safely.' };
     const entrada = { id: previo?.id ?? nuevoId(), ...r.entrada, ...(blob ? { secreto: blob } : {}) };

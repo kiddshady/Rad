@@ -56,6 +56,29 @@ let tmpSeq = 0;
 
 const writeQueue = new Map(); // archivo -> promesa de la última escritura encolada
 
+/**
+ * La versión sincrónica, para lo que baja al cerrar la app (no hay después para
+ * esperar una promesa). Mismo temporal + fsync + rename: un corte a mitad deja
+ * el archivo anterior entero, no uno a medias (auditoría funcional, tools 13:
+ * el historial del browser y las pestañas se volcaban con writeFileSync directo).
+ */
+function atomicWriteTextSync(file, text) {
+  const tmp = `${file}.${process.pid}.${++tmpSeq}.tmp`;
+  let fd = null;
+  try {
+    fd = fs.openSync(tmp, 'w');
+    fs.writeFileSync(fd, text, 'utf8');
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    if (fd !== null) { try { fs.closeSync(fd); } catch { /* ya cerrado */ } }
+    try { fs.unlinkSync(tmp); } catch { /* no llegó a existir */ }
+    throw err;
+  }
+}
+
 function atomicWriteText(file, text) {
   const prev = writeQueue.get(file) || Promise.resolve();
   // el eslabón se traga el error del anterior a propósito: una escritura que
@@ -277,7 +300,7 @@ function setCwd(dir) {
 }
 
 module.exports = {
-  atomicWriteText, SHELL_MAX_CHARS, SHELL_MAX_TIMEOUT, cwdDe, resolverEn, truncateOut,
+  atomicWriteText, atomicWriteTextSync, SHELL_MAX_CHARS, SHELL_MAX_TIMEOUT, cwdDe, resolverEn, truncateOut,
   boundedSink, killTree, resolveCwd, getCwd, setCwd,
   setReservada, getReservada, esDeLaApp, contieneLoDeLaApp, caminoReal, RESERVADA, esDeRed, DE_RED,
 };

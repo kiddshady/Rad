@@ -117,15 +117,27 @@ function patron(until) {
 // El pid del job es el powershell que lo envuelve; lo que importa (node,
 // electron, la ventana) son sus descendientes. Un ppid puede apuntar a un pid
 // reciclado, así que un hijo cuenta solo si nació después que su padre.
-function descendientes(procs, raiz) {
+//
+// Con `nacio` (ms de cuándo arrancó el job), si la raíz ya no está —el
+// powershell salió y dejó corriendo lo que lanzó— se arma igual desde una raíz
+// supuesta con esa hora, y la raíz no va en la lista: antes el árbol daba vacío
+// y job_kill no bajaba ni avisaba de esos huérfanos (auditoría funcional, tools 7).
+const aFileTime = (ms) => (ms + 11644473600000) * 10000;
+function descendientes(procs, raiz, nacio = 0) {
   const porPadre = new Map();
   for (const p of procs) {
     if (p.pid === p.ppid) continue; // el System Idle Process es su propio padre
     if (!porPadre.has(p.ppid)) porPadre.set(p.ppid, []);
     porPadre.get(p.ppid).push(p);
   }
-  const r = procs.find((p) => p.pid === raiz);
-  if (!r) return [];
+  let r = procs.find((p) => p.pid === raiz);
+  let supuesta = false;
+  if (!r) {
+    if (!nacio) return [];
+    // dos segundos de margen: el pid se lee justo DESPUÉS del spawn
+    r = { pid: raiz, ppid: -1, name: '', t: aFileTime(nacio - 2000) };
+    supuesta = true;
+  }
   const out = [r];
   const visto = new Set([raiz]);
   for (let i = 0; i < out.length; i++) {
@@ -135,7 +147,7 @@ function descendientes(procs, raiz) {
       out.push(h);
     }
   }
-  return out;
+  return supuesta ? out.slice(1) : out;
 }
 
 // "powershell.exe, node.exe ×2, electron.exe ×4": el árbol en una línea
@@ -156,10 +168,13 @@ class Jobs {
    * @param {Function} [deps.foto]    async () => { procs: [{pid, ppid, name, t}], ventanas: [{pid, hwnd, title}] }
    * @param {string}   [deps.sesion]  la marca de los ids de esta sesión ('' = ids pelados)
    */
-  constructor({ spawn, killTree, foto = null, now = () => Date.now(), sesion = marcaSesion() }) {
+  constructor({ spawn, killTree, foto = null, matar = null, now = () => Date.now(), sesion = marcaSesion() }) {
     this.spawn = spawn;
     this.killTree = killTree;
     this.foto = foto;
+    // matar(pids): baja esos procesos uno por uno. Es para lo que taskkill /T no
+    // alcanza (huérfanos de un powershell que ya salió). Sin él, solo killTree.
+    this.matar = matar;
     this.now = now;
     this.sesion = sesion;
     this.jobs = new Map();
@@ -238,12 +253,12 @@ class Jobs {
    * El árbol vivo de un pid y las ventanas que tiene abiertas. null si no hay
    * con qué mirarlo (sin `foto`, o la foto falló): quien lo usa sigue sin él.
    */
-  async arbolDe(pid) {
+  async arbolDe(pid, nacio = 0) {
     if (!this.foto) return null;
     let f;
     try { f = await this.foto(); } catch { return null; }
     if (!f?.procs?.length) return null;
-    const procs = descendientes(f.procs, Number(pid));
+    const procs = descendientes(f.procs, Number(pid), nacio);
     const pids = new Set(procs.map((p) => p.pid));
     const nombre = new Map(procs.map((p) => [p.pid, p.name]));
     const ventanas = (f.ventanas || []).filter((w) => pids.has(w.pid))
@@ -254,7 +269,7 @@ class Jobs {
   /** El job y, si sigue vivo, su árbol; tira con un mensaje para el modelo si no hay job. */
   async arbol(id, { agente } = {}) {
     const job = this.buscar(id, agente);
-    return { job, arbol: job.fin ? null : await this.arbolDe(job.pid) };
+    return { job, arbol: job.fin ? null : await this.arbolDe(job.pid, job.t0) };
   }
 
   lineaArbol(a) {
@@ -329,7 +344,7 @@ class Jobs {
     let cab = `[${this.estado(job)}]`;
     if (seg > 0 && re) cab += vio ? `\n[matched "${until}"]` : (job.fin ? '' : `\n["${until}" did not appear within ${seg}s]`);
     if (!job.fin) {
-      const linea = this.lineaArbol(await this.arbolDe(job.pid));
+      const linea = this.lineaArbol(await this.arbolDe(job.pid, job.t0));
       if (linea) cab += `\n${linea}`;
     }
     const cuerpo = this.texto(job, all);
@@ -345,9 +360,12 @@ class Jobs {
     const job = this.buscar(id, agente);
     if (job.fin) return `[${this.estado(job)}] — it had already finished, nothing to stop.`;
     // la foto va ANTES: muerto el powershell, el árbol ya no se puede armar
-    const antes = await this.arbolDe(job.pid);
+    const antes = await this.arbolDe(job.pid, job.t0);
     job.matando = true;
     this.killTree(job.child);
+    // lo que estaba en la foto y taskkill /T no alcanza: los huérfanos de un
+    // powershell que ya salió no cuelgan de él
+    if (this.matar && antes?.procs.length) { try { this.matar(antes.procs.map((p) => p.pid)); } catch { /* sigue el chequeo de abajo */ } }
     await new Promise((resolve) => {
       const t = setTimeout(resolve, 3000);
       job.espera.add(() => { if (job.fin) { clearTimeout(t); resolve(); } });
@@ -429,7 +447,14 @@ function fotoProcesos() {
   });
 }
 
-const agentJobs = new Jobs({ spawn, killTree, foto: fotoProcesos });
+// Baja procesos por pid, sin /T: el árbol ya está en la lista.
+function matarPids(pids) {
+  const lista = [...new Set(pids.map(Number).filter((p) => Number.isInteger(p) && p > 4))];
+  if (!lista.length) return;
+  try { spawn('taskkill', [...lista.flatMap((p) => ['/pid', String(p)]), '/F'], { windowsHide: true }); } catch { /* ya murieron */ }
+}
+
+const agentJobs = new Jobs({ spawn, killTree, foto: fotoProcesos, matar: matarPids });
 
 /** Lo que este módulo necesita de afuera. Todo es opcional: sin llamarla
  *  quedan el `spawn` de Node, el `killTree` de base.cjs y fotoProcesos. Se le
@@ -439,6 +464,10 @@ function configurar(deps = {}) {
   if (typeof deps.spawn === 'function') agentJobs.spawn = deps.spawn;
   if (typeof deps.killTree === 'function') agentJobs.killTree = deps.killTree;
   if (typeof deps.foto === 'function' || deps.foto === null) agentJobs.foto = deps.foto;
+  // un killTree de mentira con pids de mentira: matarPids real bajaría procesos
+  // de verdad que tengan ese número
+  if (typeof deps.matar === 'function' || deps.matar === null) agentJobs.matar = deps.matar;
+  else if (typeof deps.killTree === 'function') agentJobs.matar = null;
 }
 
 async function runJobStart(run, { command, cwd, name } = {}) {

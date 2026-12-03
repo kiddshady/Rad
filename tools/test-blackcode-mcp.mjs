@@ -295,6 +295,39 @@ ok('…y una variable con un NUL, también', M.revisar({ nombre: 'a', tipo: 'loc
   await otra.m.cerrar();
   ok('al cerrar no queda ninguno conectado', otra.m.specs().length === 0 && otra.m.lista().every((x) => x.estado === 'disconnected'));
   await m.cerrar();
+
+  // ---------- 8b. el token en la URL (?api_key=…) va cifrado (auditoría funcional, red 9) ----------
+  {
+    const r1 = M.revisar({ nombre: 'q', tipo: 'remoto', url: 'https://e.com/mcp?api_key=abc123&plan=pro' });
+    ok('revisar tapa los valores de la consulta', r1.entrada.url === 'https://e.com/mcp?api_key=***&plan=***' && r1.secretos.url === 'https://e.com/mcp?api_key=abc123&plan=pro', JSON.stringify(r1));
+    const r2 = M.revisar({ nombre: 'q', tipo: 'remoto', url: 'https://yo:clave99@e.com/mcp' });
+    ok('…y saca usuario y clave', r2.entrada.url === 'https://e.com/mcp' && r2.secretos.url === 'https://yo:clave99@e.com/mcp', JSON.stringify(r2));
+    ok('…sin nada que tapar no hay URL secreta', !('url' in M.revisar({ nombre: 'q', tipo: 'remoto', url: 'https://e.com/mcp' }).secretos));
+    ok('…y la tapada que vuelve es «la que ya estaba»', M.revisar({ nombre: 'q', tipo: 'remoto', url: 'https://e.com/mcp?api_key=***' }).secretos.url === null);
+
+    const q = nuevo();
+    const conLlave = `${url}?api_key=tok-9`;
+    const g = await q.m.guardar({ nombre: 'Query', tipo: 'remoto', url: conLlave });
+    await listo(q.m, 'Query');
+    ok('un remoto con el token en la URL conecta', g.ok && de(q.m, 'Query').estado === 'connected', JSON.stringify(de(q.m, 'Query')));
+    ok('…el servidor recibió el token', visto.includes('QUERY api_key=tok-9'));
+    ok('…y el token no queda en claro ni en el disco ni en la interfaz', !JSON.stringify(q.disco.doc).includes('tok-9') && !JSON.stringify(q.m.lista()).includes('tok-9') && de(q.m, 'Query').url === `${url}?api_key=***`, JSON.stringify(q.disco.doc));
+    // el formulario devuelve la URL tapada tal como la vio: sigue siendo la misma llave
+    const g2 = await q.m.guardar({ id: g.id, nombre: 'Query', tipo: 'remoto', url: de(q.m, 'Query').url, preguntar: false });
+    await listo(q.m, 'Query');
+    ok('guardar con la URL tapada conserva el token', g2.ok && de(q.m, 'Query').estado === 'connected' && de(q.m, 'Query').preguntar === false, JSON.stringify(de(q.m, 'Query')));
+    await q.m.cerrar();
+
+    // lo guardado antes de esto, con el token en claro, se pasa a cifrado al cargar
+    const vieja = nuevo();
+    vieja.disco.doc = { v: 1, servidores: [{ id: 'v1', nombre: 'Vieja', tipo: 'remoto', url: conLlave, preguntar: true, activo: true }] };
+    await vieja.m.conectarActivos();
+    ok('lo viejo con el token en claro se cifra al cargar', !JSON.stringify(vieja.disco.doc).includes('tok-9') && vieja.disco.doc.servidores[0].url === `${url}?api_key=***` && Boolean(vieja.disco.doc.servidores[0].secreto), JSON.stringify(vieja.disco.doc));
+    ok('…y sigue conectando', de(vieja.m, 'Vieja').estado === 'connected', JSON.stringify(de(vieja.m, 'Vieja')));
+    await vieja.m.cerrar();
+
+    ok('un error no muestra el token de la URL', M.sinSecretos('fallo en http://h/mcp?api_key=tok-9xx', { url: 'http://h/mcp?api_key=tok-9xx' }) === 'fallo en [secret]' && M.sinSecretos('vino tok-9xx', { url: 'http://h/mcp?api_key=tok-9xx' }) === 'vino [secret]');
+  }
   hijo.kill();
 }
 

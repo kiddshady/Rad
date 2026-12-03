@@ -187,6 +187,33 @@ try {
     ok('…aunque en memoria sigue andando', h.lista().length === 1);
   }
 
+  // ---------- 7b. el volcado al cerrar es atómico ----------
+  // Un corte a mitad del volcado (se apaga la PC al cerrar) no puede dejar el
+  // archivo a medias: antes era writeFileSync directo sobre el archivo
+  // (auditoría funcional, tools 13). Se simula con un writeFileSync que, sobre
+  // la ruta del archivo, lo trunca y tira: con el volcado atómico ni lo toca.
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-hist-atom-'));
+    const archivo = path.join(dir, 'historial.json');
+    fs.writeFileSync(archivo, JSON.stringify({ historial: [{ url: 'https://vieja.com/', title: 'Vieja', t: 1 }] }));
+    const h = crear({ archivo, escribir: () => new Promise(() => {}), espera: 60000 });
+    h.lista();
+    h.anotar({ url: 'https://nueva.com/', title: 'Nueva' });
+    const real = fs.writeFileSync;
+    fs.writeFileSync = function (destino, ...resto) {
+      if (destino === archivo) { real.call(fs, archivo, ''); throw new Error('corte a mitad'); }
+      return real.call(fs, destino, ...resto);
+    };
+    try { h.volcar(); } finally { fs.writeFileSync = real; }
+    let quedo = null;
+    try { quedo = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch { /* a medias */ }
+    ok('el volcado al cerrar no deja el archivo a medias', Array.isArray(quedo?.historial) && quedo.historial.length >= 1, fs.readFileSync(archivo, 'utf8').slice(0, 80));
+    ok('…y no deja temporales', fs.readdirSync(dir).every((n) => !n.endsWith('.tmp')), fs.readdirSync(dir).join());
+    const nav = fs.readFileSync(path.join(APP, 'main', 'tools', 'navegador.cjs'), 'utf8');
+    ok('las pestañas también se vuelcan con escritura atómica', /function volcarPestanas\(\) \{[^}]*atomicWriteTextSync\(pestanasFile/.test(nav) && !/writeFileSync\(pestanasFile/.test(nav));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
   // ---------- 8. cómo está enchufado ----------
   {
     const motor = fs.readFileSync(path.join(APP, 'main', 'tools', 'browser', 'agent-browser.cjs'), 'utf8');

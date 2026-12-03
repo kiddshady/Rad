@@ -478,6 +478,33 @@ try {
     check(JSON.stringify(principio) === JSON.stringify(marcado), `caché: el turno N+1 no empieza con lo que el turno N guardó\n    N:   ${JSON.stringify(marcado).slice(0, 300)}\n    N+1: ${JSON.stringify(principio).slice(0, 300)}`);
   }
 
+  // 17b. Lo que cambia de un turno al otro (jobs con su duración, los canvas,
+  //      la pestaña abierta) no va en el system: viaja al final del último
+  //      mensaje, detrás de la marca de caché. En el system cambiaba el
+  //      principio del pedido y el chat entero se pagaba de nuevo en cada turno
+  //      (auditoría funcional, motor 13).
+  {
+    const conContexto = (texto) => { const s = nuevaSesion({ tools: ['fs_read', 'job_output'] }); s.contexto = () => texto; return s; };
+    const pedido = { modelo: 'claude-opus-5-5', instrucciones: 'Sos BlackCode.', mensajes: [{ rol: 'user', texto: 'hola' }] };
+    const a1 = await correr(anthropic, pedido, conContexto('## Background jobs still running\n- job j1 · running · 1m'), [deAnthropic([{ type: 'text', text: 'a' }])]);
+    const a2 = await correr(anthropic, pedido, conContexto('## Background jobs still running\n- job j1 · running · 4m'), [deAnthropic([{ type: 'text', text: 'b' }])]);
+    const [q1, q2] = [a1.pedidos[0], a2.pedidos[0]];
+    check(q1 && q2 && q1.system === q2.system, 'contexto, anthropic: el system cambió entre dos turnos que solo difieren en la duración de un job');
+    check(q1 && !q1.system.includes('Background jobs still running'), 'contexto, anthropic: los jobs siguen en el system');
+    const ultimo = q1?.messages.at(-1).content ?? [];
+    const marca = ultimo.findIndex((b) => b.cache_control);
+    const dondeCtx = ultimo.findIndex((b) => b.type === 'text' && b.text.includes('- job j1 · running · 1m'));
+    check(marca >= 0 && dondeCtx > marca, `contexto, anthropic: el contexto no va detrás de la marca de caché (marca ${marca}, contexto ${dondeCtx})`);
+    const v1 = await correr(venice, { ...pedido, modelo: 'zai-org-glm-5.3-flash' }, conContexto('## Background jobs still running\n- job j1 · running · 2m'), [deVenice([{ content: 'ok' }])]);
+    const vm = v1.pedidos[0]?.messages ?? [];
+    check(vm[0]?.role === 'system' && !vm[0].content.includes('Background jobs still running'), 'contexto, venice: los jobs siguen en el system');
+    check(textoDe(vm.find((m, i) => m.role === 'user' && i > 0)?.content ?? '').includes('- job j1 · running · 2m'), 'contexto, venice: el contexto no viajó con el mensaje del usuario');
+    // el armado de verdad: el system no recibe jobs, canvas ni la pestaña
+    const idx = fs.readFileSync(path.join(NIX, 'tools', 'index.cjs'), 'utf8');
+    const linea = idx.split('\n').find((l) => l.includes('s.sistema = (instrucciones) =>')) ?? '';
+    check(linea && !/trabajos|canvas\(|pestana|migaja/.test(linea), `contexto: index.cjs le sigue pasando lo que cambia al system: ${linea.trim().slice(0, 160)}`);
+  }
+
   // 18. Un error que llega a mitad del stream sin texto mostrado (Anthropic
   //     saturado) se reintenta, y la ronda pedida de nuevo NO suma otra copia
   //     de la nota de la app.

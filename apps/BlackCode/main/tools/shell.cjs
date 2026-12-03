@@ -26,6 +26,11 @@ const base = require('./base.cjs');
 
 const { resolveCwd, boundedSink, SHELL_MAX_CHARS, SHELL_MAX_TIMEOUT } = base;
 
+// Lo que se suma a «process tree killed» cuando, matado el árbol, la salida
+// siguió abierta: algo lanzado por su cuenta (un `start /b`, un Start-Process)
+// quedó vivo fuera del alcance de taskkill /T. Lo usa también code.cjs.
+const QUEDO_VIVO = '; something it started on its own is still running (it kept the output open)';
+
 let spawn = require('node:child_process').spawn;
 let killTree = base.killTree;
 
@@ -81,13 +86,19 @@ function execShell(run, { command, cwd, timeout } = {}, kind) {
       run.ac.signal.removeEventListener('abort', onAbort);
       resolve(texto);
     };
-    const cerrar = (code) => {
+    // `sigue`: matado el árbol, el 'close' no llegó en la gracia: algo que el
+    // comando lanzó por su cuenta (un `start /b`, un Start-Process) quedó vivo con
+    // la salida abierta, fuera del alcance de taskkill /T porque su padre ya
+    // había salido. Antes se afirmaba «process tree killed» igual (auditoría
+    // funcional, tools 7): ahora se dice lo que se sabe.
+    const cerrar = (code, { sigue = false } = {}) => {
       if (cerrado) return;
       let text = out.text();
       const e = err.text();
       if (e.trim()) text += `\n[stderr]\n${e}`;
-      if (fin === 'timeout') text += `\n[timed out after ${Math.round(ms / 1000)}s — process tree killed]`;
-      else if (fin === 'abort') text += '\n[stopped by the user — process tree killed]';
+      const quedo = sigue ? QUEDO_VIVO : '';
+      if (fin === 'timeout') text += `\n[timed out after ${Math.round(ms / 1000)}s — process tree killed${quedo}]`;
+      else if (fin === 'abort') text += `\n[stopped by the user — process tree killed${quedo}]`;
       else if (code !== 0) text += `\n[exit code ${code}]`;
       text += `\n[cwd: ${dir}]`;
       soltar(text.trim() || '(no output)');
@@ -111,7 +122,7 @@ function execShell(run, { command, cwd, timeout } = {}, kind) {
       // Segunda pasada por si la primera no llegó a todo, y ahí se cierra con lo
       // que se haya juntado. Si el 'close' llega antes gana él, que trae el exit
       // code de verdad.
-      gracia = setTimeout(() => { killTree(child); cerrar(null); }, 500);
+      gracia = setTimeout(() => { killTree(child); cerrar(null, { sigue: true }); }, 500);
     };
 
     timer = setTimeout(() => rematar('timeout'), ms);
@@ -159,14 +170,15 @@ function runProc({ bin, args, cwd, env, timeoutMs, signal, maxChars = SHELL_MAX_
       signal?.removeEventListener('abort', onAbort);
       resolve({ ...r, timedOut: fin === 'timeout', aborted: fin === 'abort', cortado: out.cortado || err.cortado });
     };
-    const cerrar = (code) => soltar({ ok: code === 0, code, out: out.text(), err: err.text() });
+    // `sigue`: ver execShell (el 'close' no llegó: algo lanzado por su cuenta quedó vivo)
+    const cerrar = (code, { sigue = false } = {}) => soltar({ ok: code === 0, code, out: out.text(), err: err.text(), ...(sigue ? { quedoVivo: true } : {}) });
     // ídem execShell: matar el árbol no cierra la promesa, y sin esto un nieto
     // con el stdout heredado dejaba el turno colgado para siempre
     const rematar = (razon) => {
       if (cerrado || fin) return;
       fin = razon;
       killTree(child);
-      gracia = setTimeout(() => { killTree(child); cerrar(null); }, 500);
+      gracia = setTimeout(() => { killTree(child); cerrar(null, { sigue: true }); }, 500);
     };
 
     timer = setTimeout(() => rematar('timeout'), timeoutMs);
@@ -184,4 +196,4 @@ const runners = {
   cmd_exec: (run, a) => execShell(run, a, 'cmd_exec'),
 };
 
-module.exports = { runners, configurar, execShell, runProc };
+module.exports = { runners, configurar, execShell, runProc, QUEDO_VIVO };

@@ -67,7 +67,10 @@ if (iHttp > 0) {
   http.createServer(async (req, res) => {
     // (lo que llegó en el encabezado se deja a la vista de la prueba, por stderr)
     process.stderr.write(`AUTH ${req.headers.authorization ?? '(none)'}\n`);
-    if (token && req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"unauthorized"}'); return; }
+    // (el token también vale en la consulta, ?api_key=…, como piden algunos servidores)
+    const enLaUrl = new URL(req.url, 'http://x').searchParams.get('api_key');
+    if (enLaUrl !== null) process.stderr.write(`QUERY api_key=${enLaUrl}\n`);
+    if (token && req.headers.authorization !== `Bearer ${token}` && enLaUrl !== token) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"unauthorized"}'); return; }
     try {
       let crudo = '';
       for await (const trozo of req) crudo += trozo;

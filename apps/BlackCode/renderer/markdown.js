@@ -155,15 +155,20 @@ export function bloques(texto) {
 // link, dirección suelta y escape. En la misma posición gana la primera. De
 // la fórmula acá solo se reconoce dónde ABRE (un grupo con nombre); dónde
 // cierra lo decide finDeFormula, que cuenta llaves y barras.
+const LARGO_EN_LINEA = 600;
 const INLINE = [
   '(`+)([^`]|[^`][\\s\\S]*?[^`])\\1(?!`)',
   '(?<abre>\\$\\$|\\\\\\[|\\\\\\(|\\$)',
   // (el resto opcional va con `??`, PEREZOSO: con `?` la regex prefería estirarse
   // y una negrita de un solo carácter se comía hasta la siguiente: «la **2** o la
   // **3**» salía «la <b>2** o la **3</b>». Lo vio Fran en Zac, 28/11/2026.)
-  '\\*\\*([^\\s*](?:[\\s\\S]*?[^\\s])??)\\*\\*',
-  '__([^\\s_](?:[\\s\\S]*?[^\\s])??)__',
-  '~~([^\\s~](?:[\\s\\S]*?[^\\s])??)~~',
+  // (y con tope de largo: sin él, cada ** sin cerrar buscaba su par hasta el
+  // final del texto, y un párrafo de 40.000 caracteres con muchos tardaba
+  // 170 ms en cada repintado; auditoría funcional, motor 14. Una negrita de más
+  // de LARGO_EN_LINEA caracteres queda como texto.)
+  `\\*\\*([^\\s*](?:[\\s\\S]{0,${LARGO_EN_LINEA}}?[^\\s])??)\\*\\*`,
+  `__([^\\s_](?:[\\s\\S]{0,${LARGO_EN_LINEA}}?[^\\s])??)__`,
+  `~~([^\\s~](?:[\\s\\S]{0,${LARGO_EN_LINEA}}?[^\\s])??)~~`,
   '\\*([^\\s*](?:[^*]*?[^\\s*])?)\\*',
   '(?<![\\w])_([^\\s_](?:[^_]*?[^\\s_])?)_(?![\\w])',
   '\\[([^\\]\\n]+)\\]\\(([^)\\s]+)(?:\\s+"[^"]*")?\\)',

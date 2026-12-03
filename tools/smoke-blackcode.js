@@ -723,6 +723,35 @@ else {
         const tachados = [...c.querySelectorAll('del')].map((x) => x.textContent).join();
         if (negritas !== '2,3,x,y' || tachados !== 'a,b' || c.textContent.includes('*') || c.textContent.includes('~') || c.textContent.includes('_')) fail('markdown: una negrita de un carácter se come hasta la siguiente: «' + c.innerHTML.slice(0, 200) + '»');
       }
+      // Muchos ** sin cerrar en un párrafo largo: cada uno buscaba su par hasta
+      // el final del texto (170 ms con 40.000 caracteres en cada repintado;
+      // auditoría funcional, motor 14). Con el tope de largo, ~16 ms. Se compara
+      // con un texto del mismo largo sin marcas, para no depender de la máquina.
+      {
+        const medir = (t) => { const c = document.createElement('div'); const t0 = performance.now(); pintar(c, t); return performance.now() - t0; };
+        const sinCerrar = '**a ~~b __c '.repeat(3400);
+        const normal = 'plain text here. '.repeat(2400);
+        medir(normal);
+        const tSin = Math.min(medir(sinCerrar), medir(sinCerrar));
+        const tNormal = Math.min(medir(normal), medir(normal));
+        if (tSin > Math.max(150, tNormal * 12)) fail(`markdown: muchas marcas sin cerrar tardan ${tSin.toFixed(0)} ms (texto normal del mismo largo: ${tNormal.toFixed(0)} ms)`);
+        // y una negrita larga de verdad sigue siendo negrita
+        const c = document.createElement('div');
+        pintar(c, `**${'palabra '.repeat(60).trim()}**`);
+        if (c.querySelectorAll('strong').length !== 1) fail('markdown: una negrita de 500 caracteres dejó de serlo');
+      }
+      // Un chat pesado se baja al disco más espaciado mientras responde (26 MB
+      // cada 1,5 s frenaban el proceso principal; auditoría funcional, datos 14).
+      {
+        const { cadaCuantoGuardar, pesoDe } = await import('/datos.js');
+        const MB = 1024 * 1024;
+        if (cadaCuantoGuardar(50 * 1024) !== 1500 || cadaCuantoGuardar(3 * MB) !== 1500 || cadaCuantoGuardar(10 * MB) !== 4000 || cadaCuantoGuardar(26 * MB) !== 10000) fail(`datos: el guardado no se espacia con el peso: ${[50 * 1024, 3 * MB, 10 * MB, 26 * MB].map(cadaCuantoGuardar).join(', ')}`);
+        const captura = `data:image/png;base64,${'A'.repeat(5 * MB)}`;
+        const pesa = pesoDe({ mensajes: [{ id: 'u', rol: 'user', texto: 'mirá', imagenes: [{ name: 'a.png', dataUrl: captura }] }, { id: 't', rol: 'tool', tool: 'screen_capture', texto: '', estado: 'ok', imagenes: [{ name: 'b.png', dataUrl: captura }] }] });
+        if (pesa < 10 * MB || pesa > 11 * MB) fail(`datos: el peso de un chat con dos capturas de 5 MB dio ${(pesa / MB).toFixed(1)} MB`);
+        const fuente = await (await fetch('/datos.js')).text();
+        if (!fuente.includes('cadaMs: cadaCuantoGuardar(pesoDe(doc.get()))') || !fuente.includes('const falta = (r.cadaMs ?? GUARDAR_CADA_MS) - (Date.now() - r.guardado);')) fail('datos: la respuesta en curso no usa el plazo según el peso del chat');
+      }
     }
     data.markdown = `título, negrita, ${md.querySelectorAll('ul > li').length} items, código ${has('.dm-codigo-lang').textContent}, tabla de ${md.querySelectorAll('.dm-tabla tbody tr').length} filas`;
   }

@@ -1,5 +1,39 @@
 # Changelog
 
+## BlackCode 1.39.4 (2026-12-03): lo que quedó de la auditoría funcional
+
+Lo que los lotes A–D habían dejado afuera, cada arreglo con su prueba (probada
+al revés: con el código viejo, falla).
+
+- **El historial del browser y las pestañas** se vuelcan al cerrar con
+  escritura atómica (temporal, fsync y rename): un corte a mitad ya no deja el
+  archivo a medias (tools 13).
+- **Comprobar la llave y traer el catálogo de ElevenLabs y Fish Audio tienen
+  plazo** (15 s, también para leer la respuesta): un servicio que no contesta
+  ya no deja Settings esperando para siempre (red 17).
+- **Puente del celu:** un celu congelado con el socket vivo ya no hace crecer
+  la memoria. Pasados 8 MB sin leer se le corta el canal, y al volver se
+  reconecta (red 18).
+- **Procesos que quedan vivos:** si al cortar un `shell_exec` o un `run_code`
+  algo que lanzó por su cuenta (un `start /b`, un Start-Process) sigue con la
+  salida abierta, ya no se afirma solo «process tree killed»: se dice que algo
+  sigue corriendo. `job_kill` arma el árbol aunque el powershell del job ya haya
+  salido y baja a esos huérfanos por pid (tools 7).
+- **MCP:** una llave en la URL de un servidor remoto (`?api_key=…`,
+  `usuario:clave@`) se guarda cifrada con los headers. En Settings se ve como
+  `***`, dejarla así conserva la que estaba, y los errores no la muestran. Lo
+  guardado antes se pasa a cifrado solo, al cargar (red 9).
+- **Caché de Anthropic:** los jobs vivos con su duración, los canvas abiertos y
+  la pestaña del browser ya no van en el system prompt, que cambiaba de un
+  turno al otro y hacía pagar el chat entero de nuevo. Van al final del último
+  mensaje, detrás de la marca de caché (motor 13).
+- **Markdown:** una negrita, un tachado o un `__` sin cerrar buscaba su par
+  hasta el final del texto. Con tope de largo, un párrafo de 40.000 caracteres
+  lleno de marcas pasa de 170 ms a 16 ms por repintado (motor 14).
+- **Un chat pesado se guarda más espaciado mientras responde:** de 1,5 s a un
+  plazo que crece con el peso (unos 400 ms por MB, hasta 10 s). Al cerrar la
+  app y al terminar el turno baja igual, sin esperar (datos 14).
+
 ## BlackCode 1.39.3 (2026-12-03): una sola despedida al colgar
 
 - **Zac se despide una vez.** Con Sonnet (y antes con Haiku) se despedía,

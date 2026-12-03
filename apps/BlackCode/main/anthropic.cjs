@@ -211,6 +211,10 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
   const conTools = Boolean(sesion?.activa);
   const convo = fusionarUsersSeguidos(mensajes.map((m) => ({ role: m.rol, content: m.texto, images: m.imagenes })));
   marcarCache(convo);
+  // lo que cambia de un turno al otro (jobs, canvas, la pestaña del browser) va
+  // detrás de la marca: en el system rompía la caché del chat entero (motor 13)
+  const contexto = conTools && typeof sesion.contexto === 'function' ? sesion.contexto() : '';
+  if (contexto) agregarAlUltimoUser(convo, contexto);
   const enLlamada = Boolean(sesion?.run?.telefono);
   if (enLlamada) agregarAlUltimoUser(convo, RECORDATORIO_LLAMADA);
   const base = {

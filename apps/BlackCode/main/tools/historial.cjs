@@ -27,6 +27,7 @@
 // trabado, no se escribe en esta sesión para no pisarlo.
 
 const fs = require('node:fs');
+const { atomicWriteTextSync } = require('./base.cjs');
 
 const TOPE = 1500;          // entradas; las más viejas se caen
 const TITULO_MAX = 200;
@@ -142,7 +143,7 @@ function crear({ archivo, escribir, ahora = Date.now, espera = ESPERA_MS } = {})
       clearTimeout(reloj);
       reloj = 0;
       if (!sucio || trabado || !lista) return;
-      try { fs.writeFileSync(archivo, JSON.stringify({ historial: lista })); sucio = false; } catch { /* se pierde lo último, no más */ }
+      try { atomicWriteTextSync(archivo, JSON.stringify({ historial: lista })); sucio = false; } catch { /* se pierde lo último, no más */ }
     },
     /** (para los tests) */
     get trabado() { return trabado; },

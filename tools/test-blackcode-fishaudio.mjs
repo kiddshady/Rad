@@ -82,6 +82,18 @@ const fish = require(path.join(APP, 'main', 'fishaudio.cjs'));
   ok('llave: la inválida, la rechaza', mala.fase === 'rechazada' && mala.motivo === 'invalida' && mala.detalle === 'Invalid token', JSON.stringify(mala));
   ok('llave: si Fish Audio falla, no es un rechazo', (await fish.comprobar('llave-rota')).fase === 'sin-comprobar');
   ok('llave: sin conexión, no es un rechazo', (await fish.comprobar('x', { fetch: async () => { throw new TypeError('fetch failed'); } })).motivo === 'conexion');
+  // Un servicio que no contesta no deja Settings esperando para siempre (auditoría funcional, red 17).
+  {
+    const colgado = (_url, init = {}) => new Promise((_, rechazar) => init.signal?.addEventListener('abort', () => rechazar(init.signal.reason)));
+    const cuerpoColgado = async (_url, init = {}) => ({ ok: true, status: 200, json: () => new Promise((_, rechazar) => init.signal?.addEventListener('abort', () => rechazar(init.signal.reason))) });
+    const aTiempo = (p) => Promise.race([p.then((v) => ({ v }), (e) => ({ e })), new Promise((r) => setTimeout(() => r({ colgo: true }), 2000))]);
+    const c1 = await aTiempo(fish.comprobar('x', { fetch: colgado, plazoMs: 60 }));
+    ok('plazo: comprobar la llave no espera para siempre', c1.v?.fase === 'sin-comprobar', JSON.stringify(c1));
+    const c2 = await aTiempo(fish.catalogo('x', { fetch: colgado, plazoMs: 60 }));
+    ok('plazo: el catálogo no espera para siempre', /did not answer in time/.test(c2.e?.message ?? ''), JSON.stringify(c2.e?.message ?? c2));
+    const c3 = await aTiempo(fish.catalogo('x', { fetch: cuerpoColgado, plazoMs: 60 }));
+    ok('plazo: …tampoco cuando el cuerpo no termina de llegar', /did not answer in time/.test(c3.e?.message ?? ''), JSON.stringify(c3.e?.message ?? c3));
+  }
 }
 
 // ---------- Las voces y los modelos ----------

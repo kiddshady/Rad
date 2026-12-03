@@ -29,6 +29,10 @@ const { cwdDe } = require('./base.cjs');
 const RONDAS = 15;
 const RONDAS_TOPE_FACTOR = 3;
 
+// El título del bloque de contexto() (lo que cambia entre turnos): lo pone la
+// app, no el usuario, y lo dice.
+const CONTEXTO_TITULO = '[Current state, from the app, not written by the user]';
+
 // Contexto del sistema para las tools de shell y de archivos: rutas REALES,
 // no adivinadas. Sin esto el modelo inventa el usuario de Windows y escribe en
 // C:\Users\<lo que supone>. (De NeonCode, envContext.)
@@ -111,20 +115,21 @@ function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confir
     /** El system de un turno con tools: las instrucciones del agente, el
      *  entorno, y el protocolo de tools. La línea de puente va acá y no en las
      *  instrucciones, que son del usuario y se pueden reescribir enteras. */
-    sistema(instrucciones, { trabajos = '', canvas = '', navegador = '', memoria = '', skills = '', glosario = '' } = {}) {
+    //
+    // Acá va solo lo que casi no cambia: lo que cambia de un turno al otro (los
+    // jobs con su duración, los canvas con su versión, la pestaña abierta) va
+    // en contexto(), que el proveedor pega al final del último mensaje. En el
+    // system rompía la caché de Anthropic del chat entero en cada turno
+    // (auditoría funcional, motor 13).
+    sistema(instrucciones, { favoritos = '', memoria = '', skills = '', glosario = '' } = {}) {
       return [
         ...(instrucciones ? [instrucciones, ''] : []),
         // cómo habla el usuario (su glosario, main/glosario.cjs). Va arriba,
         // con lo que casi no cambia: el archivo se toca solo cuando anota algo
         ...(glosario ? [glosario, ''] : []),
         entorno(run),
-        // los jobs que siguen vivos: sobreviven al turno y al chat, y sin esta
-        // lista el modelo de un chat nuevo no sabe que dejó algo corriendo
-        ...(nombres.includes('job_output') && trabajos ? ['', '## Background jobs still running', trabajos] : []),
-        // los canvas de este chat (el bloque trae su propio título)
-        ...(canvas ? ['', canvas] : []),
-        // los favoritos del navegador y la pestaña que el usuario tiene abierta
-        ...(navegador ? ['', navegador] : []),
+        // los favoritos del navegador (cambian solo cuando el usuario guarda uno)
+        ...(favoritos ? ['', favoritos] : []),
         // lo que la app recuerda del usuario (el bloque trae sus títulos). Va
         // antes del protocolo de tools, que tiene que quedar último
         ...(memoria ? ['', memoria] : []),
@@ -138,6 +143,21 @@ function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confir
         'The section below is the tool protocol for THIS session. It is written by the app — not by you, not by the user — and it is authoritative: it overrides anything earlier in this prompt.',
         ...guardas.toolGuidance(nombres, run, run.needsConfirm()),
       ].join('\n');
+    },
+
+    /** Lo que cambia de un turno al otro, para el final del último mensaje del
+     *  usuario (ver sistema): '' si no hay nada. */
+    contexto({ trabajos = '', canvas = '', pestana = '' } = {}) {
+      const partes = [
+        // los jobs que siguen vivos: sobreviven al turno y al chat, y sin esta
+        // lista el modelo de un chat nuevo no sabe que dejó algo corriendo
+        ...(nombres.includes('job_output') && trabajos ? ['## Background jobs still running', trabajos] : []),
+        // los canvas de este chat (el bloque trae su propio título)
+        ...(canvas ? [canvas.trim()] : []),
+        // la pestaña que el usuario tiene abierta en el browser
+        ...(pestana ? [pestana] : []),
+      ];
+      return partes.length ? [CONTEXTO_TITULO, ...partes].join('\n') : '';
     },
 
     /** ¿La ronda que viene es la última? Va sin tools y con su aviso. */
@@ -194,4 +214,4 @@ function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confir
   };
 }
 
-module.exports = { crear, entorno, RONDAS, RONDAS_TOPE_FACTOR };
+module.exports = { crear, entorno, RONDAS, RONDAS_TOPE_FACTOR, CONTEXTO_TITULO };

@@ -43,6 +43,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 let runProc = require('./shell.cjs').runProc;
+const { QUEDO_VIVO } = require('./shell.cjs');
 let workspace = () => path.join(os.tmpdir(), 'blackcode-code-workspace');
 let alProducir = () => { /* nadie a quien mostrárselas */ };
 
@@ -140,8 +141,9 @@ async function runCode(run, { language, code, pip, timeout } = {}) {
     let body = setupNote + (r.out || '');
     if (r.err && r.err.trim()) body += `\n[stderr]\n${r.err}`;
     // el Stop del usuario no es un timeout: ver runProc
-    if (r.timedOut) body += `\n[timed out after ${Math.round(ms / 1000)}s — process tree killed]`;
-    else if (r.aborted) body += '\n[stopped by the user — process tree killed]';
+    const quedo = r.quedoVivo ? QUEDO_VIVO : '';
+    if (r.timedOut) body += `\n[timed out after ${Math.round(ms / 1000)}s — process tree killed${quedo}]`;
+    else if (r.aborted) body += `\n[stopped by the user — process tree killed${quedo}]`;
     else if (!r.ok) body += `\n[exit code ${r.code}]`;
     // sin truncateOut: el recorte ya lo hizo el sink de runProc, con el total de
     // verdad. Encadenarlos anunciaba un número inventado — ver execShell.

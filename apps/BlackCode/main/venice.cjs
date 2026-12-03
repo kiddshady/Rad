@@ -180,6 +180,10 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
   // final de lo que dijo el usuario: sin él, GLM contestaba con emojis.
   const enLlamada = Boolean(sesion?.run?.telefono);
   const u = convo[convo.length - 1];
+  // lo que cambia de un turno al otro (jobs, canvas, la pestaña del browser) va
+  // al final de lo que dijo el usuario y no en el system (motor 13, ver sesion.cjs)
+  const contexto = conTools && typeof sesion.contexto === 'function' ? sesion.contexto() : '';
+  if (contexto && u?.role === 'user') u.content = Array.isArray(u.content) ? [...u.content, { type: 'text', text: contexto }] : `${u.content}\n\n${contexto}`;
   if (enLlamada && u?.role === 'user') {
     const recordatorio = require('./anthropic.cjs').RECORDATORIO_LLAMADA;
     u.content = Array.isArray(u.content) ? [...u.content, { type: 'text', text: recordatorio }] : `${u.content}\n\n${recordatorio}`;

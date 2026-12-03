@@ -23,6 +23,10 @@ const MODELO = 'eleven_flash_v2_5';
 const SR = 24000;
 const TRAMO = SR * 2 / 5;         // 0,2 s de audio: lo que se junta antes de mandar un tramo
 const PAGINAS = 10;               // de a 100 voces: más que eso no tiene nadie
+// Comprobar la llave y traer el catálogo tienen plazo: sin él, un ElevenLabs que no
+// contesta dejaba Settings esperando para siempre (auditoría funcional, red 17).
+// El plazo vale también para leer el cuerpo.
+const PLAZO_MS = 15000;
 // (multilingual v2 no acepta language_code: decide el idioma por el texto)
 const SIN_IDIOMA = /^eleven_multilingual_v2/;
 
@@ -59,12 +63,12 @@ function frase(e) {
  * ¿Sirve la llave? Se pide la primera voz de la cuenta, que no gasta créditos.
  * { fase: 'aceptada' } | { fase: 'rechazada', motivo, detalle } | { fase: 'sin-comprobar', motivo }
  */
-async function comprobar(key, { fetch: f = globalThis.fetch } = {}) {
+async function comprobar(key, { fetch: f = globalThis.fetch, plazoMs = PLAZO_MS } = {}) {
   const b = base();
   if (!b) return { fase: 'aceptada' };
   let res;
   try {
-    res = await f(`${b}/v2/voices?page_size=1`, { headers: { 'xi-api-key': key } });
+    res = await f(`${b}/v2/voices?page_size=1`, { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(plazoMs) });
   } catch {
     return { fase: 'sin-comprobar', motivo: 'conexion' };
   }
@@ -76,14 +80,15 @@ async function comprobar(key, { fetch: f = globalThis.fetch } = {}) {
 }
 
 /** Las voces de la cuenta y los modelos que hablan: { voces: [{ id, nombre, categoria }], modelos: [{ id, nombre }] }. */
-async function catalogo(key, { fetch: f = globalThis.fetch } = {}) {
+async function catalogo(key, { fetch: f = globalThis.fetch, plazoMs = PLAZO_MS } = {}) {
   const b = base();
   if (!b) throw new Error('ElevenLabs is not reachable in simulated mode.');
   const pedir = async (url) => {
     let res;
-    try { res = await f(url, { headers: { 'xi-api-key': key } }); } catch { throw new Error('There is no connection to ElevenLabs.'); }
+    const signal = AbortSignal.timeout(plazoMs);
+    try { res = await f(url, { headers: { 'xi-api-key': key }, signal }); } catch { throw new Error(signal.aborted ? 'ElevenLabs did not answer in time.' : 'There is no connection to ElevenLabs.'); }
     if (!res.ok) throw new Error(frase(await leerError(res)));
-    return res.json();
+    try { return await res.json(); } catch { throw new Error(signal.aborted ? 'ElevenLabs did not answer in time.' : 'ElevenLabs sent an answer that could not be read.'); }
   };
   const voces = [];
   let token = '';

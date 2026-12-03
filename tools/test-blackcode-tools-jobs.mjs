@@ -304,6 +304,34 @@ try {
 
   seccion('jobs · el árbol de procesos y sus ventanas');
   {
+    // El powershell del job (101) ya salió y dejó corriendo lo que lanzó: node
+    // (500, hijo de 101) → electron (600). taskkill /T sobre 101 no alcanza a
+    // nadie; el árbol se arma igual desde la hora del job y job_kill los baja
+    // por pid (auditoría funcional, tools 7). 900 dice ser hijo de 101 pero es
+    // de antes del job: un pid reciclado, no se toca.
+    const AHORA = 1_780_000_000_000;
+    const ft = (ms) => (ms + 11644473600000) * 10000;
+    let vivos = [500, 600, 900];
+    const procs = [
+      { pid: 500, ppid: 101, name: 'node.exe', t: ft(AHORA + 300) },
+      { pid: 600, ppid: 500, name: 'electron.exe', t: ft(AHORA + 900) },
+      { pid: 900, ppid: 101, name: 'viejo.exe', t: ft(AHORA - 60000) },
+    ];
+    t('descendientes: sin la raíz y sin hora, nada', J.descendientes(procs, 101).map((p) => p.pid), []);
+    t('descendientes: sin la raíz pero con la hora del job, sus huérfanos (sin la raíz supuesta)', J.descendientes(procs, 101, AHORA).map((p) => p.pid), [500, 600]);
+    const foto = async () => ({ procs: procs.filter((p) => vivos.includes(p.pid)), ventanas: [] });
+    const matados = [];
+    const matar = (pids) => { matados.push(...pids); vivos = vivos.filter((p) => !pids.includes(p)); };
+    const spawn = () => { const c = new EventEmitter(); c.pid = 101; c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); return c; };
+    const killTree = (c) => { setTimeout(() => c.emit('close', 1), 5); };
+    const jobs = new Jobs({ spawn, killTree, foto, matar, sesion: '', now: () => AHORA });
+    jobs.start({ command: 'npm run dev', cwd: 'C:\\p' });
+    const k = await jobs.kill('j1');
+    t('job_kill baja por pid a los huérfanos del powershell que ya salió', matados.sort(), [500, 600]);
+    ok_('  y lo cuenta', /Killed 2 processes: node\.exe 500, electron\.exe 600\. None of them is still running\./.test(k), k);
+    ok_('  sin tocar el pid reciclado', vivos.includes(900));
+  }
+  {
     // la foto: el powershell del job (101) → node (500) → electron (600, con
     // ventana) y su gpu (601); 700 dice ser hijo de 101 pero nació antes que él
     // (pid reciclado), y 800 es de otro árbol

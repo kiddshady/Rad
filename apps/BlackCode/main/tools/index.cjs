@@ -184,25 +184,26 @@ module.exports = {
     // conversación, así que sin esta lista el modelo no sabe que existen
     const canvas = () => { try { return s.nombres.includes('canvas') ? lienzo.canvasBlock(opciones.convoId) : ''; } catch { return ''; } };
     // …y el navegador: los favoritos del usuario por nombre («abrí mi Moodle»
-    // anda sin que el modelo sepa la dirección) y la pestaña que tiene abierta
-    // (textos de NeonCode)
-    const delNavegador = () => {
-      if (!s.nombres.includes('browser_navigate')) return '';
+    // anda sin que el modelo sepa la dirección), en el system, y la pestaña que
+    // tiene abierta, en el contexto (cambia con cada navegación; textos de NeonCode)
+    const conNavegador = () => s.nombres.includes('browser_navigate');
+    const favoritos = () => {
+      if (!conNavegador()) return '';
       try {
-        const lineas = [];
         const fv = navegador.favoritosLista();
-        if (fv.length) {
-          const nombres = fv.slice(0, 30).map((f) => JSON.stringify(navegador.nombreFavorito(f).slice(0, 40)));
-          lineas.push(`The user's browser bookmarks (pass a name as browser_navigate's url to open it): ${nombres.join(', ')}${fv.length > 30 ? `, and ${fv.length - 30} more` : ''}.`);
-        }
-        const migaja = navegador.migaja();
-        if (migaja) lineas.push(migaja);
-        return lineas.join('\n');
+        if (!fv.length) return '';
+        const nombres = fv.slice(0, 30).map((f) => JSON.stringify(navegador.nombreFavorito(f).slice(0, 40)));
+        return `The user's browser bookmarks (pass a name as browser_navigate's url to open it): ${nombres.join(', ')}${fv.length > 30 ? `, and ${fv.length - 30} more` : ''}.`;
       } catch { return ''; }
     };
+    const pestana = () => { if (!conNavegador()) return ''; try { return navegador.migaja(); } catch { return ''; } };
     // …y lo que la app recuerda del usuario: el texto lo deja en la corrida
     // quien arma el turno (chat.cjs), una vez, al empezar
-    s.sistema = (instrucciones) => sistema(instrucciones, { trabajos: trabajosVivos(s.run.agente), canvas: canvas(), navegador: delNavegador(), memoria: typeof s.run.memoria === 'string' ? s.run.memoria : '', skills: typeof s.run.skills === 'string' ? s.run.skills : '', glosario: typeof s.run.glosario === 'string' ? s.run.glosario : '' });
+    s.sistema = (instrucciones) => sistema(instrucciones, { favoritos: favoritos(), memoria: typeof s.run.memoria === 'string' ? s.run.memoria : '', skills: typeof s.run.skills === 'string' ? s.run.skills : '', glosario: typeof s.run.glosario === 'string' ? s.run.glosario : '' });
+    // lo que cambia de un turno al otro: lo pega el proveedor al final del último
+    // mensaje del usuario, detrás de la marca de caché (ver sesion.cjs)
+    const contexto = s.contexto;
+    s.contexto = () => contexto({ trabajos: trabajosVivos(s.run.agente), canvas: canvas(), pestana: pestana() });
     return s;
   },
   // el canvas y el navegador, para los canales que usan sus paneles

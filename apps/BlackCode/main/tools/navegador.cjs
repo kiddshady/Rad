@@ -69,7 +69,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 
-const { atomicWriteText, resolverEn } = require('./base.cjs');
+const { atomicWriteText, atomicWriteTextSync, resolverEn } = require('./base.cjs');
 const { escalaCaptura } = require('./captura.cjs');
 const { AgentBrowser, destinoBarra, urlValida, TECLAS_VALIDAS, READ_CHAR_BUDGET, READ_MAX_ELEMENTS } = require('./browser/agent-browser.cjs'); // la pestaña que miran el usuario y el modelo, la misma
 
@@ -122,7 +122,7 @@ function anotarPestanas(st) {
 function volcarPestanas() {
   if (!pestanasPend) return;
   clearTimeout(pestanasTimer);
-  try { fs.writeFileSync(pestanasFile, JSON.stringify(pestanasPend)); } catch { /* se pierde la última vuelta, no más */ }
+  try { atomicWriteTextSync(pestanasFile, JSON.stringify(pestanasPend)); } catch { /* se pierde la última vuelta, no más */ }
   pestanasPend = null;
 }
 

@@ -135,7 +135,7 @@ try {
   // ═══ El cableado: qué se lanza con cada nombre ═════════════════════════════
   seccion('cableado de shell_exec y cmd_exec');
 
-  t('shell.cjs exporta lo que dice', Object.keys(shell).sort(), ['configurar', 'execShell', 'runProc', 'runners']);
+  t('shell.cjs exporta lo que dice', Object.keys(shell).sort(), ['QUEDO_VIVO', 'configurar', 'execShell', 'runProc', 'runners']);
   t('y sus runners son los dos del shell', Object.keys(shell.runners).sort(), ['cmd_exec', 'shell_exec']);
 
   {
@@ -202,6 +202,8 @@ try {
     ok_('y devuelve lo que el proceso alcanzó a escribir', /alcancé a escribir esto/.test(txt), txt);
     ok_('mató el árbol en las dos pasadas', kills.length >= 2, `kills=${kills.length}`);
     t('y le apuntó al pid del hijo', kills[0], '4242');
+    // la salida siguió abierta: algo que lanzó quedó vivo, y no se afirma lo contrario (auditoría funcional, tools 7)
+    ok_('dice que algo lanzado por su cuenta sigue vivo', txt.includes('process tree killed; something it started on its own is still running'), txt);
   }
 
   {
@@ -215,6 +217,20 @@ try {
     run.ac.abort();
     const txt = await sinColgar(p, 3000, 'execShell abortado y sin close');
     ok_('el Stop cierra aunque "close" no llegue nunca', /process tree killed/.test(txt), txt);
+    ok_('…y también dice que algo quedó vivo', txt.includes('still running (it kept the output open)'), txt);
+  }
+
+  {
+    // Si después de matar el árbol el 'close' llega, no quedó nada vivo: no se dice que sí.
+    const S = banco();
+    const run = hacerRun();
+    const p = S.execShell(run, { command: 'npm run dev' }, 'shell_exec');
+    await esperar(20);
+    run.ac.abort();
+    await esperar(20);
+    ultimo.emit('close', 1);
+    const txt = await conTecho(p, 1000, 'Stop con close');
+    ok_('con el close a tiempo, el Stop no inventa sobrevivientes', txt.includes('[stopped by the user — process tree killed]'), txt);
   }
 
   {

@@ -1592,7 +1592,7 @@ function tarjetaMcp() {
       comando: campo('Command', comando, 'The program that starts the server: npx, uvx, node, python or a path.'),
       args: campo('Arguments', args, 'One per line.'),
       env: campo('Environment variables', env, `One per line, NAME=value. ${secreto}`),
-      url: campo('Address', url, 'An https address. http only for a server on this PC.'),
+      url: campo('Address', url, `An https address. http only for a server on this PC. A key in the address (?api_key=…) is stored encrypted and shown as ***${s ? '; leaving it as *** keeps it' : ''}.`),
       headers: campo('Headers', headers, `One per line, Name: value. ${secreto}`),
     };
     const hueco = h('div', 'rad-field', {}, h('span', 'rad-field-label', { id: 'dm-mcp-tipo-rotulo' }, 'Where it runs'));
