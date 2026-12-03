@@ -29,6 +29,36 @@ const VENICE = {
   inicial: 'grok-4-7',
 };
 
+// Los de OpenRouter de mentira: más de 30, para que el selector tenga que
+// esconder el resto detrás de «Show all». Los primeros son de los que
+// OpenRouter tenía en diciembre de 2026; el resto, de relleno. Las notas
+// salen de openrouter.notaDe, como las de verdad.
+const OPENROUTER = (() => {
+  const { notaDe } = require('./openrouter.cjs');
+  const DIA = 86400;
+  const HOY = 1796200000;
+  const base = [
+    { id: 'z-ai/glm-5.4', nombre: 'GLM 5.4', fab: 'Z.ai', tools: true, vision: true, entrada: 1.4, salida: 4.4, contexto: 1048576 },
+    { id: 'z-ai/glm-5.3', nombre: 'GLM 5.3', fab: 'Z.ai', tools: true, vision: false, entrada: 0.6, salida: 2.2, contexto: 204800 },
+    { id: 'deepseek/deepseek-v4.1', nombre: 'DeepSeek V4.1', fab: 'DeepSeek', tools: true, vision: false, entrada: 0.27, salida: 1.1, contexto: 1048576 },
+    { id: 'qwen/qwen4-max', nombre: 'Qwen4 Max', fab: 'Qwen', tools: true, vision: true, entrada: 1.2, salida: 6, contexto: 262144 },
+    { id: 'google/gemini-3.5-pro', nombre: 'Gemini 3.5 Pro', fab: 'Google', tools: true, vision: true, entrada: 2.5, salida: 15, contexto: 2097152 },
+    // uno gratis, uno que no acepta tools y uno de precio variable (un enrutador)
+    { id: 'recursive/flint-v1.1:free', nombre: 'Flint 1.1 (free)', fab: 'Recursive', tools: true, vision: false, entrada: 0, salida: 0, contexto: 262144, gratis: true },
+    { id: 'sao10k/l4-lunaris', nombre: 'Llama 4 Lunaris', fab: 'Sao10K', tools: false, vision: false, entrada: 0.05, salida: 0.08, contexto: 131072 },
+    { id: 'openrouter/auto', nombre: 'Auto Router', fab: 'OpenRouter', tools: true, vision: true, entrada: null, salida: null, contexto: 2000000 },
+  ];
+  const relleno = Array.from({ length: 34 }, (_, i) => ({
+    id: `relleno/modelo-${String(i + 1).padStart(2, '0')}`, nombre: `Filler ${i + 1}`, fab: i % 2 ? 'Mistral' : 'Cohere',
+    tools: i % 5 !== 0, vision: i % 3 === 0, entrada: Math.round((0.1 + i * 0.37) * 100) / 100, salida: Math.round((0.3 + i * 1.1) * 100) / 100, contexto: 131072,
+  }));
+  const lista = [...base, ...relleno].map((m, i) => {
+    const modelo = { gratis: false, ...m, creado: HOY - i * DIA };
+    return { ...modelo, nota: notaDe(modelo) };
+  });
+  return { lista, inicial: 'z-ai/glm-5.4' };
+})();
+
 // Con qué captura screen_capture en el humo: una pantalla de mentira (un
 // degradé de 1920×1080), para no fotografiar el escritorio de nadie. Tiene la
 // forma del desktopCapturer y el screen de Electron.
@@ -229,4 +259,4 @@ async function comprobarLlave(key) {
   return { fase: 'aceptada' };
 }
 
-module.exports = { responder, comprobarLlave, VENICE, pantallaDeMentira };
+module.exports = { responder, comprobarLlave, VENICE, OPENROUTER, pantallaDeMentira };

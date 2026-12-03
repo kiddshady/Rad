@@ -393,8 +393,9 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
 // La llave del endpoint nunca llega a la interfaz: «Copy key» la pone en el
 // portapapeles desde acá, para pegarla en ElevenLabs como secreto.
 const AGENTE_EL = /^agent_[A-Za-z0-9]{8,64}$/;
-// (los ids de modelo de Venice traen mayúsculas, guiones bajos o barras)
-const MODELO = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
+// (los ids de modelo de Venice traen mayúsculas, guiones bajos o barras; los de
+// OpenRouter, «fabricante/modelo», a veces con «:free» o con «~» adelante)
+const MODELO = /^[A-Za-z0-9~][A-Za-z0-9._:/~-]{0,119}$/;
 const PROVEEDOR = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /**

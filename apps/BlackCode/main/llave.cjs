@@ -1,6 +1,6 @@
 'use strict';
 
-// Las llaves de las APIs: una por proveedor (Anthropic, Venice, las voces de
+// Las llaves de las APIs: una por proveedor (Anthropic, Venice, OpenRouter, las voces de
 // ElevenLabs y Fish Audio, y los buscadores).
 //
 // Se guardan cifradas con safeStorage y nunca en claro: lo que va al store es
@@ -41,6 +41,12 @@ const PROVEEDORES = {
     doc: '_llave_venice',
     pista: (key) => `…${key.slice(-4)}`,
     comprobar: null, // su lista de modelos no pide llave: no hay pedido gratis que la pruebe
+  },
+  // OpenRouter sí tiene uno: GET /key dice si la llave sirve, sin gastar nada.
+  openrouter: {
+    doc: '_llave_openrouter',
+    pista: (key) => `${key.slice(0, 8)}…${key.slice(-4)}`,
+    comprobar: (key) => require('./openrouter.cjs').comprobar(key),
   },
   // La voz de ElevenLabs para las respuestas habladas (Settings › Voice). No es
   // un proveedor de modelos de chat, pero su llave vive con las de ellos. Se

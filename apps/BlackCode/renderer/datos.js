@@ -267,6 +267,34 @@ export function modeloDe(a) {
   return a.proveedor === PROVEEDOR_INICIAL ? nombre : `${nombreProveedor(a.proveedor)} · ${nombre}`;
 }
 
+/** ¿Ese proveedor tiene tantos modelos que se eligen con buscador? (OpenRouter) */
+export const conBuscador = (id) => proveedor(id)?.buscador === true;
+
+// ---------- Los modelos fijados (el selector con buscador) ----------
+// Con cientos de modelos, los que uno usa se fijan arriba de la lista con la
+// estrella (Fran, 3/12/2026). Se guardan por proveedor, en el orden en que se
+// fijaron. Uno que salió de la lista del proveedor sigue fijado: si vuelve,
+// vuelve arriba.
+/** Los ids fijados de un proveedor. */
+export const fijados = (prov) => {
+  const f = ui.get().modelosFijados?.[prov];
+  return Array.isArray(f) ? f.filter((x) => typeof x === 'string') : [];
+};
+/** Fija o desfija un modelo. Avisa 'fijados'. */
+export function fijar(prov, id, si = true) {
+  const ahora = fijados(prov);
+  if (si === ahora.includes(id)) return;
+  const nuevos = si ? [...ahora, id] : ahora.filter((x) => x !== id);
+  ui.update((v) => { v.modelosFijados = { ...(v.modelosFijados ?? {}), [prov]: nuevos }; return v; });
+  avisar('fijados', { proveedor: prov });
+}
+/** Cómo quedó el selector la última vez: { orden: 'nuevos' | 'baratos', tools, vision }. */
+export const filtrosModelos = () => {
+  const f = ui.get().filtrosModelos ?? {};
+  return { orden: f.orden === 'baratos' ? 'baratos' : 'nuevos', tools: f.tools === true, vision: f.vision === true };
+};
+export const ponerFiltrosModelos = (f) => ui.patch({ filtrosModelos: { ...filtrosModelos(), ...f } });
+
 // ---------- Tools ----------
 /** Los grupos de tools que se le pueden prender a un agente: [{ id, nombre, tools }]. */
 export const gruposTools = () => herramientas.grupos;

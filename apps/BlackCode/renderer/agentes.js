@@ -8,6 +8,7 @@ import { reconcile } from '/@core/list.js';
 import { toast } from '/@core/toast.js';
 import * as datos from './datos.js';
 import { h, icono, cuantos } from './piezas.js';
+import { selectDeModelos } from './selector-modelos.js';
 
 let serie = 0;
 
@@ -39,8 +40,10 @@ export function abrirAgente(agente = null) {
     // El modelo de un agente puede haber salido de la lista (Venice los
     // cambia seguido): se lo deja elegible, con su id, en vez de perderlo.
     const modelos = suyo && !p.modelos.some((m) => m.id === suyo) ? [{ id: suyo, nombre: suyo, nota: 'no longer in the provider’s list' }, ...p.modelos] : p.modelos;
-    const select = createSelect({
-      options: modelos.map((m) => ({ value: m.id, label: m.nombre })),
+    // (OpenRouter, con cientos, lleva el selector con buscador: selector-modelos.js)
+    const select = selectDeModelos(createSelect, {
+      proveedor: p.id,
+      modelos,
       value: suyo ?? p.inicial,
       placeholder: 'No models yet',
       onChange: () => { ponerNota(); ponerTools(); },

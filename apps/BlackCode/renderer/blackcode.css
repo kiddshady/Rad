@@ -2546,4 +2546,151 @@
     opacity: 1;
     transition: opacity var(--rad-dur-base) var(--rad-ease-out) var(--rad-dur-fast);
   }
+
+  /* El selector de modelos con buscador (selector-modelos.js): un .rad-menu
+     con cabeza (buscador, filtros, orden), la lista y un pie. La piel lo
+     viste y lo anima como a un menú; acá va la forma de adentro. */
+  .rad-menu.dm-selmod {
+    width: min(540px, calc(100vw - var(--rad-space-6) * 2));
+    height: min(520px, 70vh);
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+    user-select: none;
+  }
+  .dm-selmod-cabeza {
+    display: grid;
+    gap: var(--rad-space-2);
+    padding: var(--rad-space-2);
+    border-bottom: var(--rad-line-width) solid var(--rad-line);
+  }
+  .dm-selmod-caja {
+    display: flex;
+    align-items: center;
+    gap: var(--rad-space-2);
+    height: var(--rad-control-height);
+    padding-inline: var(--rad-space-3);
+    border-radius: var(--rad-radius-m);
+    background: var(--rad-surface-0);
+    box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line);
+    color: var(--rad-text-3);
+    transition: box-shadow var(--rad-dur-fast) var(--rad-ease-out);
+  }
+  .dm-selmod-caja:focus-within { box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong); }
+  .dm-selmod-buscar {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--rad-text-1);
+    font: inherit;
+    user-select: text;
+  }
+  .dm-selmod-buscar::placeholder { color: var(--rad-text-3); }
+  .dm-selmod-filtros { display: flex; align-items: center; gap: var(--rad-space-1); flex-wrap: wrap; }
+  .dm-selmod-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--rad-space-1);
+    height: calc(var(--rad-control-height) - var(--rad-space-2));
+    padding-inline: var(--rad-space-2) var(--rad-space-3);
+    border: 0;
+    border-radius: var(--rad-radius-pill);
+    background: transparent;
+    box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line);
+    color: var(--rad-text-2);
+    font: inherit;
+    font-size: var(--rad-text-s);
+    transition: background-color var(--rad-dur-fast) var(--rad-ease-out), color var(--rad-dur-fast) var(--rad-ease-out), box-shadow var(--rad-dur-fast) var(--rad-ease-out);
+  }
+  .dm-selmod-chip .rad-icon { width: var(--rad-text-m); height: var(--rad-text-m); }
+  .dm-selmod-chip:hover { background: var(--rad-tint-hover); }
+  .dm-selmod-chip[aria-pressed='true'] { background: var(--rad-tint-press); color: var(--rad-text-1); box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong); }
+  .dm-selmod-orden {
+    display: flex;
+    gap: var(--rad-line-width);
+    margin-inline-start: auto;
+    padding: var(--rad-line-width);
+    border-radius: var(--rad-radius-m);
+    background: var(--rad-surface-0);
+  }
+  .dm-selmod-seg {
+    height: calc(var(--rad-control-height) - var(--rad-space-2) - var(--rad-line-width) * 2);
+    padding-inline: var(--rad-space-2);
+    border: 0;
+    border-radius: calc(var(--rad-radius-m) - var(--rad-line-width));
+    background: transparent;
+    color: var(--rad-text-3);
+    font: inherit;
+    font-size: var(--rad-text-xs);
+    transition: background-color var(--rad-dur-fast) var(--rad-ease-out), color var(--rad-dur-fast) var(--rad-ease-out);
+  }
+  .dm-selmod-seg:hover { color: var(--rad-text-1); }
+  .dm-selmod-seg[aria-pressed='true'] { background: var(--rad-tint-press); color: var(--rad-text-1); }
+  .dm-selmod-lista {
+    --rad-a-scroll-inset: var(--rad-space-2);
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 var(--rad-space-1) var(--rad-space-1);
+  }
+  .dm-selmod-titulo {
+    display: grid;
+    padding: var(--rad-space-3) var(--rad-space-3) var(--rad-space-1);
+    font-size: var(--rad-text-xs);
+    font-weight: var(--rad-weight-strong);
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--rad-text-3);
+  }
+  .dm-selmod-fila {
+    gap: var(--rad-space-2);
+    min-height: calc(var(--rad-control-height) + var(--rad-space-3));
+    padding-inline: var(--rad-space-1) var(--rad-space-2);
+  }
+  .dm-selmod-fila:hover { background-color: var(--rad-tint-hover); }
+  .dm-selmod-fila[aria-selected='true'] { background-color: var(--rad-tint-press); }
+  /* sin tools: puede conversar pero no actuar, va atenuado con su marca */
+  .dm-selmod-fila[data-sin-tools] > :not(.dm-selmod-fijar, .dm-selmod-tilde) { opacity: .62; }
+  .dm-selmod-fijar { flex: none; color: var(--rad-text-3); }
+  .dm-selmod-fijar svg { transition: fill var(--rad-dur-fast) var(--rad-ease-out); fill: transparent; }
+  .dm-selmod-fijar[aria-pressed='true'] { color: var(--rad-text-1); background-color: transparent; box-shadow: none; }
+  .dm-selmod-fijar[aria-pressed='true']:hover { background-color: var(--rad-tint-hover); }
+  .dm-selmod-fijar[aria-pressed='true'] svg { fill: currentColor; }
+  .dm-selmod-quien { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
+  .dm-selmod-nombre, .dm-selmod-fab { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dm-selmod-fab { font-size: var(--rad-text-xs); color: var(--rad-text-3); }
+  .dm-selmod-marcas { display: flex; align-items: center; gap: var(--rad-space-1); flex: none; }
+  .dm-selmod-marca {
+    padding: 0 var(--rad-space-2);
+    border-radius: var(--rad-radius-pill);
+    box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong);
+    font-size: var(--rad-text-xs);
+    color: var(--rad-text-2);
+    white-space: nowrap;
+  }
+  .rad-menu-item .dm-selmod-ve { color: var(--rad-text-3); }
+  .dm-selmod-precio, .dm-selmod-ctx { flex: none; font-family: var(--rad-font-mono); font-size: var(--rad-text-xs); white-space: nowrap; }
+  .dm-selmod-precio { color: var(--rad-text-2); }
+  .dm-selmod-ctx { min-width: 4ch; text-align: end; color: var(--rad-text-3); }
+  .rad-menu-item .dm-selmod-tilde { flex: none; color: var(--rad-text-1); opacity: 0; transition: opacity var(--rad-dur-fast) var(--rad-ease-out); }
+  .dm-selmod-fila[aria-selected='true'] .dm-selmod-tilde { opacity: 1; }
+  .dm-selmod-mas { width: 100%; margin-top: var(--rad-space-1); }
+  .dm-selmod-vacio { display: grid; margin: 0; padding: var(--rad-space-6) var(--rad-space-4); text-align: center; color: var(--rad-text-3); }
+  .dm-selmod-pie {
+    margin: 0;
+    padding: var(--rad-space-2) var(--rad-space-3);
+    border-top: var(--rad-line-width) solid var(--rad-line);
+    font-size: var(--rad-text-xs);
+    color: var(--rad-text-3);
+  }
+  .dm-selmod-boton { min-width: 0; }
+
+  /* La tarjeta de OpenRouter: el saldo, los modelos y los fijados. */
+  .dm-or .dm-estado-detalle-in { font-family: inherit; font-size: var(--rad-text-s); color: var(--rad-text-2); }
+  .dm-or-datos { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--rad-space-1) var(--rad-space-4); margin: 0; padding-block: var(--rad-space-1); }
+  .dm-or-rotulo { color: var(--rad-text-3); }
+  .dm-or-dato { display: grid; margin: 0; font-family: var(--rad-font-mono); font-size: var(--rad-text-xs); color: var(--rad-text-1); }
 }

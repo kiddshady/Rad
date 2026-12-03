@@ -1,5 +1,26 @@
 # Changelog
 
+## BlackCode 1.42.0 (2026-12-03): OpenRouter
+
+Un tercer proveedor de chat: una llave de OpenRouter da cientos de modelos de
+otros fabricantes (Z.ai, DeepSeek, Qwen, Google…), como GLM 5.4.
+
+- **Settings › Providers** tiene la tarjeta de la llave de OpenRouter. Se
+  comprueba con OpenRouter al guardarla, y la tarjeta dice el saldo que queda,
+  cuántos modelos hay y cuáles están fijados.
+- **El modelo de un agente de OpenRouter se elige con buscador.** Sin escribir
+  nada se ven los fijados y los 30 más nuevos o los 30 más baratos, con «Show
+  all» al final. Escribiendo, busca en todos por nombre o fabricante. Hay
+  filtros para los que usan tools y los que ven imágenes, y la estrella fija un
+  modelo arriba de la lista. Cada renglón dice el precio por millón de tokens
+  y el contexto; uno sin tools va atenuado con su marca.
+- **Subagents** usa el mismo selector. En **Calls** entran los modelos de
+  OpenRouter que fijaste con la estrella.
+- En una llamada, a un modelo de OpenRouter se le pide que piense poco: en
+  algunos (GLM 5.4) pensar es obligatorio.
+- Venice y OpenRouter comparten el motor del formato de OpenAI
+  (`main/openai-compat.cjs`): el streaming, el loop de tools y los errores.
+
 ## BlackCode 1.41.3 (2026-12-03): los canales hablan del micrófono
 
 Lo dicho puede entrar por el Atom Echo o por un micrófono de la PC (Fran usa

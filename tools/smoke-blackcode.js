@@ -5870,7 +5870,7 @@ else {
       if (tabs.map((t) => t.textContent.trim()).join() !== 'General,Providers,Tools,Images,Integrations,Voice,Calls,About' || tabs.some((t) => !t.querySelector('svg') || t.getAttribute('role') !== 'tab')) fail('ajustes: las pestañas son «' + tabs.map((t) => t.textContent.trim()).join() + '»');
       // cada tarjeta, en su pestaña
       const donde = JSON.stringify(Object.fromEntries(paneles().map((p) => [p.dataset.tab, [...p.querySelectorAll('.dm-ajustes-pila > *')].map((t) => t.dataset.tarjeta ?? t.dataset.proveedor).join(' ')])));
-      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice elevenlabs fishaudio', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil telegram', voice: 'voz', calls: 'llamada', about: 'acerca' });
+      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice openrouter elevenlabs fishaudio', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil telegram', voice: 'voz', calls: 'llamada', about: 'acerca' });
       if (donde !== va) fail('ajustes: las tarjetas quedaron repartidas así: ' + donde);
       await go('ajustes', 'general');
       await asentar();
@@ -6265,6 +6265,154 @@ else {
     for (let i = 0; i < 40; i++) { quedan = (await window.rad.invoke('tareas:leer')).tareas.map((t) => t.titulo); if (quedan.join() === 'Smoke keeper') break; await sleep(50); }
     if (quedan.join() !== 'Smoke keeper') fail('tareas: al borrar un agente sus tareas no se fueron con él, o se fue la de otro: ' + quedan.join(', '));
   }
+  await go('chat');
+  chatView.querySelector('[data-accion="agente"]').click();
+  await frame();
+  await pick('Galen on call');
+  await until(() => msgs().length === 4, 2500);
+}
+
+// 11z. OpenRouter (3/12/2026). Su llave se comprueba y su tarjeta dice el
+// saldo, cuántos modelos hay y cuáles están fijados. El formulario del agente
+// elige su modelo con el selector con buscador (selector-modelos.js): 30 de
+// entrada y «Show all», buscar en todos, los filtros, el orden por precio, la
+// estrella que fija arriba y el teclado. El pedido viaja a OpenRouter con ese
+// modelo, y en Settings › Calls de OpenRouter entran solo los fijados. Al
+// final el agente se borra: la segunda pasada cuenta los que quedan.
+{
+  const datosM = await import('/datos.js');
+  const LLAVE_OR = 'sk-or-v1-humo-de-blackcode-no-es-una-llave-3333';
+  for (const id of datosM.fijados('openrouter')) datosM.fijar('openrouter', id, false);
+  datosM.ponerFiltrosModelos({ orden: 'nuevos', tools: false, vision: false });
+
+  await go('ajustes', 'providers');
+  const or = view('ajustes').querySelector('[data-proveedor="openrouter"]');
+  if (!or) fail('openrouter: Settings › Providers no tiene su tarjeta');
+  else {
+    const orEstado = or.querySelector('.dm-estado');
+    type(or.querySelector('[data-campo="llave"]'), LLAVE_OR);
+    or.querySelector('[data-accion="guardar-llave"]').click();
+    await until(() => orEstado.dataset.comprobacion === 'aceptada', 4000);
+    await settle();
+    if (orEstado.dataset.comprobacion !== 'aceptada' || !shown(orEstado.querySelector('.dm-estado-texto')).includes('sk-or-v1…3333')) fail(`openrouter: la llave figura como ${orEstado.dataset.llave}/${orEstado.dataset.comprobacion}: «${shown(orEstado.querySelector('.dm-estado-texto'))}»`);
+    if (!or.querySelector('[data-accion="comprobar-llave"]')) fail('openrouter: su llave se puede comprobar y no tiene «Check again»');
+    if (document.documentElement.outerHTML.includes(LLAVE_OR)) fail('openrouter: la llave quedó escrita en la página');
+    const datosOr = or.querySelector('.dm-or');
+    await until(() => shown(datosOr.querySelectorAll('.dm-or-dato')[0]) === '$7.50', 3000);
+    const dice = [...datosOr.querySelectorAll('.dm-or-dato')].map(shown);
+    if (!datosOr.hasAttribute('data-abierto') || dice[0] !== '$7.50' || !/^42, from \d+ makers$/.test(dice[1]) || !dice[2].startsWith('None yet')) fail('openrouter: la tarjeta dice ' + JSON.stringify(dice) + (datosOr.hasAttribute('data-abierto') ? '' : ' (plegada)'));
+  }
+
+  await go('agentes');
+  view('agentes').querySelector('[data-accion="nuevo-agente"]').click();
+  await frame();
+  const form = modal();
+  const activo = () => form?.querySelector('[data-campo="modelo"][data-activo]');
+  const panel = () => menus().find((m) => m.classList.contains('dm-selmod'));
+  const filas = () => [...(panel()?.querySelectorAll('.dm-selmod-lista > .dm-selmod-fila:not([data-rad-leaving])') ?? [])];
+  const ids = () => filas().map((f) => f.dataset.modelo);
+  const titulos = () => [...(panel()?.querySelectorAll('.dm-selmod-lista > .dm-selmod-titulo:not([data-rad-leaving])') ?? [])].map(shown);
+  const mas = () => panel()?.querySelector('.dm-selmod-lista > [data-accion="ver-todos"]:not([data-rad-leaving])');
+  const buscar = async (q) => { type(panel().querySelector('.dm-selmod-buscar'), q); await settle(); };
+  if (!form) fail('openrouter: el formulario del agente no abrió');
+  else {
+    type(form.querySelector('[data-campo="nombre"]'), 'Zac');
+    form.querySelector('[data-campo="proveedor"]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    await frame();
+    await pick('OpenRouter');
+    if (activo()?.dataset.proveedor !== 'openrouter' || !activo().classList.contains('dm-selmod-boton')) fail('openrouter: elegir OpenRouter no puso el selector con buscador');
+    if (shown(activo()?.querySelector('.rad-select-value')) !== 'GLM 5.4') fail(`openrouter: el modelo que ofrece primero es «${shown(activo()?.querySelector('.rad-select-value'))}»`);
+    activo().click();
+    await settle();
+    if (!panel()) fail('openrouter: el selector no abrió');
+    else {
+      // de entrada: los 30 más nuevos, con el elegido marcado, y «Show all 42»
+      if (filas().length !== 30 || ids()[0] !== 'z-ai/glm-5.4' || titulos().join() !== 'Newest' || shown(mas()) !== 'Show all 42' && mas()?.textContent !== 'Show all 42') fail(`openrouter: de entrada muestra ${filas().length} (${titulos().join()}), el primero ${ids()[0]}, «${mas()?.textContent}»`);
+      if (filas()[0].getAttribute('aria-selected') !== 'true') fail('openrouter: el modelo elegido no está marcado en la lista');
+      if (document.activeElement !== panel().querySelector('.dm-selmod-buscar')) fail('openrouter: al abrir, el foco no quedó en el buscador');
+      if (!filas().some((f) => f.hasAttribute('data-sin-tools') && f.querySelector('.dm-selmod-marca')?.textContent === 'no tools')) fail('openrouter: el modelo sin tools no lleva su marca');
+      // la tilde del elegido, solo en el elegido (la fila atenuada de uno sin tools la mostraba)
+      if (filas().some((f) => f.getAttribute('aria-selected') !== 'true' && getComputedStyle(f.querySelector('.dm-selmod-tilde')).opacity !== '0')) fail('openrouter: un modelo no elegido muestra la tilde');
+      // buscar: en todos, sin tope
+      await buscar('glm');
+      if (ids().join() !== 'z-ai/glm-5.4,z-ai/glm-5.3' || titulos().join() !== 'Matches · 2' || mas()) fail(`openrouter: buscar «glm» dejó ${ids().join()} (${titulos().join()})`);
+      await buscar('filler 3');
+      if (filas().length !== 6 || ids().some((id) => !/modelo-(03|3\d)$/.test(id))) fail(`openrouter: buscar «filler 3» dejó ${ids().join()}`);
+      await buscar('no existe tal cosa');
+      if (filas().length || !shown(panel().querySelector('.dm-selmod-vacio')).startsWith('No model matches')) fail('openrouter: una búsqueda sin resultados no lo dice');
+      await buscar('');
+      // los filtros: solo los que usan tools, y solo los que ven
+      panel().querySelector('[data-filtro="tools"]').click();
+      await settle();
+      if (!filas().length || filas().some((f) => f.hasAttribute('data-sin-tools'))) fail('openrouter: «Uses tools» deja modelos sin tools');
+      panel().querySelector('[data-filtro="tools"]').click();
+      panel().querySelector('[data-filtro="vision"]').click();
+      await settle();
+      if (!filas().length || filas().some((f) => !f.querySelector('.dm-selmod-ve'))) fail('openrouter: «Sees images» deja modelos que no ven');
+      panel().querySelector('[data-filtro="vision"]').click();
+      // el orden: los más baratos primero (el gratis, después el de $0.08 de salida)
+      panel().querySelector('[data-orden="baratos"]').click();
+      await settle();
+      if (ids().slice(0, 2).join() !== 'recursive/flint-v1.1:free,sao10k/l4-lunaris' || titulos().join() !== 'Cheapest') fail(`openrouter: por precio empieza con ${ids().slice(0, 2).join()} (${titulos().join()})`);
+      if (datosM.filtrosModelos().orden !== 'baratos') fail('openrouter: el orden elegido no se guardó');
+      panel().querySelector('[data-orden="nuevos"]').click();
+      await settle();
+      // «Show all»: los 42
+      mas()?.click();
+      await settle();
+      if (filas().length !== 42 || mas()) fail(`openrouter: «Show all» deja ${filas().length}`);
+      // la estrella: GLM 5.3 sube a «Pinned» y queda guardado
+      filas().find((f) => f.dataset.modelo === 'z-ai/glm-5.3').querySelector('[data-accion="fijar-modelo"]').click();
+      await settle();
+      if (titulos()[0] !== 'Pinned' || ids()[0] !== 'z-ai/glm-5.3' || !datosM.fijados('openrouter').includes('z-ai/glm-5.3')) fail(`openrouter: fijar GLM 5.3 dejó ${titulos().join()} / ${ids().slice(0, 2).join()} / ${datosM.fijados('openrouter').join()}`);
+      if (filas()[0].querySelector('[data-accion="fijar-modelo"]').getAttribute('aria-pressed') !== 'true') fail('openrouter: la estrella del fijado no quedó prendida');
+      // con el teclado: buscar, flecha y Enter
+      await buscar('deepseek');
+      const b = panel().querySelector('.dm-selmod-buscar');
+      b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await settle();
+      if (panel()) fail('openrouter: Enter no eligió ni cerró el selector');
+      if (shown(activo().querySelector('.rad-select-value')) !== 'DeepSeek V4.1') fail(`openrouter: con Enter quedó «${shown(activo().querySelector('.rad-select-value'))}»`);
+      const nota = [...form.querySelectorAll('.rad-field-hint')].map(shown).find((t) => t.includes('context'));
+      if (nota !== '1M context · $0.27 in · $1.10 out per M tokens') fail(`openrouter: la nota del modelo dice «${nota}»`);
+      // Escape cierra sin elegir
+      activo().click();
+      await settle();
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await settle();
+      if (panel() || !modal()) fail('openrouter: Escape no cerró solo el selector');
+    }
+    primary().click();
+    await closed();
+    await settle();
+  }
+  const zac = datosM.listaAgentes().find((a) => a.nombre === 'Zac');
+  if (zac?.proveedor !== 'openrouter' || zac?.modelo !== 'deepseek/deepseek-v4.1') fail('openrouter: el agente quedó como ' + JSON.stringify(zac && { proveedor: zac.proveedor, modelo: zac.modelo }));
+  if (shown(cards().at(-1)?.querySelector('.dm-tarjeta-modelo')) !== 'OpenRouter · DeepSeek V4.1') fail(`openrouter: la tarjeta del agente dice «${shown(cards().at(-1)?.querySelector('.dm-tarjeta-modelo'))}»`);
+  if (zac) {
+    // el pedido viaja a OpenRouter con su modelo
+    const c = datosM.crearChat(zac.id, { elegir: false });
+    await datosM.enviar(c.id, 'Which model are you?');
+    let dijo = '';
+    for (let i = 0; i < 150 && !dijo; i++) { await sleep(60); const m = (await datosM.hilo(c.id)).get().mensajes; if (m[1]?.estado === 'ok') dijo = m[1].texto; }
+    if (!dijo.includes('provider: openrouter') || !dijo.includes('deepseek/deepseek-v4.1')) fail('openrouter: el pedido no viajó a OpenRouter con su modelo: ' + dijo.slice(0, 160));
+    // en Calls, de OpenRouter solo el fijado
+    await go('ajustes', 'calls');
+    const sel = view('ajustes').querySelector('[data-campo="llamada-modelo"]');
+    if (!sel) fail('openrouter: no está el select del modelo de las llamadas');
+    else {
+      sel.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      await frame();
+      const ofrece = [...(menus()[0]?.querySelectorAll('.rad-menu-label') ?? [])].map((l) => l.textContent).filter((t) => t.startsWith('OpenRouter'));
+      sel.click();
+      await settle();
+      if (ofrece.join() !== 'OpenRouter · GLM 5.3') fail('openrouter: el select de las llamadas ofrece ' + JSON.stringify(ofrece));
+    }
+    await datosM.borrarAgente(zac.id);
+  }
+  datosM.fijar('openrouter', 'z-ai/glm-5.3', false);
+  datosM.ponerFiltrosModelos({ orden: 'nuevos', tools: false, vision: false });
+  data.openrouter = 'llave aceptada con saldo, selector con 30 + Show all, búsqueda, filtros, orden, estrella y teclado; el pedido viajó; en Calls solo el fijado';
   await go('chat');
   chatView.querySelector('[data-accion="agente"]').click();
   await frame();

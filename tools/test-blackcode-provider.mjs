@@ -80,6 +80,41 @@ async function venice(req, res, json) {
   res.end();
 }
 
+// OpenRouter, bajo /or: también el protocolo de OpenAI, pero lo que piensa
+// llega en `delta.reasoning`, manda comentarios SSE mientras espera, y tiene
+// /models (sin llave), /key y /credits.
+const OR_MODELOS = {
+  data: [
+    { id: 'viejo/uno', name: 'Viejo: Uno', created: 100, context_length: 32000, pricing: { prompt: '0.000001', completion: '0.000002' }, supported_parameters: ['tools'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } },
+    { id: 'z-ai/glm-5.4', name: 'Z.ai: GLM 5.4', created: 300, context_length: 1048576, pricing: { prompt: '0.0000014', completion: '0.0000044' }, supported_parameters: ['tools', 'reasoning'], architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] } },
+    { id: 'z-ai/glm-5.4:batch', name: 'Z.ai: GLM 5.4 (batch)', created: 300, context_length: 1048576, pricing: { prompt: '0.0000007', completion: '0.0000022' }, supported_parameters: ['tools'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } },
+    { id: 'gratis/flint:free', name: 'Gratis: Flint (free)', created: 200, context_length: 262144, pricing: { prompt: '0', completion: '0' }, supported_parameters: [], architecture: { input_modalities: ['text'], output_modalities: ['text'] } },
+    { id: 'openrouter/auto', name: 'Auto Router', created: 250, context_length: 2000000, pricing: { prompt: '-1', completion: '-1' }, supported_parameters: ['tools'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } },
+    { id: 'pintor/imagen', name: 'Pintor: Imagen', created: 400, context_length: 8000, pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text'], output_modalities: ['image'] } },
+  ],
+};
+async function openrouter(req, res, json) {
+  const url = req.url.slice(3);
+  const auth = req.headers.authorization;
+  const jsonDe = (status, cuerpo) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(cuerpo)); };
+  if (url.startsWith('/models')) { jsonDe(200, OR_MODELOS); return; }
+  if (url.startsWith('/key')) { auth === `Bearer ${KEY_OR}` ? jsonDe(200, { data: { label: 'x', usage: 1 } }) : jsonDe(401, { error: { code: 401, message: 'No auth credentials found' } }); return; }
+  if (url.startsWith('/credits')) { jsonDe(200, { data: { total_credits: 10, total_usage: 2.5 } }); return; }
+  const fallo = { 401: 'User not found.', 402: 'Insufficient credits', 503: 'No endpoints found', 400: 'z-ai/nada is not a valid model ID' }[mode];
+  if (fallo) { jsonDe(Number(mode), { error: { code: Number(mode), message: fallo } }); return; }
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  const pedazo = (delta, finish = null) => `data: ${JSON.stringify({ id: 'g1', model: json.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+  res.write(': OPENROUTER PROCESSING\n\n');
+  res.write(pedazo({ role: 'assistant', content: '', reasoning: 'pienso' }));
+  res.write(pedazo({ reasoning: ' un poco', reasoning_details: [{ type: 'reasoning.text', text: 'pienso un poco' }] }));
+  for (const t of TROZOS) { res.write(pedazo({ content: t })); await sleep(mode === 'lento' ? 150 : 3); }
+  if (mode === 'roto') { res.write(`data: ${JSON.stringify({ error: { code: 502, message: 'Provider returned error' }, choices: [{ index: 0, delta: {}, finish_reason: 'error' }] })}\n\n`); res.end(); return; }
+  res.write(pedazo({}, 'stop'));
+  res.write(`data: ${JSON.stringify({ id: 'g1', choices: [], usage: { prompt_tokens: 30, completion_tokens: 6 } })}\n\n`);
+  res.write('data: [DONE]\n\n');
+  res.end();
+}
+
 // GET /v1/models: el pedido gratis con el que se comprueba una llave.
 const SIN_WORKSPACE = 'This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header with the ID of the workspace to use. Add the header, or use an API key that is scoped to a workspace.';
 function modelosDeAnthropic(res) {
@@ -106,6 +141,7 @@ const server = http.createServer((req, res) => {
     const json = JSON.parse(body || '{}');
     seen.push({ url: req.url, headers: req.headers, body: json });
     if (req.url.startsWith('/v1/models')) { modelosDeAnthropic(res); return; }
+    if (req.url.startsWith('/or/')) { openrouter(req, res, json); return; }
     if (!req.url.startsWith('/v1/messages')) { venice(req, res, json); return; }
     if (mode === '401') {
       res.writeHead(401, { 'content-type': 'application/json' });
@@ -172,6 +208,9 @@ delete process.env.ANTHROPIC_AUTH_TOKEN;
 const { responder, comprobar, MODELOS, MODELO_INICIAL } = require(path.join(ROOT, 'apps', 'BlackCode', 'main', 'anthropic.cjs'));
 const deVenice = require(path.join(ROOT, 'apps', 'BlackCode', 'main', 'venice.cjs'));
 const KEY_VENICE = 'venice-prueba-del-proveedor-no-es-una-llave';
+process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${server.address().port}/or`;
+const deOpenRouter = require(path.join(ROOT, 'apps', 'BlackCode', 'main', 'openrouter.cjs'));
+const KEY_OR = 'sk-or-v1-prueba-del-proveedor-no-es-una-llave';
 
 const pedido = (modelo, extra = {}) => ({
   modelo,
@@ -427,6 +466,72 @@ const aVenice ={ con: deVenice.responder, key: KEY_VENICE };
   mode = 'ok';
 }
 
+// ---------- OpenRouter ----------
+const aOR = { con: deOpenRouter.responder, key: KEY_OR };
+
+// 13. Un pedido normal: lo que piensa llega en `reasoning` (no se mezcla con
+//     el texto), el comentario SSE se saltea, y el cuerpo no lleva nada de
+//     Venice ni apaga el razonamiento.
+{
+  mode = 'ok';
+  const r = await correr(pedido('z-ai/glm-5.4'), aOR);
+  const req = seen.at(-1);
+  check(!r.err, `openrouter: falló: ${r.err?.message}`);
+  check(r.textos.join('|') === TROZOS.join('|'), `openrouter: el texto llegó como ${JSON.stringify(r.textos)}`);
+  check(r.pensando === 1, `openrouter: avisó que piensa ${r.pensando} veces`);
+  check(r.fin?.motivo === 'fin' && r.fin?.uso?.entrada === 30 && r.fin?.uso?.salida === 6, `openrouter: terminó con ${JSON.stringify(r.fin)}`);
+  const b = req.body;
+  check(req.url === '/or/chat/completions' && b.model === 'z-ai/glm-5.4' && b.stream === true, `openrouter: el pedido fue a ${req.url} con ${b.model}`);
+  check(!('venice_parameters' in b) && b.reasoning === undefined, `openrouter: el cuerpo lleva ${JSON.stringify({ v: b.venice_parameters, r: b.reasoning })}`);
+  check(req.headers.authorization === `Bearer ${KEY_OR}` && req.headers['x-title'] === 'BlackCode', 'openrouter: faltan la llave o el nombre de la app en las cabeceras');
+  check(!JSON.stringify(b).includes(KEY_OR) && !req.url.includes(KEY_OR), 'openrouter: la llave viajó en la dirección o en el cuerpo');
+}
+
+// 14. En una llamada se le pide que piense poco (no que no piense: en GLM 5.4
+//     es obligatorio y un `enabled: false` rebota).
+{
+  mode = 'ok';
+  await correr(pedido('z-ai/glm-5.4'), { ...aOR, sesion: { run: { telefono: { actuar: false } } } });
+  const b = seen.at(-1).body;
+  check(b.reasoning?.effort === 'low' && b.reasoning.enabled === undefined, `openrouter: en una llamada el razonamiento viajó como ${JSON.stringify(b.reasoning)}`);
+}
+
+// 15. Los errores, en una frase y sin la llave.
+{
+  const e = {};
+  for (const m of ['401', '402', '503', '400', 'roto']) { mode = m; e[m] = (await correr(pedido('z-ai/glm-5.4'), aOR)).err?.message ?? ''; }
+  mode = 'ok';
+  check(e[401].startsWith('The OpenRouter key is invalid'), `openrouter 401: «${e[401]}»`);
+  check(e[402].startsWith('The OpenRouter account has no credit left'), `openrouter 402: «${e[402]}»`);
+  check(e[503].startsWith('No provider can run that OpenRouter model'), `openrouter 503: «${e[503]}»`);
+  check(e[400] === 'OpenRouter rejected the request: z-ai/nada is not a valid model ID', `openrouter 400: «${e[400]}»`);
+  check(e.roto === 'OpenRouter cut the answer short: Provider returned error', `openrouter, error a mitad: «${e.roto}»`);
+  check(!Object.values(e).some((x) => x.includes(KEY_OR)), 'openrouter: un error trae la llave');
+}
+
+// 16. La lista: sin las variantes ni lo que no escribe texto, la gratis como
+//     un modelo más, el fabricante aparte, del más nuevo al más viejo, y el
+//     precio por millón.
+{
+  const { lista, inicial } = await deOpenRouter.modelos();
+  check(lista.map((m) => m.id).join() === 'z-ai/glm-5.4,openrouter/auto,gratis/flint:free,viejo/uno', `openrouter, modelos: ${lista.map((m) => m.id).join()}`);
+  check(inicial === 'z-ai/glm-5.4', `openrouter, modelos: el inicial es ${inicial}`);
+  const glm = lista[0];
+  check(glm.nombre === 'GLM 5.4' && glm.fab === 'Z.ai' && glm.tools && glm.vision && glm.entrada === 1.4 && glm.salida === 4.4 && glm.contexto === 1048576, `openrouter, modelos: GLM quedó ${JSON.stringify(glm)}`);
+  check(glm.nota === '1M context · $1.40 in · $4.40 out per M tokens', `openrouter, modelos: la nota es «${glm.nota}»`);
+  check(lista[1].entrada === null && lista[1].nota.endsWith('price varies') && lista[1].fab === 'openrouter', `openrouter, modelos: el enrutador quedó ${JSON.stringify(lista[1])}`);
+  check(lista[2].gratis && !lista[2].tools && lista[2].nota === '262k context · free', `openrouter, modelos: el gratis quedó ${JSON.stringify(lista[2])}`);
+  check(!seen.at(-1).headers.authorization, 'openrouter, modelos: la lista viajó con la llave');
+}
+
+// 17. La llave y el saldo.
+{
+  const si = await deOpenRouter.comprobar(KEY_OR);
+  const no = await deOpenRouter.comprobar('sk-or-v1-otra-que-no-sirve-0000');
+  check(si.fase === 'aceptada' && no.fase === 'rechazada' && no.motivo === 'invalida', `openrouter, comprobar: ${JSON.stringify({ si, no })}`);
+  check((await deOpenRouter.saldo(KEY_OR)) === 7.5, 'openrouter: el saldo no es lo comprado menos lo usado');
+}
+
 // 12. Sin red, cada uno dice que no se pudo conectar.
 {
   server.close();
@@ -435,6 +540,11 @@ const aVenice ={ con: deVenice.responder, key: KEY_VENICE };
   check(c.err?.message.startsWith('Could not connect to Anthropic'), `sin red: el error dice «${c.err?.message}»`);
   const v = await correr(pedido('alfa-2'), aVenice);
   check(v.err?.message.startsWith('Could not connect to Venice'), `venice, sin red: el error dice «${v.err?.message}»`);
+  const o = await correr(pedido('z-ai/glm-5.4'), aOR);
+  check(o.err?.message.startsWith('Could not connect to OpenRouter'), `openrouter, sin red: el error dice «${o.err?.message}»`);
+  const ko = await deOpenRouter.comprobar(KEY_OR);
+  check(ko.fase === 'sin-comprobar' && ko.motivo === 'conexion', `openrouter, comprobar sin red: ${JSON.stringify(ko)}`);
+  check((await deOpenRouter.saldo(KEY_OR)) === null, 'openrouter: sin red el saldo no es null');
   // Sin conexión, de una llave no se sabe nada: no es un rechazo.
   const k = await comprobar(KEY);
   check(k.fase === 'sin-comprobar' && k.motivo === 'conexion', `comprobar sin red: ${JSON.stringify(k)}`);
@@ -445,4 +555,4 @@ if (failures.length) {
   for (const f of failures) console.error('  ' + f);
   process.exit(1);
 }
-console.log('test-blackcode-provider: ok (Anthropic y Venice: pedido, streaming, modelos, frenar, rechazo, largo, errores, comprobar la llave)');
+console.log('test-blackcode-provider: ok (Anthropic, Venice y OpenRouter: pedido, streaming, modelos, frenar, rechazo, largo, errores, comprobar la llave)');

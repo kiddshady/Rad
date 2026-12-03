@@ -78,6 +78,38 @@ const SCENES = {
     await sleep(700);
     document.querySelector('.dm-hilo:not([data-rad-leaving])').scrollTop = 0;
     await sleep(500);`,
+  // OpenRouter (3/12/2026): el selector con buscador abierto, sin buscar y
+  // buscando, y su tarjeta en Settings › Providers.
+  openrouter: `
+    datos.crearAgente({ nombre: 'Zac', proveedor: 'openrouter', modelo: 'z-ai/glm-5.4', instrucciones: 'You are Zac.' });
+    datos.fijar('openrouter', 'z-ai/glm-5.4');
+    datos.fijar('openrouter', 'z-ai/glm-5.3');
+    await go('agentes');
+    [...view('agentes').querySelectorAll('[data-accion="editar"]')].at(-1).click();
+    await sleep(900);
+    document.querySelector('.dm-form [data-campo="modelo"][data-activo]').click();
+    await sleep(700);`,
+  'openrouter-buscar': `
+    datos.crearAgente({ nombre: 'Zac', proveedor: 'openrouter', modelo: 'z-ai/glm-5.4', instrucciones: 'You are Zac.' });
+    datos.fijar('openrouter', 'z-ai/glm-5.4');
+    await go('agentes');
+    [...view('agentes').querySelectorAll('[data-accion="editar"]')].at(-1).click();
+    await sleep(900);
+    document.querySelector('.dm-form [data-campo="modelo"][data-activo]').click();
+    await sleep(500);
+    const b = document.querySelector('.dm-selmod-buscar');
+    b.value = 'filler 1';
+    b.dispatchEvent(new Event('input'));
+    await sleep(800);`,
+  'openrouter-llave': `
+    await llave.guardar('openrouter', 'sk-or-v1-captura-de-blackcode-no-es-una-llave-2222');
+    datos.fijar('openrouter', 'z-ai/glm-5.4');
+    datos.fijar('openrouter', 'z-ai/glm-5.3');
+    await go('ajustes');
+    await pestana('providers');
+    await sleep(600);
+    view('ajustes').querySelector('[data-proveedor="openrouter"]').scrollIntoView({ block: 'center' });
+    await sleep(1400);`,
   ajustes: `
     await llave.guardar('anthropic', 'sk-ant-api03-captura-de-blackcode-no-es-una-llave-0000');
     await llave.guardar('venice', 'venice-captura-de-blackcode-no-es-una-llave-1111');

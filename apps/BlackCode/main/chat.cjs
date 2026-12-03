@@ -25,7 +25,7 @@
 //   rad.invoke('chat:tools')    los grupos de tools y la carpeta de trabajo
 //
 //   rad.invoke('chat:modelos')   los proveedores con sus modelos
-//   rad.on('chat:modelos', …)    la lista cambió (llegó la de Venice)
+//   rad.on('chat:modelos', …)    la lista cambió (llegó la de Venice o la de OpenRouter)
 //
 // Las tools viven en main/tools (ver su index.cjs).
 
@@ -33,11 +33,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const anthropic = require('./anthropic.cjs');
 const venice = require('./venice.cjs');
+const openrouter = require('./openrouter.cjs');
 const simulado = require('./simulado.cjs');
 const herramientas = require('./tools/index.cjs');
 
-const NOMBRES = { anthropic: 'Anthropic', venice: 'Venice' };
-const RESPONDER = { anthropic: anthropic.responder, venice: venice.responder };
+const NOMBRES = { anthropic: 'Anthropic', venice: 'Venice', openrouter: 'OpenRouter' };
+const RESPONDER = { anthropic: anthropic.responder, venice: venice.responder, openrouter: openrouter.responder };
 // La hora de cada mensaje viaja adelante de su texto (hora.cjs). Se pone acá,
 // al salir hacia el proveedor: lo guardado y lo que se ve quedan limpios. Los
 // tres pedidos pasan por esto: el del chat, el de un subagente y el de una
@@ -60,6 +61,10 @@ const VENCE_MS = 6 * 60 * 60 * 1000;
 // Las notas de cada modelo se guardan ya escritas. Si cambia cómo se
 // escriben (hasta la 0.1.1 iban en castellano), lo guardado se vuelve a pedir.
 const FORMATO_VENICE = 4;
+// La de OpenRouter, igual (con su formato propio: precio, contexto y fecha de
+// cada modelo, para el selector con buscador).
+const DOC_OPENROUTER = '_openrouter_modelos';
+const FORMATO_OPENROUTER = 1;
 
 // Donde se guarda la carpeta de trabajo de las tools, para el arranque siguiente.
 const DOC_TOOLS = '_tools';
@@ -744,43 +749,62 @@ function wire(rad, { llave }) {
   });
 
   // ---------- Los modelos ----------
-  const veniceGuardado = () => (llave.SIMULADO ? simulado.VENICE : rad.store.read(DOC_VENICE) ?? { lista: [], inicial: '' });
+  const guardado = (doc, deMentira) => (llave.SIMULADO ? deMentira : rad.store.read(doc) ?? { lista: [], inicial: '' });
   const proveedores = () => {
-    const v = veniceGuardado();
+    const v = guardado(DOC_VENICE, simulado.VENICE);
+    const o = guardado(DOC_OPENROUTER, simulado.OPENROUTER);
     return {
       proveedores: [
         { id: 'anthropic', nombre: NOMBRES.anthropic, modelos: anthropic.MODELOS, inicial: anthropic.MODELO_INICIAL },
         { id: 'venice', nombre: NOMBRES.venice, modelos: v.lista ?? [], inicial: v.inicial ?? '' },
+        // (con buscador en la interfaz: son cientos)
+        { id: 'openrouter', nombre: NOMBRES.openrouter, modelos: o.lista ?? [], inicial: o.inicial ?? '', buscador: true },
       ],
     };
   };
 
-  // Trae la lista de Venice y avisa. Solo si hay una llave de Venice: sin
-  // ella nadie va a usar esos modelos, y la app no llama a nadie por las dudas.
-  let trayendo = false;
-  async function traerVenice({ forzar = false } = {}) {
-    if (llave.SIMULADO || trayendo) return;
-    const key = llave.leer(rad.store, 'venice');
+  // Trae la lista de un proveedor y avisa. Solo si hay una llave de ese
+  // proveedor: sin ella nadie va a usar esos modelos, y la app no llama a
+  // nadie por las dudas. (La de OpenRouter no pide la llave, pero tampoco se
+  // trae sin ella.)
+  const LISTAS = {
+    venice: { doc: DOC_VENICE, formato: FORMATO_VENICE, traer: (key, signal) => venice.modelos({ key, signal }) },
+    openrouter: { doc: DOC_OPENROUTER, formato: FORMATO_OPENROUTER, traer: (_key, signal) => openrouter.modelos({ signal }) },
+  };
+  const trayendo = new Set();
+  async function traerLista(id, { forzar = false } = {}) {
+    const l = LISTAS[id];
+    if (llave.SIMULADO || trayendo.has(id)) return;
+    const key = llave.leer(rad.store, id);
     if (!key) return;
-    const guardado = rad.store.read(DOC_VENICE);
-    if (!forzar && guardado?.lista?.length && guardado.formato === FORMATO_VENICE && Date.now() - (guardado.cuando ?? 0) < VENCE_MS) return;
-    trayendo = true;
+    const viejo = rad.store.read(l.doc);
+    if (!forzar && viejo?.lista?.length && viejo.formato === l.formato && Date.now() - (viejo.cuando ?? 0) < VENCE_MS) return;
+    trayendo.add(id);
     try {
-      const nuevo = await venice.modelos({ key, signal: AbortSignal.timeout(ESPERA_MODELOS_MS) });
+      const nuevo = await l.traer(key, AbortSignal.timeout(ESPERA_MODELOS_MS));
       if (nuevo.lista.length) {
-        await rad.store.write(DOC_VENICE, { ...nuevo, formato: FORMATO_VENICE, cuando: Date.now() });
+        await rad.store.write(l.doc, { ...nuevo, formato: l.formato, cuando: Date.now() });
         rad.send('chat:modelos', proveedores());
       }
     } catch (err) {
-      console.warn(`[blackcode] no se pudo traer la lista de modelos de Venice: ${err.message}`);
+      console.warn(`[blackcode] no se pudo traer la lista de modelos de ${NOMBRES[id]}: ${err.message}`);
     } finally {
-      trayendo = false;
+      trayendo.delete(id);
     }
   }
 
   rad.handle('chat:modelos', () => {
-    traerVenice(); // en segundo plano: el arranque no espera a la red
+    // en segundo plano: el arranque no espera a la red
+    for (const id of Object.keys(LISTAS)) traerLista(id);
     return proveedores();
+  });
+
+  // El saldo de la cuenta de OpenRouter, para su tarjeta en Settings. Se pide
+  // cada vez que se mira (no se guarda): es plata, y cambia con cada turno.
+  rad.handle('openrouter:saldo', async () => {
+    if (llave.SIMULADO) return { saldo: llave.leer(rad.store, 'openrouter') ? 7.5 : null };
+    const key = llave.leer(rad.store, 'openrouter');
+    return { saldo: key ? await openrouter.saldo(key) : null };
   });
 
   // ---------- El pedido ----------
@@ -1099,10 +1123,10 @@ function wire(rad, { llave }) {
   });
 
   return {
-    // Cambió una llave: si es la de Venice, su lista de modelos se pide ya; si
+    // Cambió una llave: si es la de Venice o la de OpenRouter, su lista de modelos se pide ya; si
     // es la de ElevenLabs o la de Fish Audio, las voces de esa cuenta.
     alCambiarLlave: (proveedor) => {
-      if (proveedor === 'venice') traerVenice({ forzar: true });
+      if (LISTAS[proveedor]) traerLista(proveedor, { forzar: true });
       if (proveedor === 'elevenlabs') voz.alCambiarLlave();
       if (proveedor === 'fishaudio') voz.alCambiarLlaveFish();
     },

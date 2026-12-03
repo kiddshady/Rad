@@ -15,6 +15,7 @@ import * as datosApp from './datos.js';
 import { h, icono } from './piezas.js';
 import * as parlante from './habla.js';
 import { listarMicros, estadoMicro, alCambiarMicro } from './micro.js';
+import { selectDeModelos } from './selector-modelos.js';
 
 const PROVEEDORES = [
   {
@@ -32,6 +33,17 @@ const PROVEEDORES = [
     ejemplo: 'Your Venice API key',
     sitio: 'https://venice.ai/settings/api',
     rotulo: 'Open the Venice API settings',
+  },
+  // Una llave para cientos de modelos de otros fabricantes (3/12/2026). Su
+  // tarjeta dice además el saldo, cuántos modelos hay y cuáles están fijados.
+  {
+    id: 'openrouter',
+    nombre: 'OpenRouter',
+    texto: 'For agents that use OpenRouter: one key for hundreds of models from other makers (Z.ai, DeepSeek, Qwen, Google, OpenAI…). For Claude, the Anthropic key is still the better road: it keeps the cache and the thinking.',
+    ejemplo: 'sk-or-v1-…',
+    sitio: 'https://openrouter.ai/settings/keys',
+    rotulo: 'Open the OpenRouter keys',
+    extra: () => datosOpenRouter(),
   },
   // No es para agentes: es la voz de las respuestas habladas (Settings › Voice).
   {
@@ -116,6 +128,51 @@ function describir(p, e, c) {
 const tapadores = new Set();
 const taparLlaves = ({ salvoLaQueSeVe = false } = {}) => { for (const tapar of tapadores) tapar(salvoLaQueSeVe); };
 
+// Lo que la tarjeta de OpenRouter dice además de la llave: el saldo de la
+// cuenta (se pide al main cada vez que la llave queda aceptada o se abre
+// Settings; no se guarda), cuántos modelos hay y de cuántos fabricantes, y
+// cuáles están fijados con la estrella del selector.
+function datosOpenRouter() {
+  const fila = (rotulo, dato) => [h('dt', 'dm-or-rotulo', {}, rotulo), h('dd', 'dm-or-dato', {}, dato)];
+  const saldo = h('span', 'rad-swap');
+  const cuantosM = h('span', 'rad-swap');
+  const fijos = h('span', 'rad-swap');
+  const caja = h('dl', 'dm-or-datos', { 'data-datos': 'openrouter' }, ...fila('Credit left', saldo), ...fila('Models', cuantosM), ...fila('Pinned', fijos));
+  // (abierta y cerrada con la misma grilla 0fr → 1fr que el detalle del estado)
+  const envoltura = h('div', 'dm-estado-detalle dm-or', {}, h('div', 'dm-estado-detalle-in', {}, caja));
+  let turno = 0;
+  const pedirSaldo = async () => {
+    const t = ++turno;
+    swapText(saldo, '…');
+    let r = null;
+    try { r = await window.rad.invoke('openrouter:saldo'); } catch { r = null; }
+    if (t !== turno) return;
+    swapText(saldo, typeof r?.saldo === 'number' ? `$${r.saldo.toFixed(2)}` : 'Could not read it');
+  };
+  const ponerModelos = () => {
+    const lista = datosApp.modelosDe('openrouter');
+    const fabs = new Set(lista.map((m) => m.fab).filter(Boolean)).size;
+    swapText(cuantosM, lista.length ? `${lista.length}, from ${fabs} makers` : 'Loading the list…');
+    const nombres = datosApp.fijados('openrouter').map((id) => lista.find((m) => m.id === id)?.nombre ?? id);
+    swapText(fijos, nombres.length ? nombres.join(' · ') : 'None yet: pin models with the star in the model list');
+  };
+  let lista = false;
+  const poner = () => {
+    const ok = llave.de('openrouter').estado === 'lista' && llave.comprobacion('openrouter').fase !== 'rechazada';
+    envoltura.toggleAttribute('data-abierto', ok);
+    if (ok && !lista) pedirSaldo();
+    lista = ok;
+    ponerModelos();
+  };
+  llave.on(poner);
+  datosApp.on('modelos', ponerModelos);
+  datosApp.on('fijados', ponerModelos);
+  // (al volver a Settings, el saldo puede haber cambiado: un turno gasta)
+  envoltura.addEventListener('dm-ajustes-abiertos', () => { if (lista) pedirSaldo(); });
+  poner();
+  return envoltura;
+}
+
 // Con `sub`, en vez de una tarjeta entera es un bloque para ir adentro de
 // otra (las llaves de los buscadores, en la tarjeta de la búsqueda).
 function tarjetaLlave(p, { sub = false } = {}) {
@@ -147,7 +204,7 @@ function tarjetaLlave(p, { sub = false } = {}) {
   const tarjeta = h(sub ? 'div' : 'section', sub ? 'dm-subtarjeta' : 'dm-tarjeta', { 'data-proveedor': p.id },
     h(sub ? 'h3' : 'h2', sub ? 'dm-subtarjeta-nombre' : 'dm-tarjeta-nombre', {}, `${p.nombre} key`),
     h('p', 'dm-tarjeta-instr', {}, p.texto),
-    estado, cajaDetalle, form, sitio);
+    estado, cajaDetalle, p.extra?.() ?? null, form, sitio);
 
   const poner = () => {
     const e = llave.de(p.id);
@@ -406,8 +463,10 @@ function tarjetaSubagentes() {
       const suyo = guardado.proveedor === p.id && guardado.modelo ? guardado.modelo : null;
       // un modelo que salió de la lista del proveedor se deja a la vista, con su id
       const modelos = suyo && !p.modelos.some((m) => m.id === suyo) ? [{ id: suyo, nombre: suyo }, ...p.modelos] : p.modelos;
-      const select = createSelect({
-        options: modelos.map((m) => ({ value: m.id, label: m.nombre })),
+      // (OpenRouter, con cientos, lleva el selector con buscador)
+      const select = selectDeModelos(createSelect, {
+        proveedor: p.id,
+        modelos,
         value: suyo ?? p.inicial,
         placeholder: 'No models yet',
         onChange: () => guardar(p.id),
@@ -836,12 +895,21 @@ function tarjetaLlamada() {
   // del select es «proveedor|modelo» (hasta la 1.32.4 eran solo los de
   // Anthropic, y con el agente en Venice la llamada seguía yendo a Anthropic).
   const huecoModelo = h('div', 'rad-field', {}, h('span', 'rad-field-label', { id: 'dm-llamada-rotulo-modelo' }, 'Model during calls'));
-  const pistaModelo = h('span', 'rad-field-hint', {}, 'The same agent, with the same instructions, memory and tools: only the model changes while the call lasts. A faster one starts answering sooner.');
+  const pistaModelo = h('span', 'rad-field-hint', {}, 'The same agent, with the same instructions, memory and tools: only the model changes while the call lasts. A faster one starts answering sooner. From OpenRouter, the models you pin with the star show up here.');
   huecoModelo.append(pistaModelo);
   let selModelo = null;
+  // De un proveedor con cientos (OpenRouter) entran los fijados con la
+  // estrella y el que ya estaba elegido: todos juntos harían un select de 374.
+  const modelosParaLlamadas = (prov) => {
+    const todos = datosApp.modelosDe(prov);
+    if (!datosApp.conBuscador(prov)) return todos;
+    const fij = datosApp.fijados(prov);
+    const elegido = v?.proveedorLlamada === prov ? v.modeloLlamada : null;
+    return todos.filter((m) => fij.includes(m.id) || m.id === elegido);
+  };
   const valorDe = (x) => (x?.modeloLlamada ? `${x.proveedorLlamada || 'anthropic'}|${x.modeloLlamada}` : '');
   const opcionesModelo = () => [{ value: '', label: 'The agent’s own model' },
-    ...datosApp.proveedores().flatMap((p) => datosApp.modelosDe(p.id).map((m) => ({ value: `${p.id}|${m.id}`, label: p.id === 'anthropic' ? m.nombre : `${p.nombre} · ${m.nombre}` })))];
+    ...datosApp.proveedores().flatMap((p) => modelosParaLlamadas(p.id).map((m) => ({ value: `${p.id}|${m.id}`, label: p.id === 'anthropic' ? m.nombre : `${p.nombre} · ${m.nombre}` })))];
   const armarModelo = () => {
     const opciones = opcionesModelo();
     const valor = selModelo ? selModelo.value : valorDe(v);
@@ -940,6 +1008,7 @@ function tarjetaLlamada() {
   window.rad.on('llamada:evento', () => { window.rad.invoke('telefono:estado').then(poner).catch(() => {}); });
   // (la lista de modelos llega del proceso principal: si cambia, el selector se rearma)
   datosApp.on('modelos', () => { if (v) armarModelo(); });
+  datosApp.on('fijados', () => { if (v) armarModelo(); });
   window.rad.invoke('telefono:estado').then(poner).catch(() => {});
   return tarjeta;
 }
@@ -2106,6 +2175,8 @@ export function abrirAjustes(pestana = '') {
   // cuando terminó de irse: lo de adentro vuelve a su lugar (salvo que ya esté en otro modal, reabierto mientras este se iba)
   m.removed.then(() => { taparLlaves(); if (!a.raiz.isConnected) guardado.append(a.raiz); });
   a.comprobarTodas();
+  // (el saldo de OpenRouter pudo cambiar: cada turno gasta)
+  for (const d of a.raiz.querySelectorAll('.dm-or')) d.dispatchEvent(new Event('dm-ajustes-abiertos'));
   // (el archivo pudo cambiar mientras Settings estaba cerrado)
   refrescarGlosario();
   return m;

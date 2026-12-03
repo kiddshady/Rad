@@ -129,6 +129,8 @@ export const ICONOS = {
   cuaderno: svg('<g transform="scale(.6667)" stroke-width="2.25"><rect x="6" y="3" width="14" height="18" rx="2"/><path d="M4 7h4M4 12h4M4 17h4"/><path d="M11 8h5M11 12h5M11 16h3"/></g>'),
   sueltas: svg('<g transform="scale(.6667)" stroke-width="2.25"><mask id="dm-mascara-sueltas" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28"><rect x="-2" y="-2" width="28" height="28" fill="white" stroke="none"/><rect x="10" y="4" width="11" height="14" rx="1.5" transform="rotate(7 15.5 11)" fill="black" stroke="none"/></mask><g mask="url(#dm-mascara-sueltas)"><rect x="3" y="6" width="11" height="14" rx="1.5" transform="rotate(-9 8.5 13)"/></g><rect x="10" y="4" width="11" height="14" rx="1.5" transform="rotate(7 15.5 11)"/><path d="M13.6 8.4l4 .5M13.2 11.5l3 .4"/></g>'),
   codigo: svg('<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>'),
+  // ve imágenes (el selector de modelos con buscador): un cuadro con un sol y una loma
+  imagen: svg('<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1"/><path d="M13.5 11 10 7.5 4 13"/>'),
   // una tool: una llave fija
   tool: svg('<path d="M10.2 2.6a3.4 3.4 0 0 0-3 4.9L2.6 12.1a1 1 0 0 0 0 1.4l.1.1a1 1 0 0 0 1.4 0l4.6-4.6a3.4 3.4 0 0 0 4.8-3.7l-2 2-1.9-.5-.5-1.9 2-2a3.4 3.4 0 0 0-.9-.3z"/>'),
 };
