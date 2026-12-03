@@ -817,6 +817,9 @@ function tarjetaLlamada() {
     selModelo.el.dataset.campo = 'llamada-modelo';
     huecoModelo.insertBefore(selModelo.el, pistaModelo);
   };
+  // (el atajo se promete solo si quedó registrado: con Calls apagado no está, y otro programa puede tenerlo)
+  const ATAJO_OK = 'Start or end a call with the button in the chat header, or with Ctrl+Alt+C from anywhere. It calls the agent you have open.';
+  const textoAtajo = h('span', 'rad-swap', {}, ATAJO_OK);
   const copiar = h('button', 'rad-button', { type: 'button', 'data-variant': 'primary', 'data-accion': 'llamada-copiar' }, 'Copy key');
   const copiarUrl = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-copiar-url' }, 'Copy address');
   const nueva = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-nueva' }, 'New key');
@@ -830,7 +833,7 @@ function tarjetaLlamada() {
     estadoF,
     h('p', 'dm-tarjeta-instr', {}, 'In ElevenLabs, set each agent’s LLM to Custom LLM, paste the address as its URL and the key as a secret, and turn on the custom LLM extra body. Calls use your ElevenLabs key from Providers.'),
     h('div', 'dm-voz-whisper', {}, copiar, copiarUrl, nueva),
-    h('p', 'dm-tarjeta-instr', {}, 'Start or end a call with the button in the chat header, or with Ctrl+Alt+C from anywhere. It calls the agent you have open.'));
+    h('p', 'dm-tarjeta-instr', { 'data-estado': 'llamada-atajo' }, textoAtajo));
   wireControls(tarjeta);
 
   let v = null;
@@ -846,11 +849,14 @@ function tarjetaLlamada() {
     estado.dataset.tono = tono;
     swapText(texto, dice);
     funnel.checked = v.funnel?.quiere === true;
+    swapText(textoAtajo, v.atajo === 'ocupado'
+      ? 'Start or end a call with the button in the chat header. Ctrl+Alt+C is taken by another program, so it does not work here. It calls the agent you have open.'
+      : v.atajo === 'ok' || !v.activo ? ATAJO_OK : 'Start or end a call with the button in the chat header. It calls the agent you have open.');
     let tonoF = 'idle';
     let diceF = 'Off: nothing on this PC is reachable from the internet.';
     if (v.funnel?.error) { tonoF = 'danger'; diceF = v.funnel.error; }
     else if (v.funnel?.activo) { tonoF = v.activo ? 'success' : 'warning'; diceF = v.activo ? `Public at ${v.funnel.url}` : `Public at ${v.funnel.url}, but this PC is not answering.`; }
-    else if (v.funnel?.quiere) diceF = 'Starting…';
+    else if (v.funnel?.quiere) diceF = v.activo ? 'Starting…' : 'It will be shared while calls are on.';
     estadoF.dataset.tono = tonoF;
     swapText(textoF, diceF);
     copiar.disabled = !v.hayLlave;

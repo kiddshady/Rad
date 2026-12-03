@@ -21,7 +21,8 @@ let shell = null;
 // La conversación por el micrófono de la PC: el chat cuya respuesta se espera
 // para volver a abrir el micrófono (main/micro.cjs). null si no hay ninguna.
 let enConversacion = null;
-const listoParaEscuchar = () => window.rad.invoke('voz:micro-listo').catch(() => {});
+// (con el número de la frase: un «listo» de una vieja no abre el micrófono, ver micro.cjs)
+const listoParaEscuchar = (frase) => window.rad.invoke('voz:micro-listo', frase ?? null).catch(() => {});
 
 function abrirChat(chatId) {
   const c = datos.chat(chatId);
@@ -36,6 +37,8 @@ const aviso = (titulo, cuerpo, chat) => window.rad.invoke('voz:aviso', { titulo,
 let avisadoHuerfano = false;
 async function atender() {
   if (mandando || !cola.length) return;
+  // (durante una llamada lo que esperaba no va al agente: la voz está en pausa; auditoría del 02/12/2026)
+  if (datos.voz().enLlamada) { cola.length = 0; return; }
   const f = cola[0];
   const a = datos.agenteDeVoz(f.agente);
   if (!a) { cola.shift(); return; }
@@ -53,12 +56,12 @@ async function atender() {
     avisadoHuerfano = true;
     toast({ text: `The agent chosen for voice was deleted. ${a.nombre} answers instead, and asks before acting. Choose an agent in Settings › Voice.`, kind: 'warning', duration: 12000 });
   }
-  if (f.conversacion) enConversacion = c.id;
+  if (f.conversacion) enConversacion = { chat: c.id, frase: f.frase };
   try {
     mando = await datos.enviar(c.id, f.texto, null, { voz: true, modo: f.actua && !sinDueño ? 'auto' : 'manual' });
   } finally { mandando = false; }
   // (no salió: no hay respuesta que esperar, el micrófono vuelve a escuchar)
-  if (!mando && f.conversacion) { enConversacion = null; listoParaEscuchar(); }
+  if (!mando && f.conversacion) { enConversacion = null; listoParaEscuchar(f.frase); }
   if (mando && datos.chatActual()?.id !== c.id) {
     toast({ text: `${a.nombre} heard: “${f.texto.length > 90 ? `${f.texto.slice(0, 90)}…` : f.texto}”`, duration: 9000, action: { label: 'Open', onClick: () => abrirChat(c.id) } });
   }
@@ -89,7 +92,7 @@ export function montarVoz({ shell: s, alHablar = () => {} }) {
   montarSenales();
   window.rad.on('voz:frase', (f) => {
     if (!f || typeof f.texto !== 'string' || !f.texto.trim()) return;
-    cola.push({ texto: f.texto.trim(), agente: String(f.agente ?? ''), actua: f.actua === true, conversacion: f.conversacion === true });
+    cola.push({ texto: f.texto.trim(), agente: String(f.agente ?? ''), actua: f.actua === true, conversacion: f.conversacion === true, frase: Number.isInteger(f.frase) ? f.frase : null });
     atender();
   });
   window.rad.on('voz:abrir', (ev) => abrirChat(String(ev?.chat ?? '')));
@@ -104,9 +107,10 @@ export function montarVoz({ shell: s, alHablar = () => {} }) {
       const dicha = decirla ? window.rad.invoke('voz:decir', { texto: t.texto }).catch(() => null) : Promise.resolve(null);
       // En una conversación por el micrófono de la PC, el micrófono vuelve a
       // abrirse cuando la respuesta terminó de SONAR (si se dijo) o de llegar.
-      if (enConversacion === t.chat) {
+      if (enConversacion?.chat === t.chat) {
+        const { frase } = enConversacion;
         enConversacion = null;
-        dicha.then((r) => (r?.ok && r.turno ? habla.cuandoTermine(r.turno) : null)).then(listoParaEscuchar);
+        dicha.then((r) => (r?.ok && r.turno ? habla.cuandoTermine(r.turno) : null)).then(() => listoParaEscuchar(frase));
       }
     }
     atender();

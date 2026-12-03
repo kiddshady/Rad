@@ -25,7 +25,9 @@ const dns = require('node:dns');
 // tarda o falla las primeras veces (medido: dos fallas seguidas de casi 3 s
 // cada una, y a la tercera anda): se intenta tres veces y, si ya se lo había
 // encontrado antes, se usa la dirección de la última vez.
-const ES_IP = /^d{1,3}(.d{1,3}){3}$|:/;
+// (una IPv4, o algo con «:» —una IPv6—: no hace falta buscarla; le faltaban las
+// barras invertidas y nunca reconocía una IPv4, auditoría del 02/12/2026)
+const ES_IP = /^\d{1,3}(\.\d{1,3}){3}$|:/;
 async function buscar(host) {
   if (ES_IP.test(host)) return host;
   let ultimo = null;
@@ -162,8 +164,11 @@ function crear({ cargar, config, transcribir, calentar = () => {}, alFrase, alCa
       if (mia !== vuelta) return;
       if (ev?.kind === 'connect' || ev?.kind === 'recovered') { clearTimeout(revision); intentos = 0; poner({ conexion: 'connected', error: '' }); }
       else if (ev?.kind === 'disconnect' || ev?.kind === 'lost') {
-        // se cortó (el Echo se reinició, se cayó el wifi): la frase a medias se pierde
-        soltarFrase();
+        // se cortó (el Echo se reinició, se cayó el wifi): la frase a medias se
+        // pierde, pero la que ya se estaba transcribiendo no: el audio está
+        // entero acá, y lo que dijo llega igual (antes se perdía sin rastro;
+        // auditoría del 02/12/2026)
+        if (frase?.cerrada) { frase.huerfana = true; frase = null; } else soltarFrase();
         poner({ conexion: 'connecting', fase: 'idle', error: mensajeDe(ev.cause, host) });
         clearTimeout(revision);
         revision = setTimeout(() => { if (mia === vuelta && e.conexion !== 'connected') arrancar(true); }, revisarMs);
@@ -231,15 +236,25 @@ function crear({ cargar, config, transcribir, calentar = () => {}, alFrase, alCa
       poner({ fase: 'transcribing' });
       const t0 = ahora();
       let r;
+      // (huérfana: el Echo se cortó mientras se transcribía; lo dicho llega igual
+      // si la escucha sigue prendida, sin avisarle nada al Echo, que ya no es este)
+      const suelta = () => f.huerfana === true && config()?.activa === true;
       try {
         r = await transcribir(f.corte.pcm(), { palabra: f.palabra });
       } catch (err) {
+        if (suelta()) { poner({ ultima: { texto: '', error: String(err?.message ?? 'Speech-to-text failed.').slice(0, 200), cuando: ahora() } }); return; }
         if (mia !== vuelta || frase !== f) return;
         // Whisper no anda: esto sí es un error, y el Echo lo muestra en rojo
         decir(EV.ERROR, [{ name: 'code', value: 'stt-provider-unavailable' }, { name: 'message', value: String(err?.message ?? 'Speech-to-text failed.').slice(0, 120) }]);
         decir(EV.RUN_END);
         frase = null;
         poner({ fase: 'idle', ultima: { texto: '', error: String(err?.message ?? 'Speech-to-text failed.').slice(0, 200), cuando: ahora() } });
+        return;
+      }
+      if (suelta()) {
+        const dicho = sinPalabraClave(r?.texto, f.palabra);
+        poner({ ultima: { texto: dicho, ...(dicho ? { ms: ahora() - t0, audio: f.corte.ms() } : { motivo: 'nothing' }), cuando: ahora() } });
+        if (dicho) { try { alFrase({ texto: dicho, ms: ahora() - t0, audio: f.corte.ms() }); } catch { /* idem */ } }
         return;
       }
       if (mia !== vuelta || frase !== f) return; // otra frase la pisó, o se apagó la escucha
@@ -277,4 +292,4 @@ function crear({ cargar, config, transcribir, calentar = () => {}, alFrase, alCa
   return { arrancar: () => arrancar(false), parar: () => parar(true), estado };
 }
 
-module.exports = { crear, sinPalabraClave, mensajeDe, buscar };
+module.exports = { crear, sinPalabraClave, mensajeDe, buscar, ES_IP };

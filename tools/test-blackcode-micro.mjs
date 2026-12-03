@@ -75,6 +75,23 @@ for (const s of ['gracias', 'zac', 'gracias zac, ahora apagá la luz', 'chau zac
   ok('«listo» la vuelve a abrir sin palabra clave', b.m.estado().fase === 'listening' && b.callados.length === 1);
 }
 {
+  // (auditoría del 02/12/2026) el «listo» de una frase vieja no abre el
+  // micrófono mientras se espera la respuesta de una nueva
+  const b = banco({ textos: ['apagá la luz', 'no, mejor la del living'] });
+  b.m.activar(true);
+  b.m.oida();
+  await b.hablar();
+  const vieja = b.frases[0]?.n;
+  b.m.oida();          // la palabra clave interrumpe y abre otra
+  await b.hablar();
+  const nueva = b.frases[1]?.n;
+  ok('cada frase lleva su número', Number.isInteger(vieja) && Number.isInteger(nueva) && vieja !== nueva, JSON.stringify(b.frases));
+  b.m.listo(vieja);
+  ok('el «listo» de la vieja no abre el micrófono', b.m.estado().fase === 'waiting');
+  b.m.listo(nueva);
+  ok('el de la nueva sí', b.m.estado().fase === 'listening');
+}
+{
   // la frase se abre MIENTRAS se sigue hablando («okay zac, qué hora es»): el
   // piso del cuarto viene de antes, no de la voz (con la webcam de verdad, sin
   // esto lo dicho de corrido se perdía)
@@ -280,6 +297,22 @@ function pythonFalso({ carga = true, error = null } = {}) {
   py.lanzados[0].p.emit('exit', 3);
   await esperar(30);
   ok('si se cae andando, vuelve a arrancar', py.lanzados.length === 2 && d.estado().estado === 'ready', `${py.lanzados.length} ${d.estado().estado}`);
+  d.apagar();
+}
+{
+  // uno que se cae apenas carga, una y otra vez: no se relanza para siempre
+  const py = pythonFalso();
+  const d = palabraCjs.crear({ script: 'x.py', modelo: () => 'm.json', lanzar: py.lanzar, reintentoMs: 5, topeCaidas: 4 });
+  d.prender();
+  for (let i = 0; i < 12; i++) { await esperar(5); py.lanzados.at(-1).p.emit('exit', 3); await esperar(80); }
+  ok('si se cae una y otra vez, para y lo dice', py.lanzados.length === 4 && d.estado().estado === 'error' && /4 times in a row/.test(d.estado().error), `${py.lanzados.length} ${JSON.stringify(d.estado())}`);
+  d.apagar();
+  d.prender();
+  await esperar(10);
+  ok('apagar y prender lo vuelve a intentar', py.lanzados.length === 5 && d.estado().estado === 'ready', `${py.lanzados.length} ${d.estado().estado}`);
+  py.lanzados.at(-1).p.emit('exit', 3);
+  await esperar(40);
+  ok('…con la cuenta de caídas de cero', py.lanzados.length === 6 && d.estado().estado === 'ready', `${py.lanzados.length} ${JSON.stringify(d.estado())}`);
   d.apagar();
 }
 

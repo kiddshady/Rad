@@ -5,7 +5,7 @@ Habla JSON por líneas: lee pedidos por stdin y escribe eventos por stdout.
   pedido  {"op": "cargar", "modelo", "referencia"}     el modelo entra a memoria y aprende la voz de la muestra
               "modelo": el id en Hugging Face (Qwen/Qwen3-TTS-12Hz-1.7B-Base)
               "referencia": un WAV con la voz a clonar (solo se usa su huella: sin el texto de la muestra)
-          {"op": "decir", "id", "texto", "idioma"}      genera y va entregando el audio por tramos
+          {"op": "decir", "id", "texto", "idioma", "modelo"?}  genera y va entregando el audio por tramos (sin modelo: el cargado)
           {"op": "callar", "id"}                        ese pedido ya no se dice: si se está generando, se corta
           {"op": "salir"}
   evento  {"ev": "arranco"}                             el proceso está vivo
@@ -119,7 +119,9 @@ def main():
     estado = {"modelo": None, "id": None, "referencia": None}
 
     def cargar(op):
-        nombre = op.get("modelo") or "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+        # (un «decir» sin modelo usa el que ya está cargado: antes caía al 1.7B
+        # y con el 0.6B elegido cargaba los dos; auditoría del 02/12/2026)
+        nombre = op.get("modelo") or estado["id"] or "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
         referencia = op.get("referencia") or estado["referencia"]
         if not referencia:
             raise ValueError("no voice sample set")

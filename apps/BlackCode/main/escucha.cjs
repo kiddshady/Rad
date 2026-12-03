@@ -117,6 +117,10 @@ function crear({ python = () => 'python', script, lanzar = spawn, ociosoMs = OCI
       else if (ev.ev === 'cargando') poner({ estado: 'loading' });
       else if (ev.ev === 'cargado') poner({ estado: 'ready', dispositivo: ev.dispositivo ?? e.dispositivo });
       else if (ev.ev === 'hecho' || ev.ev === 'error') {
+        // (un error mientras carga es que el modelo no entró: sin esto quedaba
+        // «loading» para siempre, porque el de `cargar` viene sin id; auditoría
+        // del 02/12/2026)
+        if (ev.ev === 'error' && e.estado === 'loading') poner({ estado: 'error', error: `Whisper could not load: ${String(ev.msg ?? '').slice(0, 200)}` });
         const pedido = pendientes.get(ev.id);
         if (!pedido) return;
         pendientes.delete(ev.id);
@@ -145,7 +149,11 @@ function crear({ python = () => 'python', script, lanzar = spawn, ociosoMs = OCI
     descansar();
     return new Promise((resolve, reject) => {
       const id = `f${++n}`;
-      const plazo = setTimeout(() => { if (pendientes.delete(id)) reject(new Error('Whisper took too long.')); }, plazoMs);
+      const plazo = setTimeout(() => {
+        if (!pendientes.delete(id)) return;
+        reject(new Error('Whisper took too long.'));
+        trabado();
+      }, plazoMs);
       plazo.unref?.();
       pendientes.set(id, { resolve, reject, plazo });
       const ok = mandar({ op: 'transcribir', id, pcm: Buffer.from(pcm).toString('base64'), idioma: idioma || null, prompt: prompt || null, modelo, dispositivo: dispositivo() });
@@ -153,11 +161,29 @@ function crear({ python = () => 'python', script, lanzar = spawn, ociosoMs = OCI
     });
   }
 
+  // Un pedido que no volvió es un Whisper colgado: se lo mata (antes solo se
+  // rechazaba el pedido y, con el Echo conectado, el proceso colgado seguía ahí
+  // para siempre). La próxima frase levanta uno nuevo.
+  function trabado() {
+    const p = proc;
+    if (!p) return;
+    proc = null;
+    clearTimeout(ocio);
+    soltar('Whisper took too long.');
+    try { p.kill(); } catch { /* ya se fue */ }
+    poner({ estado: 'error', error: 'Whisper got stuck, so it was stopped. The next phrase starts it again.' });
+  }
+
   function apagar() {
     clearTimeout(ocio);
     const p = proc;
     // (sin proceso que apagar, igual se limpia el error que hubiera quedado: se apaga cuando el usuario cambió algo)
     if (!p) { poner({ estado: 'off', error: '' }); return; }
+    // (desde ya no es el proceso de nadie: un pedido que llega mientras se va
+    // levanta otro, en vez de escribirle al que se está yendo)
+    proc = null;
+    soltar('The listener was stopped.');
+    poner({ estado: 'off', error: '' });
     p.pedidoSalir = true;
     try { p.stdin.write('{"op":"salir"}\n'); p.stdin.end(); } catch { /* ya se fue */ }
     // (si no sale por las buenas, por las malas)

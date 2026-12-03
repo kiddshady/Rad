@@ -28,6 +28,16 @@ async function hasta(cond, ms = 4000) { const t = Date.now(); while (Date.now() 
   const { aHtml, plano, partir } = formato;
   const { htmlValido } = simulado;
   ok('formato: negrita, cursiva, tachado y código', aHtml('**hola** *che* ~~no~~ `a<b`') === '<b>hola</b> <i>che</i> <s>no</s> <code>a&lt;b</code>', aHtml('**hola** *che* ~~no~~ `a<b`'));
+  {
+    // un texto que ya trae las marcas internas (caracteres de control): no tira y no se pierde
+    const raro = 'hola ' + String.fromCharCode(1) + '7' + String.fromCharCode(1) + ' y ' + String.fromCharCode(0) + '3' + String.fromCharCode(0) + ' **chau**';
+    let h = null;
+    try { h = aHtml(raro); } catch (err) { h = 'TIRÓ: ' + err.message; }
+    ok('formato: un texto con las marcas internas no tira', h === 'hola 7 y 3 <b>chau</b>', h);
+    let ps = null;
+    try { ps = partir(raro); } catch (err) { ps = 'TIRÓ: ' + err.message; }
+    ok('formato: y partir lo manda', Array.isArray(ps) && ps.length === 1 && ps[0].html === 'hola 7 y 3 <b>chau</b>', JSON.stringify(ps));
+  }
   ok('formato: un_nombre_de_archivo no es cursiva', aHtml('mirá mi_archivo_nuevo.txt') === 'mirá mi_archivo_nuevo.txt', aHtml('mirá mi_archivo_nuevo.txt'));
   ok('formato: _cursiva_ entre palabras sí', aHtml('es _muy_ bueno') === 'es <i>muy</i> bueno');
   ok('formato: lo que parece HTML se escapa', aHtml('<script>alert(1)</script> & co') === '&lt;script&gt;alert(1)&lt;/script&gt; &amp; co');

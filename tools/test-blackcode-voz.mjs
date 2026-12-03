@@ -189,6 +189,52 @@ function pythonDeMentira() {
   const lento = escucha.crear({ script: 'm.py', lanzar: py.lanzar, ociosoMs: 5000, plazoMs: 40 });
   ok('escucha: un pedido que no vuelve vence', await lento.transcribir(tono(100)).then(() => false, (err) => /too long/.test(err.message)));
   lento.apagar();
+  {
+    // (auditoría del 02/12/2026) un Whisper colgado se mata, no queda ahí
+    const py2 = pythonDeMentira();
+    const colg = escucha.crear({ script: 'm.py', lanzar: py2.lanzar, ociosoMs: 5000, plazoMs: 40, mantener: () => true });
+    const r1 = await colg.transcribir(tono(100)).then(() => '', (err) => err.message);
+    ok('escucha: un Whisper colgado se mata al vencer el pedido', /too long/.test(r1) && py2.lanzados[0].matado === true && colg.vivo() === false && colg.estado().estado === 'error' && /got stuck/.test(colg.estado().error), JSON.stringify(colg.estado()));
+    colg.calentar();
+    ok('  y la próxima frase levanta uno nuevo', py2.lanzados.length === 2 && colg.vivo());
+    colg.apagar();
+  }
+  {
+    // la carga que falla no deja «loading» para siempre
+    const py3 = pythonDeMentira();
+    const carga = escucha.crear({ script: 'm.py', lanzar: py3.lanzar });
+    carga.calentar();
+    const p3 = py3.lanzados[0];
+    p3.decir({ ev: 'listo', dispositivo: 'cuda', gpu: 'x' });
+    p3.decir({ ev: 'cargando', modelo: 'large-v3-turbo', dispositivo: 'cuda' });
+    p3.decir({ ev: 'error', id: null, msg: 'RuntimeError: CUDA out of memory' });
+    await hasta(() => carga.estado().estado !== 'loading', 500);
+    ok('escucha: si el modelo no carga, lo dice en vez de quedar «loading»', carga.estado().estado === 'error' && /CUDA out of memory/.test(carga.estado().error), JSON.stringify(carga.estado()));
+    carga.apagar();
+  }
+  {
+    // un pedido justo después de apagar no va al proceso que se está yendo
+    const py4 = pythonDeMentira();
+    const ap = escucha.crear({ script: 'm.py', lanzar: py4.lanzar });
+    ap.calentar();
+    ap.apagar();
+    ap.calentar();
+    ok('escucha: un pedido después de apagar levanta otro proceso', py4.lanzados.length === 2 && !py4.lanzados[0].pedidos.some((x, i, arr) => x.op === 'cargar' && i > arr.findIndex((y) => y.op === 'salir')) && py4.lanzados[1].pedidos[0]?.op === 'cargar', JSON.stringify(py4.lanzados.map((x) => x.pedidos.map((y) => y.op))));
+    py4.lanzados[0].salir(0);
+    ok('  y la salida del viejo no lo pisa', ap.vivo() === true);
+    ap.apagar();
+  }
+  {
+    // apagar con una frase transcribiéndose: se suelta en el acto, sin esperar a que el proceso salga
+    const py5 = pythonDeMentira();
+    const ap = escucha.crear({ script: 'm.py', lanzar: py5.lanzar });
+    ap.calentar();
+    const pend = ap.transcribir(tono(100), { idioma: 'es' }).then(() => 'contestó', (err) => `soltada: ${err.message}`);
+    await pausa(5);
+    ap.apagar();
+    const r = await Promise.race([pend, pausa(300).then(() => 'colgada')]);
+    ok('escucha: apagar suelta la frase que estaba transcribiendo', r === 'soltada: The listener was stopped.', r);
+  }
   // no hay Python
   const sin = escucha.crear({ script: 'm.py', lanzar: () => { const p = new EventEmitter(); p.stdout = new PassThrough(); p.stderr = new PassThrough(); p.stdin = new Writable({ write(_c, _e, cb) { cb(); } }); setImmediate(() => p.emit('error', Object.assign(new Error('spawn python ENOENT'), { code: 'ENOENT' }))); return p; } });
   ok('escucha: sin Python, lo dice', await sin.transcribir(tono(100)).then(() => false, () => true) && sin.estado().estado === 'error' && sin.estado().error === 'Python was not found.', sin.estado().error);
@@ -355,7 +401,26 @@ function mundo({ config = {}, llave = 'LLAVE-BUENA', opciones = {} } = {}) {
   await hasta(() => w.echo.clientes.length === 2, 800);
   ok('eco: si la conexión no vuelve sola, conecta de nuevo', w.echo.clientes.length === 2 && await w.conectado());
 
+  {
+    // (auditoría del 02/12/2026) se corta con la frase ya transcribiéndose: lo dicho llega igual
+    const antes = w.frases.length;
+    let soltarT;
+    w.dice = () => new Promise((r) => { soltarT = r; });
+    w.echo.pedir();
+    w.echo.hablar();
+    await hasta(() => w.E.estado().fase === 'transcribing');
+    w.echo.cortar();
+    await hasta(() => w.E.estado().conexion === 'connecting');
+    soltarT?.({ texto: 'prendé la estufa' });
+    await hasta(() => w.frases.length === antes + 1, 500);
+    ok('eco: si se corta mientras transcribe, la frase llega igual', w.frases.at(-1)?.texto === 'prendé la estufa' && w.frases.length === antes + 1, JSON.stringify(w.frases.slice(antes)));
+    w.echo.volver();
+    await w.conectado();
+  }
+  ok('eco: una IPv4 no se busca en la red', await eco.buscar('192.168.1.40') === '192.168.1.40');
+  ok('eco: ES_IP reconoce una IPv4 y no un nombre', eco.ES_IP.test('192.168.1.40') && !eco.ES_IP.test('atom-echo.local') && eco.ES_IP.test('fe80::1'));
   // se apaga con una transcripción en el aire: no sale nada
+  const nAntes = w.frases.length;
   let soltar;
   w.dice = () => new Promise((r) => { soltar = r; });
   w.echo.pedir();
@@ -364,12 +429,12 @@ function mundo({ config = {}, llave = 'LLAVE-BUENA', opciones = {} } = {}) {
   w.E.parar();
   soltar?.({ texto: 'llegó tarde' });
   await pausa(20);
-  ok('eco: apagar con una transcripción en el aire no manda nada', w.frases.length === 5 && w.E.estado().conexion === 'off' && w.E.estado().fase === 'idle');
+  ok('eco: apagar con una transcripción en el aire no manda nada', w.frases.length === nAntes && w.E.estado().conexion === 'off' && w.E.estado().fase === 'idle');
   ok('eco: al apagar se desuscribe y desconecta', w.echo.suscripto === null && w.echo.clientes.every((c) => c.conectado === false));
   w.echo.pedir();
   w.echo.hablar();
   await pausa(30);
-  ok('eco: apagado, no atiende', w.frases.length === 5);
+  ok('eco: apagado, no atiende', w.frases.length === nAntes);
 }
 {
   // apagada en la config: ni se conecta
@@ -521,7 +586,7 @@ function mundo({ config = {}, llave = 'LLAVE-BUENA', opciones = {} } = {}) {
   const p = py.lanzados[0];
   await hasta(() => p?.pedidos.length === 2);
   ok('habla: levanta el Python de la voz con su motor', py.lanzados.length === 1 && p.comando === 'C:/env/python.exe' && p.args.includes('habla.py'));
-  ok('habla: primero carga el modelo con la muestra, después dice', p.pedidos[0]?.op === 'cargar' && p.pedidos[0].modelo === c.modelo && p.pedidos[0].referencia === 'C:/voz/zac.mp3' && p.pedidos[1]?.op === 'decir' && p.pedidos[1].texto === 'Listo Fran, luces apagadas.' && p.pedidos[1].id === `${t1}.0`, JSON.stringify(p.pedidos));
+  ok('habla: primero carga el modelo con la muestra, después dice', p.pedidos[0]?.op === 'cargar' && p.pedidos[0].modelo === c.modelo && p.pedidos[0].referencia === 'C:/voz/zac.mp3' && p.pedidos[1]?.op === 'decir' && p.pedidos[1].modelo === c.modelo && p.pedidos[1].texto === 'Listo Fran, luces apagadas.' && p.pedidos[1].id === `${t1}.0`, JSON.stringify(p.pedidos));
   ok('habla: el idioma viaja como lo espera el modelo', p.pedidos[1].idioma === 'Spanish');
   ok('habla: mientras dice, está hablando', h.estado().hablando === true);
   p.decir({ ev: 'listo', gpu: 'RTX de mentira' });
@@ -597,11 +662,60 @@ function mundo({ config = {}, llave = 'LLAVE-BUENA', opciones = {} } = {}) {
   corto.calentar();
   await hasta(() => py.lanzados.at(-1).pedidos.some((x) => x.op === 'salir'), 600);
   ok('habla: calentar carga el modelo sin decir nada, y se apaga sola tras un rato', py.lanzados.at(-1).pedidos[0].op === 'cargar' && py.lanzados.at(-1).pedidos.some((x) => x.op === 'salir') && !py.lanzados.at(-1).pedidos.some((x) => x.op === 'decir'));
+  {
+    // (auditoría del 02/12/2026) un motor que no manda nada con algo por decir se da por colgado
+    const pyV = pythonDeMentira();
+    const finesV = [];
+    const vig = habla.crear({ python: () => 'py', script: 'h.py', lanzar: pyV.lanzar, config: () => ({ muestra: 'C:/voz/zac.mp3' }), existe: () => true, inactivoMs: 60, cargaMs: 400, alFin: (x) => finesV.push(x) });
+    vig.decir('Hola.');
+    const pv = pyV.lanzados[0];
+    pv.decir({ ev: 'listo', gpu: null });
+    pv.decir({ ev: 'cargando', modelo: 'x' });
+    await pausa(200);
+    ok('habla: mientras carga el modelo, el vigía espera más', finesV.length === 0 && !pv.matado);
+    pv.decir({ ev: 'cargado', modelo: 'x' });
+    await hasta(() => finesV.length === 1, 1000);
+    ok('habla: cargado y mudo, se lo mata y el turno termina con un error', finesV[0]?.error === 'The voice got stuck, so it was stopped.' && pv.matado === true && vig.estado().hablando === false && vig.vivo() === false, JSON.stringify(finesV));
+    vig.decir('Otra.');
+    ok('  y la próxima frase lo levanta de nuevo', pyV.lanzados.length === 2);
+    vig.apagar();
+  }
   // probar: ¿ese Python tiene la voz?
   const proceso = (sale, error = '', codigo = 0) => () => { const q = new EventEmitter(); q.stdout = new PassThrough(); q.stderr = new PassThrough(); q.kill = () => {}; setImmediate(() => { if (sale) q.stdout.write(sale); if (error) q.stderr.write(error); setImmediate(() => q.emit('exit', codigo)); }); return q; };
   ok('probar la voz: un Python que la tiene', (await habla.probar({ python: 'py', lanzar: proceso('{"ok": true, "cuda": true, "gpu": "RTX"}\n') })).gpu === 'RTX');
   ok('probar la voz: dice qué paquete falta', /“faster_qwen3_tts”/.test((await habla.probar({ python: 'py', lanzar: proceso('', "ModuleNotFoundError: No module named 'faster_qwen3_tts'\n", 1) })).error));
   ok('probar la voz: sin Python elegido, lo dice', (await habla.probar({ python: '' })).error === 'No Python set for the voice.');
+}
+
+// ---------- La nota de voz de Telegram (grabar en vez de sonar) ----------
+{
+  const { crearGrabadora } = require(path.join(APP, 'main', 'voz.cjs'));
+  const sonados = [];
+  const dichos = [];
+  const g = crearGrabadora({ sonar: (a) => sonados.push(a.turno), dicho: (f) => dichos.push(f.turno), plazoMs: 40 });
+  const tramo = (turno) => ({ turno, n: 0, sr: 24000, pcm: Buffer.alloc(480) });
+  // un turno normal pasa de largo
+  g.alAudio(tramo('t1'));
+  g.alFin({ turno: 't1' });
+  ok('grabar: lo de otro turno suena como siempre', sonados.join() === 't1' && dichos.join() === 't1');
+  // uno grabado entero
+  const nota = g.esperar('t2');
+  g.alAudio(tramo('t2'));
+  g.alAudio(tramo('t2'));
+  g.alFin({ turno: 't2' });
+  const r = await nota;
+  ok('grabar: la nota junta sus tramos y no suena', r.pcm.length === 960 && sonados.join() === 't1');
+  // (auditoría del 02/12/2026) callado en el medio: no se manda una nota cortada
+  const cortada = g.esperar('t3');
+  g.alAudio(tramo('t3'));
+  g.alFin({ turno: 't3', callado: true });
+  ok('grabar: si se calla en el medio, no hay nota (ni cortada)', await cortada.then(() => 'resolvió', (err) => err.message) === 'the voice was stopped');
+  // vencido: lo que llega tarde no suena por los parlantes
+  const tarde = g.esperar('t4');
+  ok('grabar: un turno que no termina vence', await tarde.then(() => '', (err) => err.message) === 'the voice took too long');
+  g.alAudio(tramo('t4'));
+  g.alFin({ turno: 't4' });
+  ok('grabar: lo que llega después del plazo no suena en la PC', sonados.join() === 't1' && dichos.join() === 't1', `${sonados.join()} / ${dichos.join()}`);
 }
 
 // ---------- El cifrado que Electron no trae ----------
@@ -669,7 +783,11 @@ function mundo({ config = {}, llave = 'LLAVE-BUENA', opciones = {} } = {}) {
   const interfaz = fs.readFileSync(path.join(APP, 'renderer', 'voz.js'), 'utf8');
   ok('el agente sabe que lo van a oír solo si el turno se dijo y se contesta en voz alta', chat.includes("if (pedido.voz && voz.hablaActiva()) pedido.instrucciones = [pedido.instrucciones, require('./voz.cjs').VOICE_NOTE].filter(Boolean).join('\\n\\n');") && chat.includes('voz: voz === true,') && /read aloud/.test(voz.VOICE_NOTE) && /no markdown/.test(voz.VOICE_NOTE));
   ok('solo se dice en voz alta la respuesta de un turno de voz que terminó bien', interfaz.includes("const decirla = datos.voz().habla?.activa && t.estado === 'ok' && t.texto.trim();") && interfaz.includes("decirla ? window.rad.invoke('voz:decir', { texto: t.texto })") && interfaz.indexOf("window.rad.invoke('voz:decir', { texto: t.texto })") > interfaz.indexOf('if (t.voz) {'));
-  ok('en una conversación por el micrófono, vuelve a escuchar cuando la respuesta terminó de sonar', interfaz.includes('habla.cuandoTermine(r.turno)') && interfaz.includes(".then(listoParaEscuchar)"));
+  ok('en una conversación por el micrófono, vuelve a escuchar cuando la respuesta terminó de sonar', interfaz.includes('habla.cuandoTermine(r.turno)') && interfaz.includes(".then(() => listoParaEscuchar(frase))") && interfaz.includes("enConversacion = { chat: c.id, frase: f.frase };"));
+  ok('durante una llamada, lo que esperaba no va al agente', interfaz.includes('if (datos.voz().enLlamada) { cola.length = 0; return; }'));
+  const vozMain = fs.readFileSync(path.join(APP, 'main', 'voz.cjs'), 'utf8');
+  ok('durante una llamada, un turno de voz que termina no se dice', vozMain.includes("if (enLlamada) return { ok: false, error: 'A call is in progress.' };") && vozMain.indexOf("if (enLlamada) return { ok: false, error: 'A call is in progress.' };") < vozMain.indexOf('const turno = habla.decir(texto);'));
+  ok('el «listo» viaja con el número de la frase', vozMain.includes('conversacion: true, frase: f.n });') && vozMain.includes("micro.listo(Number.isInteger(frase) ? frase : undefined)"));
   const motorHabla = fs.readFileSync(path.join(APP, 'motor', 'habla_motor.py'), 'utf8');
   ok('el motor de la voz no lee stdin en un hilo (en Windows eso cuelga la carga del modelo) ni guarda el audio', !/^import threading|^import queue/m.test(motorHabla) && motorHabla.includes('PeekNamedPipe') && !/open\(|tempfile|sf\.write/.test(motorHabla) && motorHabla.includes('xvec_only=True'));
   ok('un turno de voz va en manual salvo que el usuario lo prenda', interfaz.includes("{ voz: true, modo: f.actua && !sinDueño ? 'auto' : 'manual' }"));

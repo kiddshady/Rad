@@ -51,7 +51,7 @@ class Fallo extends Error {
  * rad: el núcleo (store, handle, send). `electron` y `esperaMs` se pasan en las
  * pruebas (tools/test-blackcode-movil.mjs), que corren con node pelado.
  */
-function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS } = {}) {
+function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS, copiaMs = undefined } = {}) {
   const { app, clipboard, nativeImage, safeStorage } = electron;
   let servidor = null;
   let escuchando = null; // el puerto, cuando está andando
@@ -118,15 +118,28 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS } = {
   function preguntar(que, datos = {}) {
     return new Promise((resolve, reject) => {
       const id = ++serie;
-      const timer = setTimeout(() => { pendientes.delete(id); reject(new Fallo(503, 'BlackCode did not answer in time.')); }, esperaMs);
+      const timer = setTimeout(() => {
+        pendientes.delete(id);
+        if (que === 'llamadaEmpezar') vencidos.set(id, que);
+        reject(new Fallo(503, 'BlackCode did not answer in time.'));
+      }, esperaMs);
       pendientes.set(id, { resolve, reject, timer });
       // (el número del pedido y qué es van al final: un dato que se llame igual no los pisa)
       rad.send('movil:pedido', { ...datos, id, que });
     });
   }
+  // Lo que vence sin respuesta. Una llamada que la PC abrió DESPUÉS de que el
+  // celu recibió el 503 se corta: nadie la va a usar, y bloqueaba las demás
+  // durante 12 minutos (auditoría del 02/12/2026).
+  const vencidos = new Map(); // id → qué se preguntó
   rad.handle('movil:respuesta', (r) => {
     const p = pendientes.get(r?.id);
-    if (!p) return;
+    if (!p) {
+      const que = vencidos.get(r?.id);
+      vencidos.delete(r?.id);
+      if (que === 'llamadaEmpezar' && r.ok && typeof r.datos?.conversacion === 'string') rad.send('movil:pedido', { conversacion: r.datos.conversacion, id: ++serie, que: 'llamadaCortar' });
+      return;
+    }
     pendientes.delete(r.id);
     clearTimeout(p.timer);
     if (r.ok) p.resolve(r.datos);
@@ -161,7 +174,7 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS } = {
   rad.handle('movil:copiar', () => {
     const k = llave();
     if (!k) return false;
-    clipboard.writeText(k);
+    require('./portapapeles.cjs').copiarSecreto(clipboard, k, { ms: copiaMs });
     return true;
   });
 
@@ -216,7 +229,7 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS } = {
   ruta('POST', '/api/chats/:id/stop', ({ p }) => preguntar('frenar', { chat: p.id }));
   // la llamada de voz desde el celu (la URL firmada y la sesión; el audio va directo a ElevenLabs)
   ruta('POST', '/api/call/start', ({ b }) => preguntar('llamadaEmpezar', { agente: String(b.agente ?? '') }));
-  ruta('POST', '/api/call/end', () => preguntar('llamadaCortar', {}));
+  ruta('POST', '/api/call/end', ({ b }) => preguntar('llamadaCortar', { conversacion: typeof b.conversacion === 'string' ? b.conversacion.slice(0, 200) : '' }));
   // borrar un chat desde el celu (1.13.3): lo hace la interfaz, como el tacho de la PC
   ruta('DELETE', '/api/chats/:id', ({ p }) => preguntar('borrar', { chat: p.id }));
   // (con el callId de la tarjeta que se vio: sin él, el toque aprobaba la que
@@ -299,16 +312,21 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS } = {
     const camino = u.pathname.replace(/\/+$/, '') || '/';
     const metodo = (req.method ?? 'GET').toUpperCase();
     let r = null;
-    let p = {};
+    let crudos = null;
     for (const x of RUTAS) {
       if (x.metodo !== metodo) continue;
       const m = x.re.exec(camino);
-      if (m) { r = x; x.claves.forEach((k, i) => { p[k] = decodeURIComponent(m[i + 1]); }); break; }
+      if (m) { r = x; crudos = m; break; }
     }
     if (!r) throw new Fallo(404, `no route for ${metodo} ${camino}`);
     if (!r.abierta && !autorizado(req)) {
       throw new Fallo(401, rad.store.read(DOC_LLAVE)?.blob ? 'Wrong key.' : 'The bridge has no key yet: generate one in BlackCode › Settings › Integrations.');
     }
+    // (recién con la clave, y un % roto es un 400: antes se decodificaba antes
+    // de mirar la clave y una URL rota sin clave daba 500 con el stack en el
+    // log; auditoría del 02/12/2026)
+    const p = {};
+    try { r.claves.forEach((k, i) => { p[k] = decodeURIComponent(crudos[i + 1]); }); } catch { throw new Fallo(400, 'bad address'); }
     let b = {};
     if (metodo === 'POST') {
       const crudo = await leer(req);

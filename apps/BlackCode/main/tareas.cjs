@@ -231,27 +231,55 @@ function crear({ leer, escribir, leerBandeja, escribirBandeja, correr, ocupado =
   /** Las que ya tocan, de la más atrasada a la más reciente. */
   const vencidas = (t = ahora()) => cargar().filter((x) => x.activa && typeof x.proxima === 'number' && x.proxima <= t).sort((a, b) => a.proxima - b.proxima);
 
+  // Lo que la corrida hace con el horario de la tarea. Va ANTES de correr y se
+  // guarda: si la app se cierra a mitad de una corrida, al abrir no la vuelve a
+  // correr entera (una «once» que actúa repetía sus efectos). Y «Run now» sobre
+  // una que ya tocaba cuenta como su corrida: si no, el latido la corría otra
+  // vez (auditoría del 02/12/2026).
+  const tocaba = (t, cuando) => t.activa && typeof t.proxima === 'number' && t.proxima <= cuando;
+  function correrReloj(t, cuando) {
+    if (t.spec.kind === 'once') { t.activa = false; t.proxima = null; }
+    else t.proxima = proxima(t.spec, cuando);
+  }
+
   async function ejecutar(tarea, { manual = false } = {}) {
     const ac = new AbortController();
     const desde = ahora();
     enCurso = { id: tarea.id, ac, desde };
     alCambiar('corriendo');
-    let r;
-    try { r = await correr({ ...tarea }, { signal: ac.signal }); } catch (err) { r = { error: String(err?.message ?? err) }; }
-    const fin = ahora();
-    enCurso = null;
-    // (la tarea pudo borrarse mientras corría: su resultado queda igual, y ella no vuelve)
-    const viva = buscar(tarea.id);
-    if (viva) {
-      viva.ultima = fin;
-      viva.corridas = (viva.corridas ?? 0) + 1;
-      // «Run now» no mueve el horario: corre una vez más, y lo programado sigue como estaba.
-      if (!manual) {
-        if (viva.spec.kind === 'once') { viva.activa = false; viva.proxima = null; }
-        else viva.proxima = proxima(viva.spec, fin);
+    try {
+      const antes = buscar(tarea.id);
+      // «Run now» sobre una que no tocaba no mueve el horario: corre una vez más.
+      const cuenta = Boolean(antes) && (!manual || tocaba(antes, desde));
+      if (antes) {
+        if (cuenta) correrReloj(antes, desde);
+        antes.enMarcha = desde;
+        await guardar();
       }
-      await guardar();
+      let r;
+      try { r = await correr({ ...tarea }, { signal: ac.signal }); } catch (err) { r = { error: String(err?.message ?? err) }; }
+      const fin = ahora();
+      // (la tarea pudo borrarse mientras corría: su resultado queda igual, y ella no vuelve)
+      const viva = buscar(tarea.id);
+      if (viva) {
+        viva.ultima = fin;
+        viva.corridas = (viva.corridas ?? 0) + 1;
+        delete viva.enMarcha;
+        // (la próxima cuenta desde que terminó, como siempre: una que tarda no se encima)
+        if (cuenta && viva.activa && viva.spec.kind !== 'once') viva.proxima = proxima(viva.spec, fin);
+        await guardar();
+      }
+      return await anotar(tarea, r, { manual, desde, fin });
+    } finally {
+      // (recién al final: mientras guardaba, un «Run now» o un latido la veían
+      // libre y corrían otra encima)
+      enCurso = null;
+      alCambiar('corriendo');
     }
+  }
+
+  /** El resultado de una corrida, a la bandeja. */
+  async function anotar(tarea, r, { manual, desde, fin }) {
     const resultado = {
       id: nuevoId(),
       tarea: tarea.id,
@@ -272,9 +300,22 @@ function crear({ leer, escribir, leerBandeja, escribirBandeja, correr, ocupado =
     cargarBandeja().unshift(resultado);
     bandeja = cargarBandeja().slice(0, BANDEJA_MAX);
     await guardarBandeja();
-    alCambiar('corriendo');
     try { alTerminar(resultado); } catch { /* el aviso no tumba al scheduler */ }
     return resultado;
+  }
+
+  /** Al abrir: las que quedaron corriendo cuando se cerró la app. No se
+   *  vuelven a correr; se anota en la bandeja que no terminaron. */
+  async function recuperar() {
+    const cortadas = cargar().filter((t) => typeof t.enMarcha === 'number');
+    if (!cortadas.length) return 0;
+    for (const t of cortadas) {
+      const desde = t.enMarcha;
+      delete t.enMarcha;
+      await anotar(t, { error: 'BlackCode closed while this task was running, so it did not finish. It was not run again.' }, { manual: false, desde, fin: ahora() });
+    }
+    await guardar();
+    return cortadas.length;
   }
 
   /** El latido: corre lo que toca, de a una, y nunca encima de un turno de chat. */
@@ -348,6 +389,7 @@ function crear({ leer, escribir, leerBandeja, escribirBandeja, correr, ocupado =
     vencidas,
     tic,
     correrAhora,
+    recuperar,
     /** Frena la que está corriendo (el botón Stop de la pestaña). */
     frenar: () => { enCurso?.ac.abort(); return { ok: Boolean(enCurso) }; },
     corriendo: () => (enCurso ? { id: enCurso.id, desde: enCurso.desde } : null),
@@ -360,6 +402,7 @@ function crear({ leer, escribir, leerBandeja, escribirBandeja, correr, ocupado =
     /** Arranca el latido: cada 30 s, y una primera vez a los 3 s (las atrasadas). */
     arrancar({ cada = TIC_MS, alAbrir = 3000 } = {}) {
       this.parar();
+      recuperar().catch(() => {});
       reloj = setInterval(() => { tic().catch(() => {}); }, cada);
       primero = setTimeout(() => { tic().catch(() => {}); }, alAbrir);
       reloj.unref?.();

@@ -50,7 +50,7 @@ const PNG_1x1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9
 const achicados = [];
 const electron = {
   app: { getVersion: () => '9.8.7' },
-  clipboard: { writeText: (t) => { portapapeles = t; } },
+  clipboard: { writeText: (t) => { portapapeles = t; }, readText: () => portapapeles, clear: () => { portapapeles = ''; } },
   safeStorage: {
     isEncryptionAvailable: () => true,
     encryptString: (s) => Buffer.from(`cifrado:${s}`),
@@ -73,7 +73,7 @@ const electron = {
 const invocar = (canal, ...args) => handlers.get(canal)(...args);
 
 const PUERTO = 38000 + Math.floor(Math.random() * 1500);
-const m = movil.crear(rad, { electron, esperaMs: 400 });
+const m = movil.crear(rad, { electron, esperaMs: 400, copiaMs: 300 });
 
 function pedir(metodo, ruta, { clave = null, cuerpo = null, crudo = null } = {}) {
   return new Promise((resolve) => {
@@ -120,6 +120,13 @@ ok('una ruta que no existe da 404', (await pedir('GET', '/api/nada', { clave: 'x
 
 ok('«Copy key» la pone en el portapapeles', invocar('movil:copiar') === true && /^[A-Za-z2-9]{24}$/.test(portapapeles), portapapeles);
 const clave = portapapeles;
+// (y no se queda en el portapapeles: al rato se vacía, si sigue ahí)
+await new Promise((r) => setTimeout(r, 450));
+ok('«Copy key»: al rato el portapapeles ya no la tiene', portapapeles === '', portapapeles);
+invocar('movil:copiar');
+portapapeles = 'otra cosa que copió Fran';
+await new Promise((r) => setTimeout(r, 450));
+ok('«Copy key»: lo que copiaste después no se borra', portapapeles === 'otra cosa que copió Fran', portapapeles);
 ok('la clave no tiene caracteres que se confunden', !/[01lIO]/.test(clave), clave);
 
 // ---------- Los pedidos pasan por la interfaz ----------
@@ -158,6 +165,9 @@ interfaz = (canal, p) => {
     else responder({ ok: false, status: 404, error: 'no such image' });
   }
   // 'frenar' no contesta: es la interfaz colgada
+  // (una llamada que la PC abre tarde: contesta después del plazo de 400 ms)
+  else if (p.que === 'llamadaEmpezar') setTimeout(() => invocar('movil:respuesta', { id: p.id, ok: true, datos: { ok: true, url: 'wss://x', conversacion: 'bc-tarde', clave: 'k' } }), 600);
+  else if (p.que === 'llamadaCortar') responder({ ok: true, datos: { ok: true } });
 };
 const st = await pedir('GET', '/api/state', { clave });
 ok('/api/state con clave sale de la interfaz', st.status === 200 && st.json?.agentes?.[0]?.nombre === 'Zac', st.texto);
@@ -186,11 +196,37 @@ ok('confirmar pasa el callId, y solo un true es true', conf.que === 'confirmar' 
 const colgada = await pedir('POST', '/api/chats/c1/stop', { clave });
 ok('si la interfaz no contesta, 503 (y no se cuelga)', colgada.status === 503, colgada.texto);
 
+// ---------- La llamada del celu que llega tarde (auditoría del 02/12/2026) ----------
+{
+  const tarde = await pedir('POST', '/api/call/start', { clave, cuerpo: { agente: 'z' } });
+  ok('una llamada que la PC no abre a tiempo da 503', tarde.status === 503, String(tarde.status));
+  await new Promise((r) => setTimeout(r, 400));
+  const corte = pedidos.at(-1);
+  ok('y cuando la PC la abre tarde, la corta sola (no bloquea 12 minutos)', corte?.que === 'llamadaCortar' && corte.conversacion === 'bc-tarde', JSON.stringify(corte));
+  const fin = await pedir('POST', '/api/call/end', { clave, cuerpo: { conversacion: 'bc-de-este-celu' } });
+  const rendM = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'renderer', 'movil.js'), 'utf8');
+  ok('la interfaz corta la llamada del celu con su id', rendM.includes("llamadaCortar({ conversacion } = {}) { return window.rad.invoke('llamada:remota-fin', typeof conversacion === 'string' ? conversacion : ''); }"));
+  const apkL = path.join(ROOT, '..', 'BlackCodeMobile', 'app', 'src', 'main', 'assets', 'app', 'llamada.js');
+  if (fs.existsSync(apkL)) ok('la app del celu manda el id de su llamada al cortar', fs.readFileSync(apkL, 'utf8').includes("red.pedir('POST', '/api/call/end', { conversacion })"));
+  ok('«end» del celu lleva el id de su llamada', fin.status === 200 && pedidos.at(-1).que === 'llamadaCortar' && pedidos.at(-1).conversacion === 'bc-de-este-celu', JSON.stringify(pedidos.at(-1)));
+}
+
 // ---------- Borrar un chat (1.13.3) ----------
 ok('borrar un chat pide la clave', (await pedir('DELETE', '/api/chats/c1')).status === 401);
 const borrado = await pedir('DELETE', '/api/chats/c1', { clave });
 ok('borrar un chat lo pide a la interfaz', borrado.status === 200 && pedidos.at(-1).que === 'borrar' && pedidos.at(-1).chat === 'c1', borrado.texto);
 ok('borrar uno que no existe da 404', (await pedir('DELETE', '/api/chats/otro', { clave })).status === 404);
+// una dirección con un % roto: sin clave, 401 (antes 500 con el stack en el log); con clave, 400
+{
+  const errAntes = console.error;
+  let stack = 0;
+  console.error = (...x) => { stack++; errAntes(...x); };
+  const sin = await pedir('DELETE', '/api/chats/%E0%A4%A');
+  const con = await pedir('DELETE', '/api/chats/%E0%A4%A', { clave });
+  console.error = errAntes;
+  ok('un % roto sin clave da 401 y nada en el log', sin.status === 401 && stack === 0, `${sin.status} ${stack}`);
+  ok('un % roto con clave da 400', con.status === 400, `${con.status} ${con.texto}`);
+}
 
 // ---------- Canvases y tareas ----------
 const cvs = await pedir('GET', '/api/canvases?agente=z', { clave });

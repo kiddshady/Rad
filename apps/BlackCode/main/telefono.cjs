@@ -163,6 +163,15 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     res.writeHead(codigo, { 'content-type': 'application/json' });
     res.end(JSON.stringify(cuerpo));
   };
+  // Un rechazo antes de leer el cuerpo: sale la respuesta y se cierra la
+  // conexión. Con `requestTimeout = 0`, alguien sin llave podía dejar el
+  // socket abierto goteando el cuerpo para siempre (auditoría del 02/12/2026).
+  const rechazar = (req, res, codigo, cuerpo) => {
+    res.writeHead(codigo, { 'content-type': 'application/json', connection: 'close' });
+    res.end(JSON.stringify(cuerpo));
+    const corte = setTimeout(() => req.destroy(), 1000);
+    corte.unref?.();
+  };
 
   // ---------- Los turnos ----------
   function nuevoTurno(s, conversacion, n, texto) {
@@ -240,24 +249,44 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
   }
 
   // ---------- El pedido ----------
+  /** El cuerpo entero, juntado en bytes (una ñ partida entre dos pedazos
+   *  llegaba como «��» cuando se juntaba como texto), con tope.
+   *  → { texto } | { grande: true } | null si se cortó. */
+  function leerCuerpo(req) {
+    return new Promise((resolve) => {
+      const partes = [];
+      let largo = 0;
+      let grande = false;
+      req.on('data', (parte) => {
+        if (grande) return;
+        largo += parte.length;
+        if (largo > CUERPO_MAX) { grande = true; partes.length = 0; resolve({ grande: true }); return; }
+        partes.push(Buffer.from(parte));
+      });
+      req.on('end', () => { if (!grande) resolve({ texto: Buffer.concat(partes).toString('utf8') }); });
+      req.on('error', () => resolve(null));
+      req.on('aborted', () => resolve(null));
+    });
+  }
+
   async function atender(req, res) {
     e.pedidos++;
     const url = new URL(req.url ?? '/', 'http://x');
-    if (req.method !== 'POST' || !RUTAS.has(url.pathname)) { json(res, 404, { error: { message: 'Not found.' } }); return; }
+    if (req.method !== 'POST' || !RUTAS.has(url.pathname)) { rechazar(req, res, 404, { error: { message: 'Not found.' } }); return; }
     const llave = config().llave;
-    if (!llave) { json(res, 503, { error: { message: 'This endpoint is not set up.' } }); return; }
+    if (!llave) { rechazar(req, res, 503, { error: { message: 'This endpoint is not set up.' } }); return; }
     const bearer = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization ?? ''))?.[1]?.trim() ?? '';
-    if (!igual(bearer, llave)) { e.rechazados++; json(res, 401, { error: { message: 'Wrong key.' } }); return; }
+    if (!igual(bearer, llave)) { e.rechazados++; rechazar(req, res, 401, { error: { message: 'Wrong key.' } }); return; }
     // el cuerpo, con tope
-    let crudo = '';
-    let largo = 0;
-    try {
-      for await (const parte of req) {
-        largo += parte.length;
-        if (largo > CUERPO_MAX) { json(res, 413, { error: { message: 'The request is too big.' } }); req.destroy(); return; }
-        crudo += parte;
-      }
-    } catch { return; }
+    const leido = await leerCuerpo(req);
+    if (!leido) return;
+    if (leido.grande) {
+      // (antes se destruía el pedido en el acto y el 413 nunca llegaba: ElevenLabs
+      // reintentaba; ahora sale la respuesta y después se cierra; auditoría del 02/12/2026)
+      rechazar(req, res, 413, { error: { message: 'The request is too big.' } });
+      return;
+    }
+    const crudo = leido.texto;
     let cuerpo;
     try { cuerpo = JSON.parse(crudo); } catch { json(res, 400, { error: { message: 'The body is not JSON.' } }); return; }
     if (cuerpo?.stream !== true) { json(res, 400, { error: { message: 'Only streaming requests are served.' } }); return; }
@@ -277,9 +306,12 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     const n = delUsuario.length;
     const texto = textoDe(delUsuario.at(-1)).trim();
     if (!n || !texto) { cerrarRespuesta(res); return; }
-    // ¿un reintento de un turno que ya existe?
+    // ¿un reintento de un turno que ya existe? (con el mismo texto: si ElevenLabs
+    // lo manda de nuevo con la frase completada, es un turno nuevo, no la
+    // respuesta vieja; auditoría del 02/12/2026)
     const ya = s.turnos.get(n);
-    if (ya) { ya.intentos++; marcar(ya, 'reintento'); colgarDe(ya, req, res); return; }
+    if (ya && ya.texto === texto) { ya.intentos++; marcar(ya, 'reintento'); colgarDe(ya, req, res); return; }
+    if (ya && !ya.fin) cortar(ya);
     // llegó el turno siguiente: los de antes que siguen corriendo se cortaron
     for (const t of s.turnos.values()) if (t.n < n && !t.fin) cortar(t);
     const t = nuevoTurno(s, conversacion, n, texto);
@@ -341,7 +373,16 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     return new Promise((r) => { srv.close(() => r()); srv.closeAllConnections?.(); });
   }
 
-  return { escuchar, parar, abrirSesion, cerrarSesion, tramo, marca, fin, estado: () => ({ ...e, sesiones: sesiones.size }) };
+  /** La última vez que esa sesión tuvo algo (abrirse o un turno), o null si no existe. */
+  function actividad(conversacion) {
+    const s = sesiones.get(String(conversacion ?? ''));
+    if (!s) return null;
+    let ultima = s.nace;
+    for (const t of s.turnos.values()) ultima = Math.max(ultima, t.nace ?? 0, t.ultimo ?? 0, t.fin ?? 0);
+    return ultima;
+  }
+
+  return { escuchar, parar, abrirSesion, cerrarSesion, actividad, tramo, marca, fin, estado: () => ({ ...e, sesiones: sesiones.size }) };
 }
 
 // ---------- La app ----------
@@ -364,7 +405,7 @@ const PROVEEDOR = /^[a-z0-9][a-z0-9-]{0,39}$/;
  * @param o.voz    lo que devuelve voz.wire: durante una llamada, el Echo y la webcam no mandan frases
  * @param o.llaveElevenlabs () → la llave de ElevenLabs de Settings › Providers
  */
-function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenlabs = () => null, electron = require('electron') }) {
+function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenlabs = () => null, electron = require('electron'), funnelFalso = null }) {
   const leer = () => { const d = rad.store.read(DOC); return d && typeof d === 'object' ? d : {}; };
   const escribir = (d) => rad.store.write(DOC, d);
   const laLlave = () => { const d = leer(); return typeof d.llave === 'string' && d.llave ? descifrar(d.llave) : null; };
@@ -394,8 +435,9 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   });
 
   // ---------- Funnel ----------
-  const tsFalso = taller ? require('./funnel.cjs').deMentira() : null;
-  const funnel = require('./funnel.cjs').crear({ ...(tsFalso ? { correr: tsFalso.correr } : {}), destino: `http://127.0.0.1:${PUERTO}/eleven` });
+  // (funnelFalso: el test del cableado, en el modo de verdad sin tocar el Tailscale de la PC)
+  const tsFalso = taller ? require('./funnel.cjs').deMentira() : funnelFalso;
+  const funnel = require('./funnel.cjs').crear({ ...(tsFalso ? { correr: tsFalso.correr, soltar: tsFalso.soltar } : {}), destino: `http://127.0.0.1:${PUERTO}/eleven` });
   let fun = { disponible: false, activo: false, host: '', url: '', error: '' };
   let funError = '';
 
@@ -434,6 +476,12 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   }
   const vistaLlamada = () => { const s = ll.estado(); return { fase: s.fase, error: s.error, conversacion: s.conversacion }; };
 
+  // El atajo de las llamadas (abajo): registrado solo con Calls prendido, y si
+  // otro programa ya lo tiene, Settings lo dice (auditoría del 02/12/2026).
+  const ATAJO = 'Control+Alt+C';
+  let atajoTomado = false;
+  let atajoOcupado = false;
+  let appLista = false;
   const vista = () => {
     const d = leer();
     const s = tel.estado();
@@ -445,6 +493,7 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
       funnel: { quiere: d.funnel === true, activo: fun.activo, url: fun.url, disponible: fun.disponible, error: funError || (d.funnel === true && !fun.activo ? fun.error : '') },
       hayLlaveEl: Boolean(taller ? LLAVE_EL_FALSA : llaveElevenlabs()),
       llamada: vistaLlamada(),
+      atajo: taller ? (d.activo === true ? 'ok' : 'off') : atajoTomado ? 'ok' : atajoOcupado ? 'ocupado' : 'off',
     };
   };
   const avisar = () => rad.send('telefono:estado', vista());
@@ -452,7 +501,19 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     const d = leer();
     if (d.activo === true && laLlave()) await tel.escuchar();
     else { ll.colgar(); await tel.parar(); }
+    await acomodarFunnel();
+    acomodarAtajo();
     return vista();
+  }
+  // Funnel publicado solo mientras Calls está prendido: con Calls apagado (o la
+  // app cerrada) nadie escucha en el puerto, y si otro programa lo tomaba
+  // quedaba en internet. Al volver, se publica de nuevo si se lo quería
+  // (auditoría del 02/12/2026).
+  async function acomodarFunnel() {
+    const d = leer();
+    const quiere = d.funnel === true && d.activo === true;
+    if (quiere && !fun.activo && fun.disponible) { fun = await funnel.prender(); funError = fun.error || ''; }
+    else if (!quiere && fun.activo) fun = await funnel.apagar();
   }
   async function mirarFunnel() {
     fun = await funnel.estado().catch((err) => ({ disponible: false, activo: false, host: '', url: '', error: String(err?.message ?? err) }));
@@ -511,7 +572,7 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     const k = laLlave();
     if (!k) return false;
     if (taller) copiada = k;
-    else electron.clipboard.writeText(k);
+    else require('./portapapeles.cjs').copiarSecreto(electron.clipboard, k);
     return true;
   });
   rad.handle('telefono:copiar-url', () => {
@@ -525,6 +586,8 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     d.funnel = si === true;
     escribir(d);
     funError = '';
+    // (con Calls apagado queda anotado y se publica al prenderlo)
+    if (si === true && d.activo !== true) { avisar(); return { ok: true, ...vista() }; }
     const r = si === true ? await funnel.prender() : await funnel.apagar();
     fun = r;
     if (r.error) funError = r.error;
@@ -569,6 +632,8 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   // se va sin avisar, se cierra sola pasado el tope de una llamada (10 min en
   // el agente) con margen.
   const REMOTA_TOPE_MS = 12 * 60e3;
+  // …y una sin ningún turno en este rato se puede reemplazar por una nueva
+  const REMOTA_QUIETA_MS = 90e3;
   let remota = null; // { conversacion, reloj }
   const terminarRemota = () => {
     if (!remota) return false;
@@ -587,7 +652,14 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     const agenteEl = typeof pedido?.agenteEl === 'string' ? pedido.agenteEl.trim() : '';
     if (!AGENTE_EL.test(agenteEl)) return { ok: false, error: 'That agent can’t take calls: it has no ElevenLabs agent.' };
     await listoEl;
-    terminarRemota();
+    // Otro celu (o este, antes) ya está en una llamada: no se la corta. Solo
+    // si quedó quieta un rato (el celu se fue sin avisar) se la da por
+    // terminada; antes un segundo celu cortaba al primero (auditoría del 02/12/2026).
+    if (remota) {
+      const ultima = tel.actividad(remota.conversacion) ?? 0;
+      if (Date.now() - ultima < REMOTA_QUIETA_MS) return { ok: false, error: 'There is a call from a phone right now. End it there first.' };
+      terminarRemota();
+    }
     ultimoAgenteEl = agenteEl;
     const u = await ll.urlFirmada({ agente: agenteEl });
     if (!u.ok) return { ok: false, error: u.error };
@@ -599,7 +671,11 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     rad.send('llamada:remota', { activa: true });
     return { ok: true, url: u.url, conversacion: id, clave: s.clave };
   });
-  rad.handle('llamada:remota-fin', () => ({ ok: terminarRemota() }));
+  // (con el id de la llamada que corta: un celu no corta la de otro)
+  rad.handle('llamada:remota-fin', (conversacion) => {
+    if (typeof conversacion === 'string' && conversacion && remota && conversacion !== remota.conversacion) return { ok: false };
+    return { ok: terminarRemota() };
+  });
   rad.handle('llamada:remota-estado', () => ({ activa: Boolean(remota) }));
 
   // Ctrl+Alt+C, desde cualquier lado: llama al agente activo si no hay llamada,
@@ -607,14 +683,20 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   // app y Ctrl+Alt+V la voz). El micrófono lo abre la interfaz, así que el
   // atajo solo le avisa. En el humo no se registra: el guion lo dispara por
   // `llamada:atajo`.
-  const ATAJO = 'Control+Alt+C';
-  let atajoTomado = false;
   const alAtajo = () => rad.send('llamada:atajo', {});
   if (taller) rad.handle('llamada:atajo', () => { alAtajo(); return true; });
-  electron.app.whenReady().then(() => {
-    if (taller) return;
-    try { atajoTomado = electron.globalShortcut.register(ATAJO, alAtajo) === true; } catch { atajoTomado = false; }
-  });
+  function acomodarAtajo() {
+    if (taller || !appLista) return;
+    const quiere = leer().activo === true;
+    if (quiere && !atajoTomado) {
+      try { atajoTomado = electron.globalShortcut.register(ATAJO, alAtajo) === true; } catch { atajoTomado = false; }
+      atajoOcupado = !atajoTomado;
+    } else if (!quiere) {
+      if (atajoTomado) { try { electron.globalShortcut.unregister(ATAJO); } catch { /* ya */ } }
+      atajoTomado = false;
+      atajoOcupado = false;
+    }
+  }
   electron.app.on('will-quit', () => { if (atajoTomado) { try { electron.globalShortcut.unregister(ATAJO); } catch { /* ya */ } } });
 
   // En el humo: lo que en la vida real hacen ElevenLabs y Tailscale, y un
@@ -649,9 +731,9 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     rad.handle('llamada:simular', async (q) => { await listoEl; return elFalso.simular(q && typeof q === 'object' ? q : {}); });
   }
 
-  electron.app.on('before-quit', () => { ll.colgar(); tel.parar(); elFalso?.parar(); });
+  electron.app.on('before-quit', () => { ll.colgar(); tel.parar(); elFalso?.parar(); if (fun.activo) { funnel.apagarYa(); fun = { ...fun, activo: false }; } });
   // (recién con la app lista: antes, safeStorage no descifra la llave)
-  electron.app.whenReady().then(async () => { await aplicar(); await mirarFunnel(); avisar(); });
+  electron.app.whenReady().then(async () => { appLista = true; await aplicar(); await mirarFunnel(); await acomodarFunnel(); avisar(); });
   return { tel, vista, agenteDeVoz };
 }
 

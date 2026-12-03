@@ -102,6 +102,9 @@ async function catalogo(key, { fetch: f = globalThis.fetch } = {}) {
   return { voces, modelos };
 }
 
+// Sin un pedazo de audio en este rato, la voz se dio por colgada.
+const INACTIVO_MS = 20000;
+
 /**
  * @param {object} o
  * @param {() => string|null} o.llave   la llave en claro (o null)
@@ -109,7 +112,7 @@ async function catalogo(key, { fetch: f = globalThis.fetch } = {}) {
  * @param {Function} o.alAudio          ({ turno, n, sr, pcm }) un tramo de audio
  * @param {Function} o.alFin            ({ turno, callado, error }) terminó de decir ese turno
  */
-function crear({ llave = () => null, config = () => ({}), fetch: f = globalThis.fetch, alAudio = () => {}, alFin = () => {}, alCambiar = () => {} } = {}) {
+function crear({ llave = () => null, config = () => ({}), fetch: f = globalThis.fetch, alAudio = () => {}, alFin = () => {}, alCambiar = () => {}, inactivoMs = INACTIVO_MS } = {}) {
   let cuenta = 0;
   const turnos = new Map(); // turno → { callado, ctrl }
   const e = { estado: 'off', error: '' };
@@ -131,6 +134,11 @@ function crear({ llave = () => null, config = () => ({}), fetch: f = globalThis.
     if (idioma && !SIN_IDIOMA.test(modelo)) cuerpo.language_code = idioma;
     if (previa) cuerpo.previous_text = previa;
     if (siguiente) cuerpo.next_text = siguiente;
+    // (un vigía: si no llega nada en un rato, el turno se corta con un error;
+    // antes quedaba «hablando» y la conversación esperaba 180 s; auditoría del
+    // 02/12/2026)
+    const vigilar = () => { clearTimeout(t.vigia); t.vigia = setTimeout(() => { t.mudo = true; t.ctrl.abort(); }, inactivoMs); t.vigia.unref?.(); };
+    vigilar();
     const res = await f(`${base()}/v1/text-to-speech/${encodeURIComponent(voz)}/stream?output_format=pcm_24000`, {
       method: 'POST',
       headers: { 'xi-api-key': key, 'content-type': 'application/json', accept: 'audio/pcm' },
@@ -147,10 +155,12 @@ function crear({ llave = () => null, config = () => ({}), fetch: f = globalThis.
     };
     for await (const pedazo of res.body) {
       if (t.callado) break;
+      vigilar();
       junto = Buffer.concat([junto, Buffer.from(pedazo)]);
       soltar(false);
     }
     soltar(true);
+    clearTimeout(t.vigia);
   }
 
   async function correr(turno, t, frases, datos) {
@@ -161,8 +171,10 @@ function crear({ llave = () => null, config = () => ({}), fetch: f = globalThis.
         await unaFrase(turno, t, texto, { ...datos, previa: frases[i - 1] ?? '', siguiente: frases[i + 1] ?? '' });
       }
     } catch (err) {
-      if (!t.callado) error = err?.name === 'AbortError' ? '' : err?.message === 'fetch failed' ? 'There is no connection to ElevenLabs.' : String(err?.message ?? err).slice(0, 300);
+      if (t.mudo && !t.callado) error = 'ElevenLabs stopped sending audio.';
+      else if (!t.callado) error = err?.name === 'AbortError' ? '' : err?.message === 'fetch failed' ? 'There is no connection to ElevenLabs.' : String(err?.message ?? err).slice(0, 300);
     }
+    clearTimeout(t.vigia);
     turnos.delete(turno);
     poner(error ? { estado: 'error', error } : { estado: 'idle', error: '' });
     try { alFin({ turno, callado: t.callado, ...(error ? { error } : {}) }); } catch { /* idem */ }

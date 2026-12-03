@@ -155,6 +155,26 @@ const ses = ep.abrirSesion({ conversacion: 'bc-llamada-1', agente: 'zac' });
   await el2.parar();
 }
 
+// ---------- Lo que dejaba la llamada en «connecting» para siempre (auditoría del 02/12/2026) ----------
+{
+  // un WebSocket que abre y no dice nada (ni metadata ni cierre)
+  class Mudo { constructor() { this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 5); } send() {} close() { this.readyState = 3; } }
+  const fetchOk = async () => ({ ok: true, status: 200, json: async () => ({ signed_url: 'wss://mentira/llamada' }) });
+  const l1 = llamada.crear({ fetch: fetchOk, WebSocket: Mudo, llave: () => 'k', conectaMs: 150 });
+  const t0 = Date.now();
+  const r1 = await Promise.race([l1.empezar({ agente: 'agent_x', sesion: 'bc-1', clave: 'c' }), pausa(3000).then(() => 'colgada')]);
+  ok('connecting: sin metadata, vence el plazo', r1 !== 'colgada' && r1.ok === false && l1.estado().fase === 'error' && Date.now() - t0 < 2000, JSON.stringify({ r1, e: l1.estado() }));
+  ok('connecting: y lo dice', /did not start the call in time/.test(l1.estado().error), l1.estado().error);
+  // colgar mientras conecta: `empezar` vuelve (antes la promesa no se resolvía nunca)
+  const l2 = llamada.crear({ fetch: fetchOk, WebSocket: Mudo, llave: () => 'k', conectaMs: 60000 });
+  const p2 = l2.empezar({ agente: 'agent_x', sesion: 'bc-2', clave: 'c' });
+  await hasta(() => l2.estado().fase === 'connecting', 1000);
+  await pausa(30);
+  l2.colgar();
+  const r2 = await Promise.race([p2, pausa(2000).then(() => 'colgada')]);
+  ok('connecting: colgada mientras conecta, empezar vuelve', r2 !== 'colgada' && r2.ok === false && l2.estado().fase === 'off', JSON.stringify({ r2, e: l2.estado() }));
+}
+
 // ---------- Funnel: el link para habilitarlo ----------
 {
   const funnel = require(path.join(APP, 'main', 'funnel.cjs'));

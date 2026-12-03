@@ -1,5 +1,63 @@
 # Changelog
 
+## BlackCode 1.39.0 (2026-12-02): la voz, las llamadas y las tareas
+
+El lote D de la auditoría funcional del 02/12/2026: cosas que quedaban
+trabadas para siempre, o que pasaban dos veces.
+
+- **La voz (Qwen).** Con el 0.6B elegido, decir algo ya no carga también el
+  1.7B: un «decir» sin modelo usaba el de fábrica en vez del cargado. Una voz
+  que deja de contestar se corta a los 30 s (5 min mientras carga) en vez de
+  dejar el turno esperando para siempre. ElevenLabs y Fish Audio, lo mismo a
+  los 20 s sin audio.
+- **La escucha (Whisper).** Un modelo que no carga lo dice, en vez de quedar en
+  «loading». Un Whisper colgado se mata, y la frase siguiente lo vuelve a
+  levantar. Apagar la escucha suelta lo que estaba esperando.
+- **La conversación.** Un «listo» viejo (de una respuesta anterior) ya no
+  reabre el micrófono en el medio de otra: cada frase lleva su número. Si el
+  Atom Echo se desconecta mientras Whisper transcribe, la frase igual se
+  entrega. Durante una llamada no se dice un turno de voz, y lo que esperaba
+  en la cola se descarta.
+- **Las notas de voz de Telegram.** Una que se pasa del plazo ya no termina
+  sonando por los parlantes de la PC; una que se cortó (la palabra clave, Stop,
+  una llamada) no se manda a medias.
+- **Tareas programadas.** «Run now» sobre una tarea que ya tocaba ya no la
+  corre otra vez al ratito: cuenta como la corrida que tocaba. Una tarea que
+  estaba corriendo cuando se cerró BlackCode no se repite al abrir: la bandeja
+  dice que no terminó.
+- **Las llamadas.**
+  - Una llamada de la PC cortada mientras conectaba, o una que ElevenLabs abre
+    y nunca arranca (20 s), ya no queda en «connecting» para siempre con la voz
+    en pausa.
+  - Un segundo celu ya no corta la llamada del primero: si la de otro celu tuvo
+    actividad en el último minuto y medio, la nueva se rechaza. Cada celu corta
+    solo la suya (`/api/call/end` lleva el id).
+  - Una llamada que la PC abrió cuando el celu ya había recibido el 503 se
+    corta sola, en vez de bloquear las llamadas 12 minutos.
+  - Una ñ partida entre dos pedazos de la red ya no llega como «��». Un
+    reintento con el mismo número de turno pero otro texto corta el viejo y
+    contesta el nuevo.
+  - El 413 ahora llega (antes se cortaba la conexión antes de mandarlo, y
+    ElevenLabs reintentaba), y alguien sin la llave ya no puede dejar un
+    socket abierto goteando el cuerpo.
+- **Tailscale Funnel se publica solo con Calls prendido.** Se saca al apagar
+  Calls o al cerrar BlackCode (`--bg` la dejaba en internet con nadie
+  escuchando en el puerto), y vuelve sola al prender Calls si se la quería.
+- **Ctrl+Alt+C se registra solo con Calls prendido**, y si otro programa ya lo
+  tiene, Settings lo dice en vez de prometerlo.
+- **«Copy key».** La clave (de las llamadas y del celu) sale del portapapeles al
+  minuto, si sigue ahí. El historial de Win+V igual puede guardarla: Electron
+  no deja marcarla como fuera del historial.
+- **Lo chico.** El detector de la palabra clave ya no se relanza cada 5 s para
+  siempre: espera el doble cada vez y a la quinta caída seguida queda apagado
+  con el error a la vista. Una respuesta de Telegram con ciertos caracteres de
+  control ya no se pierde entera. Una dirección rota al puente del celu sin la
+  clave da 401 (antes, 500 con el stack en el log). `ES_IP` del Atom Echo
+  reconoce las IPv4 (le faltaban las barras invertidas).
+
+BlackCode Mobile: cortar una llamada manda el id de esa llamada (una app vieja
+sigue andando: sin id se corta la que haya).
+
 ## BlackCode 1.38.0 (2026-12-02): que no se pierda nada
 
 El lote C de la auditoría funcional del 02/12/2026: datos que se perdían o se

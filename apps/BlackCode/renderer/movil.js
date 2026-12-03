@@ -109,7 +109,7 @@ const PEDIDOS = {
     if (!agenteEl) return { ok: false, error: `${a?.nombre || 'This agent'} can’t take calls right now. Give it an ElevenLabs agent in its form.` };
     return { ...(await window.rad.invoke('llamada:remota', { agente: a.id, agenteEl })), agente: a.nombre };
   },
-  llamadaCortar() { return window.rad.invoke('llamada:remota-fin'); },
+  llamadaCortar({ conversacion } = {}) { return window.rad.invoke('llamada:remota-fin', typeof conversacion === 'string' ? conversacion : ''); },
 
   /** Borra un chat (1.13.3, pedido de Fran: en el celu no había cómo). Lo mismo que el tacho de la PC. */
   async borrar({ chat: id }) {

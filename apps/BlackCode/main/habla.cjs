@@ -86,6 +86,11 @@ function enFrases(texto, { max = FRASE_MAX, tope = TOPE } = {}) {
   return frases;
 }
 
+// Sin noticias del motor en este rato, con algo por decir, se lo da por
+// colgado (mientras carga el modelo, el rato es más largo).
+const INACTIVO_MS = 30000;
+const CARGA_MS = 5 * 60000;
+
 /**
  * @param {object} o
  * @param {() => string} o.python   el intérprete que tiene faster-qwen3-tts
@@ -94,7 +99,7 @@ function enFrases(texto, { max = FRASE_MAX, tope = TOPE } = {}) {
  * @param {Function} o.alAudio      ({ turno, n, sr, pcm }) un tramo de audio (PCM de 16 bits, mono)
  * @param {Function} o.alFin        ({ turno, callado, error }) terminó de decir ese turno
  */
-function crear({ python = () => '', script, lanzar = spawn, config = () => ({}), ociosoMs = OCIOSO_MS, existe = fs.existsSync, alAudio = () => {}, alFin = () => {}, alCambiar = () => {} } = {}) {
+function crear({ python = () => '', script, lanzar = spawn, config = () => ({}), ociosoMs = OCIOSO_MS, existe = fs.existsSync, alAudio = () => {}, alFin = () => {}, alCambiar = () => {}, inactivoMs = INACTIVO_MS, cargaMs = CARGA_MS } = {}) {
   let proc = null;
   let ocio = null;
   let cuenta = 0;
@@ -109,6 +114,28 @@ function crear({ python = () => '', script, lanzar = spawn, config = () => ({}),
     ocio = setTimeout(() => { if (!turnos.size) apagar(); else descansar(); }, ociosoMs);
     ocio.unref?.();
   };
+
+  // Un vigía mientras hay algo por decir: si el proceso no manda nada en un
+  // rato (más largo mientras carga el modelo), se lo da por colgado, se lo mata
+  // y el turno termina con un error. Antes quedaba «hablando» y la
+  // conversación esperaba 180 s (auditoría del 02/12/2026).
+  let vigia = null;
+  const vigilar = () => {
+    clearTimeout(vigia);
+    if (!turnos.size || !proc) return;
+    vigia = setTimeout(trabada, e.estado === 'loading' || e.estado === 'starting' ? cargaMs : inactivoMs);
+    vigia.unref?.();
+  };
+  function trabada() {
+    const p = proc;
+    if (!p) return;
+    proc = null;
+    cargado = null;
+    clearTimeout(ocio);
+    try { p.kill(); } catch { /* ya se fue */ }
+    poner({ estado: 'error', error: 'The voice got stuck, so it was stopped.' });
+    cerrarTurnos(e.error);
+  }
 
   function cerrarTurnos(error) {
     for (const [turno, t] of turnos) { turnos.delete(turno); try { alFin({ turno, callado: t.callado, error }); } catch { /* idem */ } }
@@ -151,6 +178,8 @@ function crear({ python = () => '', script, lanzar = spawn, config = () => ({}),
       let ev;
       try { ev = JSON.parse(linea); } catch { return; }
       if (proc !== p || !ev || typeof ev !== 'object') return;
+      // (lo que sea que mande es que está vivo; se vuelve a armar al final, con el estado nuevo)
+      setImmediate(vigilar);
       if (ev.ev === 'listo') poner({ estado: e.estado === 'starting' ? 'idle' : e.estado, gpu: ev.gpu ?? null });
       else if (ev.ev === 'cargando') poner({ estado: 'loading' });
       else if (ev.ev === 'cargado') poner({ estado: 'ready' });
@@ -195,7 +224,7 @@ function crear({ python = () => '', script, lanzar = spawn, config = () => ({}),
       if (!mandar({ op: 'cargar', modelo, referencia: muestra })) return null;
       cargado = clave;
     }
-    return { idioma: IDIOMAS[c.idioma] ?? 'Spanish' };
+    return { idioma: IDIOMAS[c.idioma] ?? 'Spanish', modelo };
   }
 
   /** Que el modelo vaya entrando a memoria (el agente ya está contestando). */
@@ -217,9 +246,10 @@ function crear({ python = () => '', script, lanzar = spawn, config = () => ({}),
     for (const [i, frase] of frases.entries()) {
       const id = `${turno}.${i}`;
       t.faltan.add(id);
-      if (!mandar({ op: 'decir', id, texto: frase, idioma: listo.idioma })) { turnos.delete(turno); return null; }
+      if (!mandar({ op: 'decir', id, texto: frase, idioma: listo.idioma, modelo: listo.modelo })) { turnos.delete(turno); return null; }
     }
     poner({});
+    vigilar();
     return turno;
   }
 

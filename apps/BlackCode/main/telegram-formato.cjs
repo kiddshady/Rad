@@ -22,8 +22,11 @@ const escaparAtributo = (t) => escapar(t).replace(/"/g, '&quot;');
 /** Lo de adentro de un renglón: código, enlaces, negrita, cursiva y tachado. */
 function enLinea(texto) {
   // El código va primero y se aparta: adentro no se interpreta nada.
+  // (las dos marcas de abajo son caracteres de control: si el texto ya traía
+  // uno, «\u0001N\u0001» buscaba un enlace que no existía y tiraba, y la
+  // respuesta entera se perdía; auditoría del 02/12/2026)
   const codigos = [];
-  let t = String(texto).replace(/`([^`\n]+)`/g, (_, c) => { codigos.push(c); return `\u0000${codigos.length - 1}\u0000`; });
+  let t = String(texto).replace(/[\u0000\u0001]/g, '').replace(/`([^`\n]+)`/g, (_, c) => { codigos.push(c); return `\u0000${codigos.length - 1}\u0000`; });
   // Los enlaces también se apartan (su dirección lleva signos que no son formato).
   const enlaces = [];
   t = t.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, txt, url) => { enlaces.push({ txt, url }); return `\u0001${enlaces.length - 1}\u0001`; });
@@ -36,8 +39,8 @@ function enLinea(texto) {
     .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?!\w)/g, '$1<i>$2</i>')
     // (con guion bajo, solo entre palabras: un_nombre_de_archivo no es cursiva)
     .replace(/(^|[^\w_])_(?=\S)([^_\n]*?\S)_(?!\w)/g, '$1<i>$2</i>');
-  t = t.replace(/\u0001(\d+)\u0001/g, (_, i) => { const e = enlaces[Number(i)]; return `<a href="${escaparAtributo(e.url)}">${enLinea(e.txt)}</a>`; });
-  t = t.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${escapar(codigos[Number(i)])}</code>`);
+  t = t.replace(/\u0001(\d+)\u0001/g, (_, i) => { const e = enlaces[Number(i)]; if (!e) return ''; return `<a href="${escaparAtributo(e.url)}">${enLinea(e.txt)}</a>`; });
+  t = t.replace(/\u0000(\d+)\u0000/g, (_, i) => (codigos[Number(i)] === undefined ? '' : `<code>${escapar(codigos[Number(i)])}</code>`));
   return t;
 }
 

@@ -31,6 +31,7 @@
 const API = 'https://api.elevenlabs.io';
 const PLAZO_MS = 15000;
 const VIGIA_MS = 3000; // lo que puede quedar «cerrándose» una conexión antes de darla por cerrada
+const CONECTA_MS = 20000; // lo que puede tardar ElevenLabs en abrir la llamada (de pedirla a la metadata)
 const FORMATOS = new Set(['pcm_8000', 'pcm_16000', 'pcm_22050', 'pcm_24000', 'pcm_44100', 'pcm_48000']);
 const srDe = (f) => (FORMATOS.has(f) ? Number(f.slice(4)) : 0);
 
@@ -39,8 +40,12 @@ const srDe = (f) => (FORMATOS.has(f) ? Number(f.slice(4)) : 0);
  * @param {Function} o.llave    () → la llave de ElevenLabs, o null
  * @param {Function} o.alEvento (tipo, datos): 'estado' { fase, error }, 'audio' { pcm, sr, turno }, 'callar', 'oido' { texto }, 'dijo' { texto }
  */
-function crear({ fetch: f = globalThis.fetch, WebSocket: WS = globalThis.WebSocket, base = API, llave = () => null, alEvento = () => {} } = {}) {
+function crear({ fetch: f = globalThis.fetch, WebSocket: WS = globalThis.WebSocket, base = API, llave = () => null, alEvento = () => {}, conectaMs = CONECTA_MS } = {}) {
   let ws = null;
+  // La que todavía conecta: colgar la contesta. Antes, colgada mientras
+  // conectaba, `empezar` no volvía nunca y la PC quedaba «en llamada»
+  // (auditoría del 02/12/2026).
+  let pendiente = null;
   let serie = 0;     // sube con cada llamada: lo que llega de una vieja no cuenta
   let turno = 0;     // sube con cada interrupción: lo que sonaba se calla y no vuelve
   const e = { fase: 'off', error: '', conversacion: '', entrada: '', salida: '', sesion: '', enviado: 0, recibido: 0 };
@@ -84,7 +89,20 @@ function crear({ fetch: f = globalThis.fetch, WebSocket: WS = globalThis.WebSock
       let abierto = false;
       const sock = new WS(url);
       ws = sock;
-      const terminar = (resultado) => { resolve(resultado); };
+      const terminar = (resultado) => { clearTimeout(plazo); if (pendiente === terminar) pendiente = null; resolve(resultado); };
+      pendiente = terminar;
+      // El plazo: un WebSocket que abre y no manda la metadata (o no abre ni
+      // cierra) no deja la llamada en «connecting» para siempre.
+      const plazo = setTimeout(() => {
+        if (mia !== serie || e.fase !== 'connecting') return;
+        serie++;
+        if (ws === sock) ws = null;
+        try { sock.close(1000); } catch { /* idem */ }
+        avisar('callar', {});
+        poner({ fase: 'error', error: 'ElevenLabs did not start the call in time.' });
+        terminar({ ok: false, error: e.error });
+      }, conectaMs);
+      plazo.unref?.();
       // El vigía: si la conexión queda cerrándose o cerrada y el aviso de cierre
       // no llega, la llamada termina igual (no se queda «on» para siempre). Pasó
       // con un servidor que contestaba el cierre con otro cierre: el WebSocket
@@ -174,10 +192,13 @@ function crear({ fetch: f = globalThis.fetch, WebSocket: WS = globalThis.WebSock
 
   function colgar({ silencio = false } = {}) {
     serie++;
+    const p = pendiente;
+    pendiente = null;
     const sock = ws;
     ws = null;
     if (sock) { try { sock.close(1000); } catch { /* ya */ } }
     if (sock || e.fase !== 'off') { avisar('callar', {}); if (!silencio || e.fase !== 'off') poner({ fase: 'off', error: '' }); }
+    p?.({ ok: false, error: 'The call was ended before it started.' });
   }
 
   return { empezar, urlFirmada, audio, colgar, estado: () => ({ ...e }) };

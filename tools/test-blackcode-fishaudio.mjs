@@ -166,6 +166,17 @@ const fish = require(path.join(APP, 'main', 'fishaudio.cjs'));
   await hasta(() => fines.length === n3 + 1);
   ok('error: sin conexión, lo dice así', fines[n3].error === 'There is no connection to Fish Audio.', fines[n3].error);
 
+  // (auditoría del 02/12/2026) una voz que deja de mandar audio se corta sola
+  {
+    const finesM = [];
+    const colgado = (url, o) => Promise.resolve({ ok: true, status: 200, body: (async function* () { yield Buffer.alloc(4800); await new Promise((r, x) => o.signal.addEventListener('abort', () => x(Object.assign(new Error('aborted'), { name: 'AbortError' })))); })() });
+    const mudo = fish.crear({ llave: () => 'x', config: () => ({ voz: 'v' }), fetch: colgado, inactivoMs: 60, alFin: (f) => finesM.push(f) });
+    const t0 = Date.now();
+    mudo.decir('Hola.');
+    await hasta(() => finesM.length === 1, 2000);
+    ok('vigía: si deja de mandar audio, el turno termina con un error', finesM[0]?.error === 'Fish Audio stopped sending audio.' && Date.now() - t0 < 1500 && mudo.estado().hablando === false, JSON.stringify(finesM));
+  }
+
   // lo que falta para poder hablar
   key = null;
   ok('falta: sin llave, no pide nada y dice dónde ponerla', h.decir('Hola.') === null && /Settings › Providers/.test(h.estado().error));

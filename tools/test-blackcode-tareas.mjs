@@ -417,6 +417,44 @@ ok('cada cuánto, en palabras', T.describir({ kind: 'daily', a: '09:00' }) === '
   ok('la app pide bandeja, con el ícono según la barra y el ajuste del usuario', principal.includes('tray: {') && principal.includes('icon: () => bandeja.icono(),') && principal.includes("keep: () => rad.store.read('fondo')?.bandeja !== false,"));
 }
 
+// ---------- (auditoría del 02/12/2026) correr dos veces, y la app que se cierra ----------
+{
+  // «Run now» sobre una que ya tocaba cuenta como su corrida: el latido no la corre otra vez
+  const w = mundo();
+  const t = (await w.T.agregar(nueva({ spec: { kind: 'daily', a: '09:00' } }))).tarea;
+  w.t = dia(2026, 11, 25, 9, 30);
+  const n0 = w.corridas.length;
+  await w.T.correrAhora(t.id).trabajo;
+  await w.T.tic();
+  ok('«Run now» sobre una vencida no la deja vencida: el latido no la repite', w.corridas.length - n0 === 1 && w.T.buscar(t.id).proxima === dia(2026, 11, 26, 9), `${w.corridas.length - n0} ${new Date(w.T.buscar(t.id).proxima)}`);
+}
+{
+  // mientras una corrida guarda su resultado sigue «en curso»: nadie corre otra encima
+  let enLaVentana = null;
+  const w2 = mundo({ escribirBandeja: async (d) => { if (enLaVentana === null) enLaVentana = w2.T.correrAhora(b2.id); w2.bandeja = JSON.parse(JSON.stringify(d)); } });
+  const a2 = (await w2.T.agregar(nueva({ titulo: 'A' }))).tarea;
+  const b2 = (await w2.T.agregar(nueva({ titulo: 'B' }))).tarea;
+  await w2.T.correrAhora(a2.id).trabajo;
+  ok('un «Run now» mientras la anterior guarda su resultado espera su turno', enLaVentana?.ocupado === true, JSON.stringify(enLaVentana));
+}
+{
+  // la app se cierra a mitad de una corrida: al abrir no la vuelve a correr entera
+  const w = mundo();
+  w.responde = () => new Promise(() => {}); // (no termina nunca: se cerró la app)
+  const t = (await w.T.agregar(nueva({ titulo: 'Una vez', actuar: true, spec: { kind: 'once', minutos: 30 } }))).tarea;
+  w.t += 31 * MIN;
+  w.T.tic();
+  await new Promise((r) => setTimeout(r, 20));
+  ok('mientras corre, lo programado ya se guardó', w.tareas.lista.find((x) => x.id === t.id)?.activa === false && typeof w.tareas.lista.find((x) => x.id === t.id)?.enMarcha === 'number');
+  // abre de nuevo, con el mismo disco
+  const otra = mundo();
+  otra.tareas = JSON.parse(JSON.stringify(w.tareas));
+  otra.t = w.t + 5 * MIN;
+  ok('al abrir, la que quedó cortada se anota en la bandeja', (await otra.T.recuperar()) === 1 && /closed while this task was running/.test(otra.T.resultados()[0]?.error ?? '') && otra.T.buscar(t.id).enMarcha === undefined);
+  await otra.T.tic();
+  ok('…y no se vuelve a correr', otra.corridas.length === 0);
+}
+
 // ---------- una tarea rota en el disco no se pierde al guardar ----------
 {
   // (una escrita a mano o por una versión con otro `spec`: no corre ni se ve,

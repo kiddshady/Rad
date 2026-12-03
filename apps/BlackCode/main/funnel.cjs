@@ -43,6 +43,17 @@ const correrTailscale = (comando = 'tailscale') => (args, { plazoMs = 20000 } = 
   p.on('close', (codigo) => fin({ ok: codigo === 0, salida, error: codigo === 0 ? '' : (error || salida || `exit ${codigo}`) }));
 });
 
+/** Corre `tailscale` suelto, sin esperarlo: sigue aunque BlackCode ya haya
+ *  cerrado (para apagar Funnel al salir). → true si arrancó */
+const soltarTailscale = (comando = 'tailscale') => (args) => {
+  try {
+    const p = spawn(comando, args, { windowsHide: true, detached: true, stdio: 'ignore' });
+    p.on('error', () => {});
+    p.unref();
+    return true;
+  } catch { return false; }
+};
+
 /** La frase para el usuario de un error de `tailscale funnel`. */
 function frase(error) {
   const t = String(error ?? '');
@@ -61,7 +72,7 @@ function frase(error) {
  * @param {Function} o.correr   (args) → Promise<{ ok, salida, error }>
  * @param {string}   o.destino  a dónde va la ruta: http://127.0.0.1:3840/eleven
  */
-function crear({ correr = correrTailscale(), ruta = RUTA, destino }) {
+function crear({ correr = correrTailscale(), soltar = soltarTailscale(), ruta = RUTA, destino }) {
   async function estado() {
     const s = await correr(['status', '--json']);
     if (!s.ok) return { disponible: false, activo: false, host: '', url: '', error: frase(s.error) };
@@ -92,7 +103,11 @@ function crear({ correr = correrTailscale(), ruta = RUTA, destino }) {
     if (e.activo) return { ...e, error: frase(r.error || r.salida) };
     return e;
   }
-  return { estado, prender, apagar };
+  /** Apaga la ruta sin esperar (al salir: `--bg` la deja publicada con la app
+   *  cerrada, y si otro programa tomaba el puerto quedaba en internet;
+   *  auditoría del 02/12/2026). */
+  const apagarYa = () => soltar(['funnel', '--yes', '--set-path', ruta, 'off']);
+  return { estado, prender, apagar, apagarYa };
 }
 
 /** Un `tailscale` de mentira, con la forma de la config de verdad (para el test y el humo). */
@@ -123,7 +138,7 @@ function deMentira({ host = 'umbrocore-x.tailnet-smoke.ts.net', permitido = true
     }
     return { ok: false, salida: '', error: 'unknown command' };
   };
-  return { correr, corridas, cfg, permitir: (si) => { permitido = si; } };
+  return { correr, soltar: (args) => { correr(args); return true; }, corridas, cfg, permitir: (si) => { permitido = si; } };
 }
 
-module.exports = { crear, deMentira, frase, correrTailscale, RUTA };
+module.exports = { crear, deMentira, frase, correrTailscale, soltarTailscale, RUTA };

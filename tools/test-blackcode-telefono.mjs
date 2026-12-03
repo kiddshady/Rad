@@ -59,7 +59,23 @@ const p = (o) => pedir({ base, llave: LLAVE, ...o });
   const r4 = await p({ stream: false, charla: ['hola'] });
   ok('un pedido sin streaming da 400', r4.status === 400, JSON.stringify(r4));
   const grande = await fetch(`${base}/eleven/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${LLAVE}`, 'content-type': 'application/json' }, body: JSON.stringify({ stream: true, messages: [{ role: 'user', content: 'x'.repeat(600 * 1024) }] }) }).catch(() => ({ status: 'cortado' }));
-  ok('un cuerpo de más de 512 KB no se atiende', grande.status === 413 || grande.status === 'cortado', String(grande.status));
+  ok('un cuerpo de más de 512 KB da 413 (y la respuesta llega: antes se cortaba antes de mandarla)', grande.status === 413, String(grande.status));
+  // alguien sin llave que gotea el cuerpo: recibe el 401 y se le cierra el
+  // socket (antes quedaba abierto para siempre: requestTimeout = 0)
+  {
+    const net = await import('node:net');
+    const r = await new Promise((resolve) => {
+      const so = net.connect(puerto, '127.0.0.1');
+      let dicho = '';
+      const goteo = setInterval(() => { try { so.write('x'); } catch { /* ya */ } }, 100);
+      const tope = setTimeout(() => { clearInterval(goteo); so.destroy(); resolve({ dicho, cerrado: false }); }, 4000);
+      so.on('data', (d) => { dicho += d; });
+      so.on('close', () => { clearInterval(goteo); clearTimeout(tope); resolve({ dicho, cerrado: true }); });
+      so.on('error', () => {});
+      so.write(['POST /eleven/v1/chat/completions HTTP/1.1', 'host: x', 'authorization: Bearer otra', 'content-length: 100000', '', ''].join('\r\n'));
+    });
+    ok('sin llave y goteando el cuerpo: 401 y el socket se cierra', r.cerrado && / 401 /.test(r.dicho), JSON.stringify(r).slice(0, 200));
+  }
   const roto = await fetch(`${base}/eleven/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${LLAVE}` }, body: '{no es json' });
   ok('un cuerpo que no es JSON da 400', roto.status === 400);
 }
@@ -125,6 +141,27 @@ ok('abrir una sesión da su clave', s.conversacion === 'conv_1' && typeof s.clav
   // y uno que llega cuando el turno ya terminó recibe lo mismo, sin correr nada
   const r3 = await p({ conversacion: 'conv_1', clave: s.clave, charla });
   ok('reintento tardío: lo mismo, sin otro turno', r3.texto === 'Me fijo y listo.' && turnos.length === antes + 1);
+}
+
+// (auditoría del 02/12/2026) el mismo turno con la frase completada es un turno nuevo
+{
+  const antes = turnos.length;
+  contestar = async (t) => { await pausa(20); srv.tramo(t.id, `Sobre «${t.texto}».`); srv.fin(t.id); };
+  const r1 = await p({ conversacion: 'conv_1', clave: s.clave, charla: ['a', 'x', 'b', 'x', 'c', 'x', 'otra vez', 'x', 'poné la'] });
+  const r2 = await p({ conversacion: 'conv_1', clave: s.clave, charla: ['a', 'x', 'b', 'x', 'c', 'x', 'otra vez', 'x', 'poné la alarma'] });
+  ok('el mismo número de turno con otro texto no devuelve la respuesta vieja', turnos.length === antes + 2 && r1.texto === 'Sobre «poné la».' && r2.texto === 'Sobre «poné la alarma».', JSON.stringify([r1.texto, r2.texto, turnos.length - antes]));
+}
+// (auditoría del 02/12/2026) una ñ partida entre dos pedazos del cuerpo llega entera
+{
+  const http = await import('node:http');
+  const cuerpo = Buffer.from(JSON.stringify({ stream: true, messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'x' }, { role: 'user', content: 'b' }, { role: 'assistant', content: 'x' }, { role: 'user', content: 'c' }, { role: 'assistant', content: 'x' }, { role: 'user', content: 'otra vez' }, { role: 'assistant', content: 'x' }, { role: 'user', content: 'poné la alarma' }, { role: 'assistant', content: 'x' }, { role: 'user', content: 'mañana temprano' }], elevenlabs_extra_body: { conversation_id: 'conv_1', session_key: s.clave } }));
+  const enMedio = cuerpo.indexOf(Buffer.from('ñ')) + 1; // (entre los dos bytes de la ñ)
+  await new Promise((resolve) => {
+    const q = http.request(`${base}/eleven/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${LLAVE}`, 'content-length': cuerpo.length } }, (r) => { r.resume(); r.on('end', resolve); });
+    q.write(cuerpo.subarray(0, enMedio));
+    setTimeout(() => { q.end(cuerpo.subarray(enMedio)); }, 30);
+  });
+  ok('una ñ partida entre dos pedazos llega entera', turnos.at(-1)?.texto === 'mañana temprano', JSON.stringify(turnos.at(-1)?.texto));
 }
 
 // En una llamada no hay frase de cierre (pedido de Fran, 29/11/2026): «gracias,

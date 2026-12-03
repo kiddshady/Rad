@@ -15,6 +15,12 @@ const { spawn } = require('node:child_process');
 const readline = require('node:readline');
 
 const REINTENTO_MS = 5000;
+// Un motor que se cae una y otra vez no se relanza para siempre: cada vez
+// espera el doble y, a la quinta caída seguida, queda apagado con el error a
+// la vista. Una caída después de un minuto andando bien no cuenta como seguida
+// (auditoría del 02/12/2026: se relanzaba cada 5 s, sin tope).
+const TOPE_CAIDAS = 5;
+const ESTABLE_MS = 60e3;
 
 /**
  * @param {object} o
@@ -24,8 +30,9 @@ const REINTENTO_MS = 5000;
  * @param {() => void} o.alOir      se dijo la palabra clave
  * @param {(estado: object) => void} o.alCambiar
  */
-function crear({ python = () => 'python', script, modelo = () => '', lanzar = spawn, alOir = () => {}, alCambiar = () => {}, reintentoMs = REINTENTO_MS } = {}) {
+function crear({ python = () => 'python', script, modelo = () => '', lanzar = spawn, alOir = () => {}, alCambiar = () => {}, reintentoMs = REINTENTO_MS, topeCaidas = TOPE_CAIDAS, estableMs = ESTABLE_MS } = {}) {
   let proc = null;
+  let caidas = 0;       // las seguidas
   let quiere = false;   // ¿tiene que estar corriendo?
   let reintento = null;
   const e = { estado: 'off', error: '', palabra: '' };
@@ -64,8 +71,14 @@ function crear({ python = () => 'python', script, modelo = () => '', lanzar = sp
       // (falta el paquete, el modelo no está), no: reintentar daría lo mismo;
       // vuelve a probar cuando el usuario cambie algo (reiniciar)
       if (!p.listo) return;
+      if (Date.now() - p.listo >= estableMs) caidas = 0;
+      caidas++;
+      if (caidas >= topeCaidas) {
+        poner({ estado: 'error', error: `The wake word listener stopped ${caidas} times in a row, so it was left off. Turn it off and on again to retry.` });
+        return;
+      }
       clearTimeout(reintento);
-      reintento = setTimeout(levantar, reintentoMs);
+      reintento = setTimeout(levantar, reintentoMs * 2 ** (caidas - 1));
       reintento.unref?.();
     });
     p.stderr?.on('data', (d) => { ultimoError = (ultimoError + d.toString()).slice(-4000); });
@@ -74,7 +87,7 @@ function crear({ python = () => 'python', script, modelo = () => '', lanzar = sp
       let ev;
       try { ev = JSON.parse(linea); } catch { return; }
       if (proc !== p || !ev || typeof ev !== 'object') return;
-      if (ev.ev === 'listo') { p.listo = true; poner({ estado: 'ready', error: '', palabra: String(ev.palabra ?? '') }); }
+      if (ev.ev === 'listo') { p.listo = Date.now(); poner({ estado: 'ready', error: '', palabra: String(ev.palabra ?? '') }); }
       else if (ev.ev === 'oida') { try { alOir({ p: Number(ev.p) || 0 }); } catch { /* idem */ } }
       else if (ev.ev === 'error') {
         const msg = String(ev.msg ?? '');
@@ -86,7 +99,7 @@ function crear({ python = () => 'python', script, modelo = () => '', lanzar = sp
 
   return {
     /** Que esté corriendo (o que deje de estarlo). */
-    prender() { quiere = true; levantar(); },
+    prender() { if (!quiere) caidas = 0; quiere = true; levantar(); },
     apagar() {
       quiere = false;
       clearTimeout(reintento);

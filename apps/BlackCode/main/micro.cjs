@@ -85,6 +85,10 @@ function crear({ transcribir, calentar = () => {}, callar = () => {}, alFrase, a
     }
   };
   const e = { activo: false, conversacion: false, fase: 'idle', ultima: null, cierre: '' };
+  // La frase cuya respuesta se espera: un «listo» de otra (una vieja, que
+  // terminó de sonar con una nueva ya pendiente) no abre el micrófono, que
+  // oiría a Zac contestando la nueva (auditoría del 02/12/2026).
+  let esperando = null;
   const estado = () => ({ ...e, ultima: e.ultima ? { ...e.ultima } : null });
   const poner = (cambio) => { Object.assign(e, cambio); try { alCambiar(estado()); } catch { /* el que escucha no frena esto */ } };
 
@@ -160,8 +164,9 @@ function crear({ transcribir, calentar = () => {}, callar = () => {}, alFrase, a
     // ruido, o algo que Whisper no entendió: sigue escuchando, con lo que quedaba de los 30 s
     if (!texto) { poner({ ultima: { texto: '', motivo: motivo === 'tope' ? 'tope' : 'nothing', cuando: ahora() } }); empezar(); return; }
     if (esCierre(texto)) { poner({ ultima: { texto, cierre: true, cuando: ahora() } }); cerrar('phrase'); return; }
+    esperando = f.n;
     poner({ fase: 'waiting', ultima: { texto, ms: ahora() - t0, audio: f.corte.ms(), cuando: ahora() } });
-    try { alFrase({ texto, ms: ahora() - t0, audio: f.corte.ms() }); } catch { /* el que recibe no frena esto */ }
+    try { alFrase({ texto, ms: ahora() - t0, audio: f.corte.ms(), n: f.n }); } catch { /* el que recibe no frena esto */ }
   }
 
   return {
@@ -187,8 +192,9 @@ function crear({ transcribir, calentar = () => {}, callar = () => {}, alFrase, a
     /** El atajo: abre la conversación, o la cierra si ya estaba abierta. */
     atajo() { if (e.conversacion) cerrar('shortcut'); else abrir(); },
     /** La respuesta terminó de sonar (o de llegar): el micrófono se vuelve a abrir. */
-    listo() {
+    listo(n) {
       if (!e.activo || !e.conversacion || e.fase !== 'waiting') return;
+      if (n !== undefined && n !== null && n !== esperando) return;
       calladoDesde = ahora();
       empezar();
     },

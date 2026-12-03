@@ -39,6 +39,52 @@ const MOTORES = ['qwen', 'elevenlabs', 'fishaudio'];
 const esIdVoz11 = (t) => typeof t === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(t);
 const esModelo11 = (t) => typeof t === 'string' && /^[a-z0-9_.-]{1,64}$/.test(t);
 
+/**
+ * Los turnos que se GRABAN en vez de sonar (la nota de voz de Telegram). Lo de
+ * los demás turnos pasa de largo a `sonar` y `dicho`.
+ *
+ * Dos cosas que antes salían mal (auditoría del 02/12/2026):
+ *   - pasado el plazo, el resto del audio de ese turno sonaba por los
+ *     parlantes de la PC: ahora un turno vencido se descarta entero;
+ *   - si en el medio se callaba la voz (la palabra clave, Stop, una llamada),
+ *     se mandaba la nota cortada: ahora un turno callado no es una nota.
+ */
+function crearGrabadora({ sonar = () => {}, dicho = () => {}, plazoMs = 180000 } = {}) {
+  const grabando = new Map();    // turno → { partes, sr, resolve, reject }
+  const descartados = new Set(); // turnos vencidos: lo que llegue tarde no suena
+  return {
+    alAudio(a) {
+      if (descartados.has(a.turno)) return;
+      const g = grabando.get(a.turno);
+      if (g) { g.partes.push(Buffer.from(a.pcm)); g.sr = a.sr; return; }
+      sonar(a);
+    },
+    alFin(f) {
+      if (descartados.delete(f.turno)) return;
+      const g = grabando.get(f.turno);
+      if (!g) { dicho(f); return; }
+      grabando.delete(f.turno);
+      const pcm = Buffer.concat(g.partes);
+      if (f.error) g.reject(new Error(f.error));
+      else if (f.callado) g.reject(new Error('the voice was stopped'));
+      else if (!pcm.length) g.reject(new Error('the voice made no sound'));
+      else g.resolve({ pcm, sr: g.sr });
+    },
+    /** La nota de ese turno: { pcm, sr }, o rechaza. */
+    esperar(turno) {
+      return new Promise((resolve, reject) => {
+        const plazo = setTimeout(() => {
+          if (!grabando.delete(turno)) return;
+          descartados.add(turno);
+          reject(new Error('the voice took too long'));
+        }, plazoMs);
+        plazo.unref?.();
+        grabando.set(turno, { partes: [], sr: 24000, resolve: (x) => { clearTimeout(plazo); resolve(x); }, reject: (err) => { clearTimeout(plazo); reject(err); } });
+      });
+    },
+  };
+}
+
 function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveElevenlabs = () => null, llaveFishaudio = () => null }) {
   const electron = require('electron');
   const MODELOS_HABLA = require('./habla.cjs').MODELOS;
@@ -116,29 +162,12 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   // llega por tramos y va a la interfaz, que es la que lo hace sonar.
   const scriptHabla = electron.app.isPackaged ? path.join(process.resourcesPath, 'motor', 'habla_motor.py') : path.join(__dirname, '..', 'motor', 'habla_motor.py');
   // Un turno que se GRABA en vez de sonar (la nota de voz de Telegram): sus
-  // tramos se juntan acá y no van a la interfaz.
-  const grabando = new Map(); // turno → { partes, sr, resolve, reject }
-  const paraElHabla = {
-    alAudio: (a) => {
-      const g = grabando.get(a.turno);
-      if (g) { g.partes.push(Buffer.from(a.pcm)); g.sr = a.sr; return; }
-      rad.send('voz:audio', { turno: a.turno, n: a.n, sr: a.sr, pcm: a.pcm.toString('base64') });
-    },
-    alFin: (f) => {
-      const g = grabando.get(f.turno);
-      if (g) {
-        grabando.delete(f.turno);
-        const pcm = Buffer.concat(g.partes);
-        if (f.error) g.reject(new Error(f.error));
-        else if (f.callado && !pcm.length) g.reject(new Error('the voice was stopped'));
-        else if (!pcm.length) g.reject(new Error('the voice made no sound'));
-        else g.resolve({ pcm, sr: g.sr });
-        return;
-      }
-      rad.send('voz:dicho', { turno: f.turno, callado: f.callado === true, error: f.error ?? '' });
-    },
-    alCambiar: () => avisar(),
-  };
+  // tramos se juntan acá y no van a la interfaz (ver grabadora, abajo).
+  const grabadora = crearGrabadora({
+    sonar: (a) => rad.send('voz:audio', { turno: a.turno, n: a.n, sr: a.sr, pcm: a.pcm.toString('base64') }),
+    dicho: (f) => rad.send('voz:dicho', { turno: f.turno, callado: f.callado === true, error: f.error ?? '' }),
+  });
+  const paraElHabla = { alAudio: grabadora.alAudio, alFin: grabadora.alFin, alCambiar: () => avisar() };
   const qwen = simulada?.crearHabla ? simulada.crearHabla(paraElHabla) : require('./habla.cjs').crear({
     python: () => config().habla.python,
     script: scriptHabla,
@@ -274,7 +303,7 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
       if (enLlamada) return;
       const c = config();
       // (`conversacion`: la interfaz avisa con `voz:micro-listo` cuando la respuesta termina de sonar)
-      rad.send('voz:frase', { n: ++cuenta, texto: f.texto, agente: c.agente, actua: c.actua, tardo: f.ms, conversacion: true });
+      rad.send('voz:frase', { n: ++cuenta, texto: f.texto, agente: c.agente, actua: c.actua, tardo: f.ms, conversacion: true, frase: f.n });
     },
     // (abierta o cerrada la conversación, también lo sabe la bandeja: el punto rojo, main.cjs)
     alCambiar: () => { avisar(); },
@@ -405,6 +434,9 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     const c = config();
     const prueba = que?.prueba === true;
     if (!c.habla.activa && !prueba) return { ok: false, error: 'Spoken answers are off.' };
+    // (durante una llamada la voz de siempre está en pausa: un turno de voz que
+    // termina no se dice encima de la llamada; auditoría del 02/12/2026)
+    if (enLlamada) return { ok: false, error: 'A call is in progress.' };
     const texto = prueba ? PRUEBA[c.idioma] : que?.permiso === true ? PIDE_PERMISO[c.idioma] : String(que?.texto ?? '');
     const turno = habla.decir(texto);
     return turno ? { ok: true, turno } : { ok: false, error: habla.estado().error || 'There was nothing to say.' };
@@ -420,7 +452,7 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     return true;
   });
   // La respuesta de la conversación terminó de sonar: el micrófono se vuelve a abrir.
-  rad.handle('voz:micro-listo', () => { micro.listo(); return micro.estado(); });
+  rad.handle('voz:micro-listo', (frase) => { micro.listo(Number.isInteger(frase) ? frase : undefined); return micro.estado(); });
   // Abrir o cerrar la conversación sin decir nada (lo mismo que el atajo; el botón de la barra).
   rad.handle('voz:micro-alternar', () => { micro.atajo(); return micro.estado(); });
   // El modelo de la palabra clave: el .json de microWakeWord (con su .tflite al lado).
@@ -533,14 +565,12 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
   // Para el puente a Telegram: pasar a texto un audio (PCM de 16 kHz) con lo
   // mismo que el Echo (Whisper o Scribe), y grabar una respuesta con la voz elegida.
   const oir = (pcm) => pasarATexto(pcm);
-  const grabar = (texto) => new Promise((resolve, reject) => {
+  const grabar = (texto) => {
     let turno = null;
-    try { turno = motor().decir(texto); } catch (err) { reject(err); return; }
-    if (!turno) { reject(new Error(habla.estado().error || (config().habla.motor !== 'qwen' ? 'pick a voice in Settings › Voice' : 'set up the voice in Settings › Voice'))); return; }
-    // (un turno que tarda demasiado se da por perdido)
-    const plazo = setTimeout(() => { if (grabando.delete(turno)) reject(new Error('the voice took too long')); }, 180000);
-    grabando.set(turno, { partes: [], sr: 24000, resolve: (x) => { clearTimeout(plazo); resolve(x); }, reject: (err) => { clearTimeout(plazo); reject(err); } });
-  });
+    try { turno = motor().decir(texto); } catch (err) { return Promise.reject(err); }
+    if (!turno) return Promise.reject(new Error(habla.estado().error || (config().habla.motor !== 'qwen' ? 'pick a voice in Settings › Voice' : 'set up the voice in Settings › Voice')));
+    return grabadora.esperar(turno);
+  };
   return { eco, escucha, habla, vista, alCambiarLlave, alCambiarLlaveFish, hablaActiva: () => config().habla.activa, oir, grabar,
     // (al empezar una llamada, lo que estaba diciendo la voz de siempre se calla)
     // Empieza o termina una llamada: la voz se apaga entera mientras dura (el
@@ -557,4 +587,4 @@ function wire(rad, { taller, cifrar, descifrar, agentes, simulada = null, llaveE
     } };
 }
 
-module.exports = { wire, esLlave, DOC, VOICE_NOTE };
+module.exports = { wire, esLlave, crearGrabadora, DOC, VOICE_NOTE };
