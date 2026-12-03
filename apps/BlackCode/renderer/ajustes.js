@@ -819,7 +819,10 @@ function tarjetaLlamada() {
   };
   // (el atajo se promete solo si quedó registrado: con Calls apagado no está, y otro programa puede tenerlo)
   const ATAJO_OK = 'Start or end a call with the button in the chat header, or with Ctrl+Alt+C from anywhere. It calls the agent you have open.';
-  const textoAtajo = h('span', 'rad-swap', {}, ATAJO_OK);
+  // (vacía y llenada con swapText, como las demás celdas: con el texto suelto
+  // adentro, swapText no encontraba un hijo, agregaba otro y la frase salía dos veces)
+  const textoAtajo = h('span', 'rad-swap');
+  swapText(textoAtajo, ATAJO_OK);
   const copiar = h('button', 'rad-button', { type: 'button', 'data-variant': 'primary', 'data-accion': 'llamada-copiar' }, 'Copy key');
   const copiarUrl = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-copiar-url' }, 'Copy address');
   const nueva = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-nueva' }, 'New key');
@@ -2027,7 +2030,8 @@ function armar() {
   // Al abrir Settings se le pregunta a la API por cada llave guardada. Lo que
   // ya contestó (la acepta o la rechaza) no se vuelve a preguntar; lo que no
   // se pudo comprobar, sí.
-  const comprobarTodas = () => { for (const p of PROVEEDORES) llave.comprobar(p.id); laVoz.preguntar(); };
+  // (y Funnel: la tarjeta de Calls decía «Public at» con Funnel apagado por fuera)
+  const comprobarTodas = () => { for (const p of PROVEEDORES) llave.comprobar(p.id); laVoz.preguntar(); window.rad.invoke('telefono:mirar-funnel').catch(() => {}); };
   guardado = h('div', 'dm-ajustes-guardado', { hidden: true, 'aria-hidden': 'true' }, raiz);
   guardado.inert = true;
   document.body.append(guardado);

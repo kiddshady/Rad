@@ -519,6 +519,17 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     fun = await funnel.estado().catch((err) => ({ disponible: false, activo: false, host: '', url: '', error: String(err?.message ?? err) }));
     return fun;
   }
+  // Lo que dice `fun` puede ser viejo: la app que se cierra apaga Funnel sin
+  // esperar (apagarYa), y si esta arrancó antes de que eso llegara (un reinicio
+  // por actualización), lo vio prendido, no lo tocó, y quedó apagado con la
+  // tarjeta diciendo «Public at». Pasó el 02/12/2026: ElevenLabs recibía «502
+  // Upstream TLS handshake failed» y cada llamada se caía al primer turno. Por
+  // eso se mira de verdad antes de cada llamada y un rato después de arrancar.
+  async function asegurarFunnel() {
+    await mirarFunnel();
+    await acomodarFunnel();
+    avisar();
+  }
 
   rad.handle('telefono:estado', vista);
   rad.handle('telefono:tramo', (x) => tel.tramo(x?.turno, x?.texto));
@@ -594,7 +605,8 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     avisar();
     return { ok: !r.error, ...vista() };
   });
-  rad.handle('telefono:mirar-funnel', async () => { await mirarFunnel(); return vista(); });
+  // (lo pide Settings al abrirse: mira de verdad y, si se lo quería y no está, lo vuelve a publicar)
+  rad.handle('telefono:mirar-funnel', async () => { await asegurarFunnel(); return vista(); });
 
   // ---------- La llamada ----------
   // Se llama al agente ACTIVO (el elegido en el chat), con SU agente de
@@ -608,6 +620,7 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     const agenteEl = typeof pedido?.agenteEl === 'string' ? pedido.agenteEl.trim() : '';
     if (!AGENTE_EL.test(agenteEl)) return { ok: false, error: 'That agent can’t take calls: it has no ElevenLabs agent.' };
     if (remota) return { ok: false, error: 'There is a call on the phone right now.' };
+    await asegurarFunnel().catch(() => {});
     await listoEl;
     terminarLlamada();
     const id = `bc-${nuevaClave().slice(0, 16)}`;
@@ -651,6 +664,7 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     const agente = typeof pedido?.agente === 'string' ? pedido.agente.slice(0, 80) : '';
     const agenteEl = typeof pedido?.agenteEl === 'string' ? pedido.agenteEl.trim() : '';
     if (!AGENTE_EL.test(agenteEl)) return { ok: false, error: 'That agent can’t take calls: it has no ElevenLabs agent.' };
+    await asegurarFunnel().catch(() => {});
     await listoEl;
     // Otro celu (o este, antes) ya está en una llamada: no se la corta. Solo
     // si quedó quieta un rato (el celu se fue sin avisar) se la da por
@@ -725,7 +739,8 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
       }
       if (que === 'copiada') { const c = copiada; copiada = null; return c; }
       if (que === 'llave') return laLlave();
-      if (que === 'tailscale') { if (typeof q.permitido === 'boolean') tsFalso.permitir(q.permitido); return { corridas: tsFalso.corridas.map((a) => a.join(' ')), cfg: tsFalso.cfg }; }
+      // (`borrar`: Funnel desaparece por fuera de la app, como cuando lo apagaba la que se cerraba)
+      if (que === 'tailscale') { if (typeof q.permitido === 'boolean') tsFalso.permitir(q.permitido); if (q.borrar === true) for (const k of Object.keys(tsFalso.cfg)) delete tsFalso.cfg[k]; return { corridas: tsFalso.corridas.map((a) => a.join(' ')), cfg: tsFalso.cfg }; }
       return vista();
     });
     rad.handle('llamada:simular', async (q) => { await listoEl; return elFalso.simular(q && typeof q === 'object' ? q : {}); });
@@ -733,7 +748,11 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
 
   electron.app.on('before-quit', () => { ll.colgar(); tel.parar(); elFalso?.parar(); if (fun.activo) { funnel.apagarYa(); fun = { ...fun, activo: false }; } });
   // (recién con la app lista: antes, safeStorage no descifra la llave)
-  electron.app.whenReady().then(async () => { appLista = true; await aplicar(); await mirarFunnel(); await acomodarFunnel(); avisar(); });
+  electron.app.whenReady().then(async () => {
+    appLista = true; await aplicar(); await mirarFunnel(); await acomodarFunnel(); avisar();
+    // (otra vez al rato: el apagado de la app que se cerró puede llegar después)
+    for (const ms of [5000, 20000]) setTimeout(() => { asegurarFunnel().catch(() => {}); }, ms).unref?.();
+  });
   return { tel, vista, agenteDeVoz };
 }
 

@@ -7223,6 +7223,9 @@ await go('ajustes', 'about');
   else {
     tarjetaL.scrollIntoView({ block: 'center' });
     await settle();
+    // La frase del atajo, una sola vez (con el texto suelto en la celda, swapText le sumaba otra).
+    const atajoL = tarjetaL.querySelector('[data-estado="llamada-atajo"] .rad-swap');
+    if (!atajoL || [...atajoL.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || atajoL.querySelectorAll(':scope > :not(.rad-swap-out)').length !== 1) fail('llamada: la frase del atajo sale repetida: «' + atajoL?.textContent + '»');
     // (el endpoint quedó prendido del bloque anterior)
     if (!campoL('llamada').checked || !diceL('llamada').startsWith('Listening on this PC only')) fail('llamada: la tarjeta no muestra el endpoint escuchando: «' + diceL('llamada') + '»');
     if (campoL('llamada-funnel').checked || !diceL('llamada-funnel').startsWith('Off') || !botonL('llamada-copiar-url').disabled) fail('llamada: Funnel no viene apagado: «' + diceL('llamada-funnel') + '»');
@@ -7249,6 +7252,16 @@ await go('ajustes', 'about');
     botonL('llamada-copiar-url').click();
     await sleep(200);
     if ((await simT({ que: 'copiada' })) !== 'https://umbrocore-x.tailnet-smoke.ts.net/eleven/v1') fail('llamada: «Copy address» no copió la dirección');
+    // Funnel apagado por fuera (la app que se cerraba lo apagaba tarde, 02/12/2026):
+    // al mirarlo (Settings lo pide al abrirse) se vuelve a publicar.
+    {
+      const publicados = (t) => t.corridas.filter((c) => c.startsWith('funnel --bg')).length;
+      const antes = publicados(await simT({ que: 'tailscale' }));
+      await simT({ que: 'tailscale', borrar: true });
+      await window.rad.invoke('telefono:mirar-funnel');
+      const ts2 = await simT({ que: 'tailscale' });
+      if (publicados(ts2) !== antes + 1 || !ts2.cfg.Web?.['umbrocore-x.tailnet-smoke.ts.net:443']?.Handlers?.['/eleven'] || !(await estadoL()).funnel.activo) fail('llamada: con Funnel borrado por fuera, mirarlo no lo volvió a publicar: ' + JSON.stringify(ts2.cfg));
+    }
     campoL('llamada-funnel').click();
     await until(() => diceL('llamada-funnel').startsWith('Off') && !campoL('llamada-funnel').disabled, 4000);
     if (!(await simT({ que: 'tailscale' })).corridas.includes('funnel --yes --set-path /eleven off') || (await estadoL()).funnel.activo) fail('llamada: apagar Funnel no sacó la ruta');

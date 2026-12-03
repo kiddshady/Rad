@@ -1,5 +1,18 @@
 # Changelog
 
+## BlackCode 1.39.2 (2026-12-02): Funnel que se apagaba solo
+
+- **Funnel ya no queda apagado después de reiniciar.** Al cerrarse, la app
+  apaga Funnel sin esperar; si la nueva arrancaba antes (un reinicio por
+  actualización), lo veía prendido, no lo tocaba, y el apagado de la vieja
+  llegaba después. Quedaba apagado con la tarjeta diciendo «Public at», y
+  ElevenLabs recibía «502 Upstream TLS handshake failed»: cada llamada se caía
+  al primer turno («custom_llm generation failed»). Ahora se mira de verdad
+  antes de cada llamada (de la PC y del celu), a los 5 y 20 s de arrancar y al
+  abrir Settings, y se vuelve a publicar si se lo quería.
+- **Settings › Calls** decía dos veces la frase del atajo: la celda arrancaba
+  con el texto suelto y `swapText` le sumaba otro.
+
 ## BlackCode 1.39.1 (2026-12-02): lo que no se escuchó en una llamada
 
 De la primera llamada con el agente de ElevenLabs nuevo (la cuenta de Gmail),
