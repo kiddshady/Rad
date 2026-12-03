@@ -135,7 +135,7 @@ try {
   // ═══ El cableado: qué se lanza con cada nombre ═════════════════════════════
   seccion('cableado de shell_exec y cmd_exec');
 
-  t('shell.cjs exporta lo que dice', Object.keys(shell).sort(), ['QUEDO_VIVO', 'configurar', 'execShell', 'runProc', 'runners']);
+  t('shell.cjs exporta lo que dice', Object.keys(shell).sort(), ['QUEDO_VIVO', 'calentar', 'configurar', 'execShell', 'runProc', 'runners']);
   t('y sus runners son los dos del shell', Object.keys(shell.runners).sort(), ['cmd_exec', 'shell_exec']);
 
   {

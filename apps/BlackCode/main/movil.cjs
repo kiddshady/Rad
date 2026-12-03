@@ -187,11 +187,11 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS, copi
     return estado();
   });
   rad.handle('movil:generar', async () => { await generarLlave(); return estado(); });
-  rad.handle('movil:copiar', () => {
+  rad.handle('movil:copiar', async () => {
     const k = llave();
     if (!k) return false;
-    require('./portapapeles.cjs').copiarSecreto(clipboard, k, { ms: copiaMs });
-    return true;
+    // (fuera del historial de Win+V: tarda un poco más, ver portapapeles.cjs)
+    return require('./portapapeles.cjs').copiarSecreto(clipboard, k, { ms: copiaMs });
   });
 
   // ---------- El servidor ----------

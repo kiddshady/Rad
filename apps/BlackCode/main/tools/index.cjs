@@ -37,6 +37,8 @@ let mcpApp = null; // los servidores MCP de la app (main/mcp.cjs), o null
 
 // Las tools de MCP no están escritas en defs.cjs ni tienen un runner propio:
 // cada vez que un servidor conecta, se cae o se quita, se reemplazan todas.
+const LANZAN = new Set(['shell_exec', 'cmd_exec', 'run_code', 'job_start']);
+
 function sincronizarMcp() {
   const specs = mcpApp ? mcpApp.specs() : [];
   defs.ponerDinamicas(specs.map((s) => ({ name: s.name, description: s.description, parameters: s.parameters })));
@@ -169,6 +171,9 @@ module.exports = {
   trabajosVivos,
   // la sesión de un turno, con los jobs vivos ya puestos en su system prompt
   crearSesion(opciones) {
+    // (las que lanzan procesos van en jaulas: el guardián se arranca ya, así el
+    // primer comando no espera a que compile; ver jaula.cjs)
+    if (Array.isArray(opciones?.tools) && opciones.tools.some((n) => LANZAN.has(n))) comandos.calentar();
     // Un agente guarda `mcp:<servidor>`, no las tools de ese servidor: acá se
     // cambia cada marca por las que el servidor ofrece hoy.
     if (mcpApp && Array.isArray(opciones?.tools)) opciones = { ...opciones, tools: mcpApp.expandir(opciones.tools) };

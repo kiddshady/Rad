@@ -123,8 +123,8 @@ const AGENTE_EL = 'agent_prueba0123456789';
   await x.invocar('telefono:guardar', { activo: true });
   ok('atajo: si otro programa lo tiene, lo dice', x.invocar('telefono:estado').atajo === 'ocupado');
   // «Copy key»: al portapapeles, y al rato fuera
-  ok('copiar: la llave va al portapapeles', x.invocar('telefono:copiar') === true && x.portapapeles().length > 20);
-  ok('copiar: la llave sale sola del portapapeles al rato', fs.readFileSync(path.join(APP, 'main', 'telefono.cjs'), 'utf8').includes("require('./portapapeles.cjs').copiarSecreto(electron.clipboard, k);"));
+  ok('copiar: la llave va al portapapeles', (await x.invocar('telefono:copiar')) === true && x.portapapeles().length > 20);
+  ok('copiar: la llave sale sola del portapapeles al rato', fs.readFileSync(path.join(APP, 'main', 'telefono.cjs'), 'utf8').includes("await require('./portapapeles.cjs').copiarSecreto(electron.clipboard, k);"));
   ok('copiar: la vista nunca trae la llave', !JSON.stringify(x.invocar('telefono:estado')).includes(x.portapapeles()));
   await x.invocar('telefono:guardar', { activo: false });
   await w.tel.parar();

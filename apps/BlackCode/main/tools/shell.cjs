@@ -33,12 +33,21 @@ const QUEDO_VIVO = '; something it started on its own is still running (it kept 
 
 let spawn = require('node:child_process').spawn;
 let killTree = base.killTree;
+// Las jaulas (Job Objects, ver jaula.cjs): lo que el comando lance por su
+// cuenta cae en la misma jaula, y cortar baja la jaula entera. Antes de eso
+// iba solo taskkill /T, que no alcanza a un nieto cuyo padre ya salió
+// (auditoría funcional, tools 7). El taskkill sigue, después, por lo que
+// nazca antes de que la jaula esté puesta.
+let jaulas = require('./jaula.cjs').jaulas;
 
 /** Lo que este módulo necesita de afuera. Todo es opcional: sin llamarla
- *  quedan el `spawn` de Node y el `killTree` de base.cjs. */
+ *  quedan el `spawn` de Node, el `killTree` de base.cjs y las jaulas de la app.
+ *  Con un `spawn` de mentira las jaulas se apagan (salvo que vengan también):
+ *  meterían en una jaula, y bajarían, un proceso real con ese pid. */
 function configurar(deps = {}) {
-  if (typeof deps.spawn === 'function') spawn = deps.spawn;
+  if (typeof deps.spawn === 'function') { spawn = deps.spawn; if (!('jaulas' in deps)) jaulas = null; }
   if (typeof deps.killTree === 'function') killTree = deps.killTree;
+  if ('jaulas' in deps) jaulas = deps.jaulas ?? null;
 }
 
 function execShell(run, { command, cwd, timeout } = {}, kind) {
@@ -56,6 +65,7 @@ function execShell(run, { command, cwd, timeout } = {}, kind) {
           ['-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
             `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ${cmd}`],
           { cwd: dir, windowsHide: true });
+    const celda = jaulas?.encerrar(child) ?? null;
 
     // El recorte pasó al listener (ver boundedSink), así que acá ya no hay un
     // truncateOut final: el sink es el ÚNICO que corta y es el único que sabe
@@ -84,6 +94,8 @@ function execShell(run, { command, cwd, timeout } = {}, kind) {
       clearTimeout(timer);
       clearTimeout(gracia);
       run.ac.signal.removeEventListener('abort', onAbort);
+      // (terminó: la jaula se suelta sin matar; lo que haya abierto sigue)
+      celda?.soltar();
       resolve(texto);
     };
     // `sigue`: matado el árbol, el 'close' no llegó en la gracia: algo que el
@@ -118,6 +130,7 @@ function execShell(run, { command, cwd, timeout } = {}, kind) {
     const rematar = (razon) => {
       if (cerrado || fin) return;
       fin = razon;
+      celda?.matar();
       killTree(child);
       // Segunda pasada por si la primera no llegó a todo, y ahí se cierra con lo
       // que se haya juntado. Si el 'close' llega antes gana él, que trae el exit
@@ -152,6 +165,7 @@ function runProc({ bin, args, cwd, env, timeoutMs, signal, maxChars = SHELL_MAX_
     let child;
     try { child = spawn(bin, args, { cwd, env, windowsHide: true }); }
     catch (e) { resolve({ ok: false, code: -1, out: '', err: String(e.message || e), timedOut: false, aborted: false, cortado: false }); return; }
+    const celda = jaulas?.encerrar(child) ?? null;
     const out = boundedSink(maxChars);
     const err = boundedSink(maxChars);
     child.stdout.on('data', (d) => out.push(d));
@@ -168,6 +182,7 @@ function runProc({ bin, args, cwd, env, timeoutMs, signal, maxChars = SHELL_MAX_
       clearTimeout(timer);
       clearTimeout(gracia);
       signal?.removeEventListener('abort', onAbort);
+      celda?.soltar();
       resolve({ ...r, timedOut: fin === 'timeout', aborted: fin === 'abort', cortado: out.cortado || err.cortado });
     };
     // `sigue`: ver execShell (el 'close' no llegó: algo lanzado por su cuenta quedó vivo)
@@ -177,6 +192,7 @@ function runProc({ bin, args, cwd, env, timeoutMs, signal, maxChars = SHELL_MAX_
     const rematar = (razon) => {
       if (cerrado || fin) return;
       fin = razon;
+      celda?.matar();
       killTree(child);
       gracia = setTimeout(() => { killTree(child); cerrar(null, { sigue: true }); }, 500);
     };
@@ -191,9 +207,13 @@ function runProc({ bin, args, cwd, env, timeoutMs, signal, maxChars = SHELL_MAX_
   });
 }
 
+/** Arranca el guardián de las jaulas antes del primer comando (compila ~1 s):
+ *  lo llama una sesión con tools que lanzan procesos. */
+function calentar() { jaulas?.calentar(); }
+
 const runners = {
   shell_exec: (run, a) => execShell(run, a, 'shell_exec'),
   cmd_exec: (run, a) => execShell(run, a, 'cmd_exec'),
 };
 
-module.exports = { runners, configurar, execShell, runProc, QUEDO_VIVO };
+module.exports = { runners, configurar, calentar, execShell, runProc, QUEDO_VIVO };

@@ -65,10 +65,18 @@ const ok = (nombre, cond) => { hechas++; if (!cond) failures.push(nombre); };
   ok('un agente guardado desde el celu sin tools conserva las suyas', movil.includes('const deAntes = antes ? datos.toolsDe(antes) : datos.todasLasTools();') && movil.includes(': deAntes.filter((t) => validas.has(t));'));
 }
 
+// ---------- adoptar los datos de antes ----------
+{
+  const main = leer('main.cjs');
+  // (si la carpeta de Nix está y copiarla falló a mitad, NO se adopta la de
+  // Daimon, más vieja: el arranque siguiente vuelve a probar con Nix)
+  ok('Daimon se adopta solo si no hay carpeta de Nix', main.includes("existsSync(path.join(app.getPath('appData'), 'Nix', 'data'))") && main.includes("if (hayNix) rad.adoptData('Nix'") && main.includes("else rad.adoptData('Daimon');") && !main.includes("|| rad.adoptData('Daimon')"));
+}
+
 if (failures.length) {
   console.error(`test-blackcode-datos: ${failures.length} falla(s) de ${hechas}`);
   for (const f of failures) console.error('  ' + f);
   process.exit(1);
 }
-console.log(`test-blackcode-datos: ok (${hechas} comprobaciones: lo que baja al salir, la pregunta antes de reiniciar, el aviso de un documento perdido, el agente borrado y el celu)`);
+console.log(`test-blackcode-datos: ok (${hechas} comprobaciones: lo que baja al salir, la pregunta antes de reiniciar, el aviso de un documento perdido, el agente borrado, el celu y adoptar los datos de antes)`);
 process.exit(0);

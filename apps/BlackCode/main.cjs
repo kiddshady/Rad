@@ -55,7 +55,13 @@ function arrancar() {
   // navegador, con sus inicios de sesión. No viajan los cachés ni el entorno de
   // Python de run_code (lleva rutas absolutas adentro: se arma de nuevo solo).
   const NO_VIAJA = new Set(['.venv', 'Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Service Worker']);
-  rad.adoptData('Nix', { also: ['tools', 'Partitions'], skip: (ruta) => NO_VIAJA.has(path.basename(ruta)) }) || rad.adoptData('Daimon');
+  // Daimon solo si NO hay carpeta de Nix: si la hay y copiarla falló a mitad,
+  // adoptar la de Daimon traía datos más viejos que los que estaban (y ya no
+  // se reintentaba nunca). Así, el arranque siguiente vuelve a probar con Nix.
+  // (auditoría funcional, datos 15)
+  const hayNix = require('node:fs').existsSync(path.join(app.getPath('appData'), 'Nix', 'data'));
+  if (hayNix) rad.adoptData('Nix', { also: ['tools', 'Partitions'], skip: (ruta) => NO_VIAJA.has(path.basename(ruta)) });
+  else rad.adoptData('Daimon');
 
   // La bandeja del sistema: cerrar la ventana no cierra BlackCode, la esconde
   // (así las tareas programadas siguen corriendo). Fran lo pidió el 25/11/2026.

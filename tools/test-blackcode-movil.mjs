@@ -98,7 +98,7 @@ function pedir(metodo, ruta, { clave = null, cuerpo = null, crudo = null } = {})
 m.aplicar();
 ok('de fábrica viene apagado', invocar('movil:estado').activo === false && invocar('movil:estado').escuchando === false);
 ok('apagado no escucha', (await pedir('GET', '/api/ping')).status === 0);
-ok('de fábrica no hay clave', invocar('movil:estado').conLlave === false && invocar('movil:copiar') === false);
+ok('de fábrica no hay clave', invocar('movil:estado').conLlave === false && (await invocar('movil:copiar')) === false);
 
 // ---------- Prenderlo ----------
 let estado = await invocar('movil:poner', { activo: true, puerto: PUERTO });
@@ -118,12 +118,12 @@ ok('sin clave lo demás da 401', (await pedir('GET', '/api/state')).status === 4
 ok('con una clave equivocada da 401', (await pedir('GET', '/api/state', { clave: 'x'.repeat(24) })).status === 401);
 ok('una ruta que no existe da 404', (await pedir('GET', '/api/nada', { clave: 'x' })).status === 404);
 
-ok('«Copy key» la pone en el portapapeles', invocar('movil:copiar') === true && /^[A-Za-z2-9]{24}$/.test(portapapeles), portapapeles);
+ok('«Copy key» la pone en el portapapeles', (await invocar('movil:copiar')) === true && /^[A-Za-z2-9]{24}$/.test(portapapeles), portapapeles);
 const clave = portapapeles;
 // (y no se queda en el portapapeles: al rato se vacía, si sigue ahí)
 await new Promise((r) => setTimeout(r, 450));
 ok('«Copy key»: al rato el portapapeles ya no la tiene', portapapeles === '', portapapeles);
-invocar('movil:copiar');
+await invocar('movil:copiar');
 portapapeles = 'otra cosa que copió Fran';
 await new Promise((r) => setTimeout(r, 450));
 ok('«Copy key»: lo que copiaste después no se borra', portapapeles === 'otra cosa que copió Fran', portapapeles);

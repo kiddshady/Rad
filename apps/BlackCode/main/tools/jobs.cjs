@@ -168,9 +168,12 @@ class Jobs {
    * @param {Function} [deps.foto]    async () => { procs: [{pid, ppid, name, t}], ventanas: [{pid, hwnd, title}] }
    * @param {string}   [deps.sesion]  la marca de los ids de esta sesión ('' = ids pelados)
    */
-  constructor({ spawn, killTree, foto = null, matar = null, now = () => Date.now(), sesion = marcaSesion() }) {
+  constructor({ spawn, killTree, foto = null, matar = null, jaulas = null, now = () => Date.now(), sesion = marcaSesion() }) {
     this.spawn = spawn;
     this.killTree = killTree;
+    // jaulas (ver jaula.cjs): cada job en su Job Object; job_kill baja la jaula
+    // entera, también lo que el job lanzó y quedó colgando de un padre muerto
+    this.jaulas = jaulas;
     this.foto = foto;
     // matar(pids): baja esos procesos uno por uno. Es para lo que taskkill /T no
     // alcanza (huérfanos de un powershell que ya salió). Sin él, solo killTree.
@@ -214,7 +217,7 @@ class Jobs {
       { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const job = {
       id, command: cmd, cwd, name: String(name || '').trim() || null, agente: agente || null,
-      pid: child.pid, child, t0: this.now(),
+      pid: child.pid, child, t0: this.now(), celda: this.jaulas?.encerrar(child) ?? null,
       buf: '', total: 0, leido: 0,
       fin: null, // { code, t, killed } cuando terminó
       espera: new Set(), // lecturas con `wait` colgadas de este job
@@ -233,6 +236,8 @@ class Jobs {
     const cerrar = (code) => {
       if (job.fin) return;
       job.fin = { code, t: this.now(), killed: !!job.matando };
+      // (terminó solo: la jaula se suelta sin matar; si lo mataron, ya se bajó)
+      job.celda?.soltar();
       for (const w of job.espera) w();
       this.podar();
     };
@@ -362,10 +367,14 @@ class Jobs {
     // la foto va ANTES: muerto el powershell, el árbol ya no se puede armar
     const antes = await this.arbolDe(job.pid, job.t0);
     job.matando = true;
+    // la jaula primero: baja todo lo que lanzó el job, cuelgue de quien cuelgue
+    // (el taskkill y matar quedan para lo que nació antes de que estuviera puesta)
+    const enJaula = job.celda ? job.celda.matar().catch(() => false) : null;
     this.killTree(job.child);
     // lo que estaba en la foto y taskkill /T no alcanza: los huérfanos de un
     // powershell que ya salió no cuelgan de él
     if (this.matar && antes?.procs.length) { try { this.matar(antes.procs.map((p) => p.pid)); } catch { /* sigue el chequeo de abajo */ } }
+    await enJaula;
     await new Promise((resolve) => {
       const t = setTimeout(resolve, 3000);
       job.espera.add(() => { if (job.fin) { clearTimeout(t); resolve(); } });
@@ -405,7 +414,7 @@ class Jobs {
   }
 
   killAll() {
-    for (const j of this.vivos()) { j.matando = true; try { this.killTree(j.child); } catch { /* ya murió */ } }
+    for (const j of this.vivos()) { j.matando = true; j.celda?.matar().catch(() => {}); try { this.killTree(j.child); } catch { /* ya murió */ } }
   }
 }
 
@@ -454,7 +463,7 @@ function matarPids(pids) {
   try { spawn('taskkill', [...lista.flatMap((p) => ['/pid', String(p)]), '/F'], { windowsHide: true }); } catch { /* ya murieron */ }
 }
 
-const agentJobs = new Jobs({ spawn, killTree, foto: fotoProcesos, matar: matarPids });
+const agentJobs = new Jobs({ spawn, killTree, foto: fotoProcesos, matar: matarPids, jaulas: require('./jaula.cjs').jaulas });
 
 /** Lo que este módulo necesita de afuera. Todo es opcional: sin llamarla
  *  quedan el `spawn` de Node, el `killTree` de base.cjs y fotoProcesos. Se le
@@ -462,6 +471,9 @@ const agentJobs = new Jobs({ spawn, killTree, foto: fotoProcesos, matar: matarPi
  *  siendo los mismos); `foto: null` la deja sin foto. */
 function configurar(deps = {}) {
   if (typeof deps.spawn === 'function') agentJobs.spawn = deps.spawn;
+  // ídem matar: un spawn de mentira no lleva jaula (un pid de mentira no se manda)
+  if ('jaulas' in deps) agentJobs.jaulas = deps.jaulas ?? null;
+  else if (typeof deps.spawn === 'function') agentJobs.jaulas = null;
   if (typeof deps.killTree === 'function') agentJobs.killTree = deps.killTree;
   if (typeof deps.foto === 'function' || deps.foto === null) agentJobs.foto = deps.foto;
   // un killTree de mentira con pids de mentira: matarPids real bajaría procesos

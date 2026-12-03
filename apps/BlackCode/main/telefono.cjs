@@ -579,11 +579,11 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   });
   // La llave al portapapeles, para pegarla en ElevenLabs (en el humo, a la vista del guion y no al portapapeles de Fran)
   let copiada = null;
-  rad.handle('telefono:copiar', () => {
+  rad.handle('telefono:copiar', async () => {
     const k = laLlave();
     if (!k) return false;
     if (taller) copiada = k;
-    else require('./portapapeles.cjs').copiarSecreto(electron.clipboard, k);
+    else await require('./portapapeles.cjs').copiarSecreto(electron.clipboard, k);
     return true;
   });
   rad.handle('telefono:copiar-url', () => {

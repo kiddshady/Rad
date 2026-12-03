@@ -1,5 +1,50 @@
 # Changelog
 
+## Diem 0.1.0 (2026-12-03): la app nueva, con la piel classic
+
+- **Una app para seguir el DIEM de Venice con números, no con consejos.** Lee
+  los CSV de `~/.claude/fran/diem` (los mismos que la tarea de los domingos y
+  Claude) y los muestra en cuatro vistas: Resumen (lo puesto, lo que llegó, lo
+  que vale hoy y el crédito contra el consumo), Relaciones (DIEM-USD, DIEM-ARS,
+  DIEM-ETH y ETH-ARS en 30 días a 1 año, con la compra marcada), Registro
+  (agregar con un formulario y borrar con clic derecho) e Informes (los de los
+  domingos, leídos adentro). Los pesos van al dólar cripto de cada día.
+- **Lecturas solas.** Con la API key de Venice (cifrada con safeStorage, nunca
+  vuelve al renderer) trae el saldo, el crédito diario del DIEM y el consumo
+  por día de Argentina, sin las compras de crédito. Con la dirección PÚBLICA de
+  la billetera lee ETH y DIEM sueltos de un nodo de Base; lo que tiene forma de
+  clave privada o de frase semilla se rechaza con un aviso.
+- **Los números como se escriben acá:** «8.970,09», «0,5» o «0.5».
+- Es la primera app del monorepo con la piel classic. Sin repo de releases
+  todavía (`updates: false`).
+- Humo (`npm run smoke:diem`): un Venice y un nodo de Base de mentira, datos
+  descartables, y mide que la llave no quede en claro ni la dirección en la
+  carpeta de datos. Test de las cuentas en `tools/test-diem-calculo.mjs`.
+
+## BlackCode 1.41.0 (2026-12-03): las jaulas y la clave fuera del historial
+
+- **Cortar un comando baja también lo que lanzó por su cuenta.** Cada
+  `shell_exec`, `cmd_exec`, `run_code` y job entra en un Job Object de Windows
+  (una «jaula») apenas arranca, y todo lo que lance después cae en la misma
+  jaula, aunque su padre ya haya salido. Stop, el plazo y `job_kill` bajan la
+  jaula entera. Antes, un `cmd /c start /b …` o un Start-Process cuyo padre se
+  había muerto quedaba colgando de un pid muerto, fuera del alcance de
+  taskkill /T, y seguía corriendo (auditoría, tools 7; en la 1.39.4 solo se
+  avisaba). Si el comando termina solo, la jaula se suelta sin matar nada: un
+  programa que abrió sigue abierto. Las jaulas las tiene un guardián (un
+  PowerShell con una clase chiquita de C#, que arranca con la primera sesión
+  que puede lanzar procesos); si no arranca, queda el taskkill de siempre.
+- **La clave del celu y la de Calls ya no quedan en el historial de Win+V.** Se
+  copian con los formatos que Windows respeta para eso
+  (`ExcludeClipboardContentFromMonitorProcessing`,
+  `CanIncludeInClipboardHistory` y `CanUploadToCloudClipboard`, los tres en
+  cero): tampoco suben al portapapeles en la nube. La clave le llega al
+  PowerShell por la entrada, nunca en la línea de comandos. Al minuto se sigue
+  borrando sola.
+- **Adoptar los datos de antes:** si la carpeta de Nix existe y copiarla falla
+  a mitad, ya no se adopta la de Daimon (más vieja); el arranque siguiente
+  vuelve a probar con Nix (auditoría, datos 15).
+
 ## BlackCode 1.40.0 (2026-12-03): confiar en una tool, no en el chat entero
 
 - **«Don’t ask again» vale para esa tool en ese chat.** Antes, tildarlo en
