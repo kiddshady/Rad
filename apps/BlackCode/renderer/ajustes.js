@@ -825,7 +825,7 @@ function tarjetaLlamada() {
   const nueva = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-nueva' }, 'New key');
   const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'llamada' },
     h('h2', 'dm-tarjeta-nombre', {}, 'Calls'),
-    h('p', 'dm-tarjeta-instr', {}, 'Talk out loud with an agent through its own ElevenLabs agent (set it in the agent’s form): ElevenLabs hears you and speaks, and the answers come from here, with the agent’s memory and chats. In a call its tools can only read. Calls and Voice never run together: during a call the Atom Echo and the microphone are paused.'),
+    h('p', 'dm-tarjeta-instr', {}, 'Talk out loud with an agent through its own ElevenLabs agent (set it in the agent’s form): ElevenLabs hears you and speaks, and the answers come from here, with the agent’s memory and chats. In a call its own tools can only read; connected services (MCP) work as usual. Calls and Voice never run together: during a call the Atom Echo and the microphone are paused.'),
     h('label', 'rad-switch', {}, activa, h('span', 'rad-switch-track'), 'Answer ElevenLabs on this PC'),
     estado,
     huecoModelo,

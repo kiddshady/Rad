@@ -80,7 +80,9 @@ export function montarTelefono() {
     cola.push({ id: t.id, texto: t.texto.trim(), conversacion: String(t.conversacion ?? ''), agente: String(t.agente ?? ''), modelo: typeof t.modelo === 'string' ? t.modelo : '', proveedor: typeof t.proveedor === 'string' ? t.proveedor : '' });
     atender();
   });
-  // Del otro lado dejaron de escuchar: si todavía no corrió nada, se frena.
+  // Del otro lado dejaron de escuchar: si todavía no corrió nada, se frena. Y
+  // haya corrido o no, lo que escriba ya no se dice: queda en el chat pero no
+  // vuelve al modelo como algo que dijo (datos.noSeOyo).
   window.rad.on('telefono:cortado', async (t) => {
     const id = String(t?.id ?? '');
     // (uno que todavía esperaba en la cola no sale)
@@ -88,6 +90,7 @@ export function montarTelefono() {
     if (i >= 0) { cola.splice(i, 1); fin(id); return; }
     const chatId = porTurno.get(id);
     if (!chatId || enCurso.get(chatId)?.turno !== id || !datos.respondiendo(chatId)) return;
+    datos.noSeOyo(chatId);
     if (!(await corrioTool(chatId))) datos.frenar(chatId);
   });
   // Lo que va escribiendo el agente vuelve a la llamada: solo lo nuevo de cada

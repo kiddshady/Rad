@@ -7109,6 +7109,18 @@ await go('ajustes', 'about');
     await quietoF(chat2?.id);
     const suyo = (await hiloF(chat2?.id)).find((m) => m.rol === 'assistant');
     if (suyo?.estado !== 'frenado') fail('telefono: cortado del otro lado, el turno no se frenó: ' + JSON.stringify({ estado: suyo?.estado, largo: suyo?.texto?.length }));
+    // Lo que escribió no se dijo: queda en el chat, pero no vuelve al modelo como suyo.
+    if (suyo?.noOido !== true) fail('telefono: el turno cortado no quedó marcado como no oído: ' + JSON.stringify({ estado: suyo?.estado, noOido: suyo?.noOido }));
+    if (datosF.historialDe(await hiloF(chat2?.id)).some((m) => m.rol === 'assistant')) fail('telefono: lo que nadie oyó en la llamada vuelve al modelo como algo que dijo');
+    // Con una tool que ya corrió: la tool viaja (en su registro), el texto no.
+    const viaje = datosF.historialDe([
+      { id: 'u1', rol: 'user', texto: 'Ponelas magenta' },
+      { id: 'a1', rol: 'assistant', texto: 'Dale, un segundo.', estado: 'ok', noOido: true },
+      { id: 't1', rol: 'tool', tool: 'mcp_casa_luces', texto: 'magenta', estado: 'ok' },
+      { id: 'a2', rol: 'assistant', texto: 'El comedor no anda por LAN.', estado: 'ok', noOido: true },
+      { id: 'u2', rol: 'user', texto: 'Quedaron magenta' },
+    ]);
+    if (viaje.map((m) => m.rol).join(',') !== 'user,tool,user' || viaje.some((m) => /comedor|segundo/.test(m.texto))) fail('telefono: un turno no oído con tool no viaja como debe: ' + JSON.stringify(viaje));
     await sim({ que: 'cerrar', conversacion: 'conv_smoke_2' });
   }
 

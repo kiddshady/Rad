@@ -667,7 +667,10 @@ const conAdjuntos = (m) => Boolean(m.imagenes?.length || m.archivos?.length);
 // Lo que corrió un subagente tampoco viaja: el agente no lo ejecutó, y plegarlo
 // en su registro le haría creer que leyó o editó lo que leyó otro. Lo que sí
 // hizo el agente está en la fila de `delegate`, que viaja como cualquiera.
-const viaja = (m) => (m.rol === 'tool' ? m.estado !== 'run' && !m.sub : (m.texto.trim() || conAdjuntos(m)) && m.estado !== 'error' && m.estado !== 'rechazo');
+// Lo que escribió el agente en un turno de llamada que nadie escuchó (`noOido`,
+// ver noSeOyo) tampoco: no lo dijo. Sus tools sí viajan, y como quedan sin
+// respuesta van en su propio registro («corrieron, el turno se cortó»).
+const viaja = (m) => (m.rol === 'tool' ? m.estado !== 'run' && !m.sub : (m.texto.trim() || conAdjuntos(m)) && m.estado !== 'error' && m.estado !== 'rechazo' && m.noOido !== true);
 const alViaje = (m) => {
   if (m.rol === 'tool') {
     // Los archivos que dejó la llamada (las imágenes generadas): el registro
@@ -877,10 +880,26 @@ function alPedirTool(chatId, r, ev) {
   if (!existente && !ev.sub) avisar('tool-pedida', { chat: chatId, tool: String(ev.kind ?? '') });
 }
 
+/** Del otro lado de una llamada dejaron de escuchar este turno (le hablaron
+ *  encima): lo que escriba el agente no se va a decir. Al terminar, sus
+ *  mensajes quedan `noOido` y no vuelven al modelo como algo que dijo. Pasó el
+ *  02/12/2026: las luces cambiaron mientras Fran seguía hablando, el turno
+ *  siguió porque ya había corrido la tool, y su texto (algo del comedor) quedó
+ *  en el historial; en el turno siguiente Zac «corrigió» algo que Fran nunca oyó. */
+export function noSeOyo(chatId) {
+  const r = respuestas.get(chatId);
+  if (r) r.noOido = true;
+}
+
 function terminar(chatId, estado, nota, ev = null) {
   const r = respuestas.get(chatId);
   if (!r) return;
   r.mensaje.estado = estado;
+  if (r.noOido) {
+    // (todo lo que escribió en el turno: los tramos de antes de cada tool son mensajes aparte)
+    const lista = r.doc.get().mensajes;
+    for (let i = lista.length - 1; i >= 0 && lista[i].rol !== 'user'; i--) if (lista[i].rol === 'assistant') lista[i].noOido = true;
+  }
   // cuándo terminó la respuesta (los tramos de texto de antes de una tool no la llevan: es una por turno)
   r.mensaje.t = Date.now();
   if (nota) r.mensaje.nota = nota;

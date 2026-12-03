@@ -1,5 +1,23 @@
 # Changelog
 
+## BlackCode 1.39.1 (2026-12-02): lo que no se escuchó en una llamada
+
+De la primera llamada con el agente de ElevenLabs nuevo (la cuenta de Gmail),
+con Haiku 5.5: anduvo, pero Zac se «corregía» de cosas que estaban bien.
+
+- **Lo que nadie escuchó no vuelve al modelo como dicho.** Si del otro lado de
+  la llamada dejan de escuchar un turno (le hablaron encima) y el turno sigue
+  porque ya corrió una tool, lo que escriba el agente queda en el chat marcado
+  `noOido` y no viaja en el historial como algo que dijo; sus tools sí, en su
+  propio registro. Pasó con las luces: cambiaron mientras Fran seguía
+  hablando, y en el turno siguiente Zac corrigió algo del comedor que nunca se
+  dijo.
+- **La nota de la llamada.** No desdice lo que dijo en turnos anteriores solo
+  porque el registro no repite los resultados (Haiku dudaba del aire a 24
+  grados, que sí había leído). Y ya no anuncia de entrada que sus tools solo
+  leen: lo dice si le piden algo que no puede, y las de los servicios
+  conectados (HomeDeck) andan como siempre. Settings › Calls lo dice igual.
+
 ## BlackCode 1.39.0 (2026-12-02): la voz, las llamadas y las tareas
 
 El lote D de la auditoría funcional del 02/12/2026: cosas que quedaban
