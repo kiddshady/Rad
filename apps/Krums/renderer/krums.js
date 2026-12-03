@@ -1,0 +1,51 @@
+// Krums: arma el shell de Rad (piel classic, pestañas en la titlebar) con sus
+// cuatro vistas y Ajustes.
+
+import { createShell } from '/@core/shell.js';
+import { hold } from '/@core/ready.js';
+import * as estado from './estado.js';
+import { montarResumen } from './resumen.js';
+import { montarRelaciones } from './relaciones.js';
+import { montarRegistro } from './registro.js';
+import { montarInformes } from './informes.js';
+import { abrirAjustes, cerrarAjustes } from './ajustes.js';
+import { ICONOS } from './iconos.js';
+import { haceCuanto } from './formato.js';
+
+const release = hold();
+await estado.abrir();
+
+const views = [
+  { id: 'resumen', label: 'Resumen', icon: ICONOS.resumen, mount: (el) => montarResumen(el) },
+  { id: 'relaciones', label: 'Relaciones', icon: ICONOS.relaciones, mount: (el) => montarRelaciones(el) },
+  { id: 'registro', label: 'Registro', icon: ICONOS.registro, mount: (el) => montarRegistro(el) },
+  { id: 'informes', label: 'Informes', icon: ICONOS.informes, scroll: false, mount: (el) => { el.classList.add('kr-vista-informes'); montarInformes(el); } },
+  // (Ajustes no es una vista: es un modal que flota sobre la que esté)
+  { id: 'ajustes', label: 'Ajustes', icon: ICONOS.ajustes, action: () => abrirAjustes() },
+];
+
+const shell = createShell({ root: document.querySelector('.rad-root'), title: 'Krums', nav: 'titlebar', views });
+shell.router.on('go', () => cerrarAjustes());
+
+function barra() {
+  const p = estado.precios();
+  const v = estado.venice();
+  const b = estado.billetera();
+  const precios = estado.cargando('precios') ? 'Bajando precios…' : p ? `Precios: ${haceCuanto(p.actualizado)}${p.error ? ' (sin red)' : ''}${p.simulado ? ' (simulados)' : ''}` : 'Sin precios';
+  shell.status.set('left', precios);
+  const partes = [];
+  partes.push(estado.cargando('venice') ? 'Venice: leyendo…' : v.estado === 'lista' ? (estado.errores().venice ? 'Venice: error' : 'Venice: conectada') : 'Venice: sin llave');
+  partes.push(estado.cargando('billetera') ? 'Billetera: leyendo…' : b.configurada ? (estado.errores().billetera ? 'Billetera: error' : 'Billetera: al día') : 'Billetera: sin dirección');
+  shell.status.set('right', partes.join(' · '));
+}
+estado.on('cambio', barra);
+setInterval(barra, 30_000);
+barra();
+
+// Cada hora, los precios de nuevo (la caché del main dura eso).
+setInterval(() => estado.recargarPrecios(), 60 * 60 * 1000);
+
+release();
+
+// Para el humo: lo que el guion necesita mirar desde la página.
+window.__krums = { estado, shell };

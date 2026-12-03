@@ -1,0 +1,154 @@
+'use strict';
+
+// Los datos de Fran: CSV en una carpeta fija, fuera del store de Rad.
+//
+// Viven en ~/.claude/fran/diem porque los leen y escriben otros además de la
+// app: la tarea programada de los domingos (que corre generar_panel.py y arma
+// el informe semanal), Claude en una charla y Fran a mano. Por eso son CSV
+// y no JSON: se abren con cualquier cosa. KRUMS_DATA mueve la carpeta (el humo
+// y los tests corren siempre sobre una descartable).
+//
+// Lo que se registra arranca el 1 de diciembre de 2026: lo anterior no cuenta
+// (lo decidió Fran). La app no filtra por fecha: simplemente no hay filas antes.
+
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const csv = require('./csv.cjs');
+
+const ROOT = process.env.KRUMS_DATA || path.join(os.homedir(), '.claude', 'fran', 'diem');
+
+// Cada tabla con sus columnas, en el orden en que se escriben. Una columna que
+// falte en un archivo viejo se lee vacía; una de más se conserva al reescribir.
+const TABLAS = {
+  registro: {
+    archivo: 'registro.csv',
+    columnas: ['fecha', 'hora', 'tipo', 'concepto', 'medio', 'monto_ars', 'usd_credito', 'nota'],
+  },
+  movimientos: {
+    archivo: 'movimientos_onchain.csv',
+    columnas: ['fecha', 'orden', 'accion', 'eth', 'diem', 'nota'],
+  },
+  // credito_diem_usd: la parte del consumo de ese día que pagó el DIEM en staking.
+  consumo: {
+    archivo: 'consumo_api.csv',
+    columnas: ['fecha', 'consumo_usd', 'credito_diem_usd', 'nota'],
+  },
+  referencias: {
+    archivo: 'precios_referencia.csv',
+    columnas: ['fecha', 'diem_usd', 'eth_usd', 'fuente'],
+  },
+};
+
+const ruta = (tabla) => path.join(ROOT, TABLAS[tabla].archivo);
+
+async function leerTabla(tabla) {
+  const texto = await fsp.readFile(ruta(tabla), 'utf8').catch((err) => {
+    if (err.code === 'ENOENT') return '';
+    throw err;
+  });
+  const { columnas, filas } = csv.parse(texto);
+  const propias = TABLAS[tabla].columnas;
+  return { columnas: [...propias, ...columnas.filter((c) => !propias.includes(c))], filas };
+}
+
+// Escritura atómica: un .tmp al lado y rename. Quien lea a la vez (el vigía,
+// generar_panel.py) ve el archivo viejo o el nuevo, nunca uno a medias.
+async function escribirTabla(tabla, columnas, filas) {
+  await fsp.mkdir(ROOT, { recursive: true });
+  const destino = ruta(tabla);
+  const tmp = `${destino}.${process.pid}.tmp`;
+  await fsp.writeFile(tmp, csv.stringify(columnas, filas), 'utf8');
+  await fsp.rename(tmp, destino);
+}
+
+async function todo() {
+  const out = {};
+  for (const t of Object.keys(TABLAS)) out[t] = (await leerTabla(t)).filas;
+  return out;
+}
+
+const NUMERICAS = new Set(['monto_ars', 'usd_credito', 'eth', 'diem', 'consumo_usd', 'credito_diem_usd', 'diem_usd', 'eth_usd', 'orden']);
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+// Lo que llega del renderer se limpia acá: solo columnas conocidas, texto
+// en una línea, números con punto. Lo que no cierra se rechaza con una frase.
+function limpiar(tabla, fila) {
+  if (!TABLAS[tabla]) throw new Error(`tabla desconocida: ${tabla}`);
+  const out = {};
+  for (const c of TABLAS[tabla].columnas) {
+    let v = fila?.[c] == null ? '' : String(fila[c]).replace(/[\r\n]+/g, ' ').trim();
+    if (NUMERICAS.has(c) && v !== '') {
+      // «12.345,67» o «0,5»: con coma, los puntos son de miles.
+      v = v.replace(/[\s$]/g, '');
+      if (v.includes(',')) v = v.replace(/\./g, '').replace(',', '.');
+      if (!Number.isFinite(Number(v))) throw new Error(`«${c}» tiene que ser un número`);
+    }
+    out[c] = v;
+  }
+  if (!FECHA.test(out.fecha)) throw new Error('la fecha va como AAAA-MM-DD');
+  return out;
+}
+
+async function agregar(tabla, fila) {
+  const nueva = limpiar(tabla, fila);
+  const { columnas, filas } = await leerTabla(tabla);
+  filas.push(nueva);
+  // Ordenadas por fecha (y hora u orden): estable, así lo cargado el mismo día
+  // queda en el orden en que se cargó.
+  const clave = (f) => `${f.fecha} ${f.hora ?? ''} ${String(f.orden ?? '').padStart(6, '0')}`;
+  filas.sort((a, b) => (clave(a) < clave(b) ? -1 : clave(a) > clave(b) ? 1 : 0));
+  await escribirTabla(tabla, columnas, filas);
+  return nueva;
+}
+
+// Borra la fila `indice` solo si sigue siendo la que el renderer vio: si
+// alguien escribió el archivo en el medio, no se borra otra por error.
+async function borrar(tabla, indice, esperada) {
+  const { columnas, filas } = await leerTabla(tabla);
+  const actual = filas[indice];
+  if (!actual || TABLAS[tabla].columnas.some((c) => (actual[c] ?? '') !== (esperada?.[c] ?? ''))) {
+    throw new Error('el archivo cambió mientras tanto: volvé a intentar');
+  }
+  filas.splice(indice, 1);
+  await escribirTabla(tabla, columnas, filas);
+}
+
+// El consumo que trae la API de Venice pisa los días que ya estaban (la API
+// es la fuente de verdad) y deja los demás como estaban.
+async function ponerConsumo(dias) {
+  const { columnas, filas } = await leerTabla('consumo');
+  const porFecha = new Map(filas.map((f) => [f.fecha, f]));
+  for (const d of dias) porFecha.set(d.fecha, limpiar('consumo', d));
+  const nuevas = [...porFecha.values()].sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+  await escribirTabla('consumo', columnas, nuevas);
+  return nuevas;
+}
+
+const INFORME = /^informe-(\d{4}-\d{2}-\d{2})\.md$/;
+
+async function informes() {
+  const nombres = await fsp.readdir(ROOT).catch(() => []);
+  return nombres.filter((n) => INFORME.test(n)).map((n) => ({ archivo: n, fecha: n.match(INFORME)[1] })).sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
+}
+
+async function informe(archivo) {
+  if (!INFORME.test(String(archivo))) throw new Error('ese no es un informe');
+  return fsp.readFile(path.join(ROOT, archivo), 'utf8');
+}
+
+// El vigía: la carpeta la tocan otros (la tarea del domingo, Claude, Fran a
+// mano). Con espera, porque una escritura atómica son varios eventos.
+function vigilar(alCambiar) {
+  fs.mkdirSync(ROOT, { recursive: true });
+  let espera = null;
+  const vigia = fs.watch(ROOT, (_tipo, archivo) => {
+    if (archivo && !/\.(csv|md)$/.test(String(archivo))) return;
+    clearTimeout(espera);
+    espera = setTimeout(alCambiar, 300);
+  });
+  return () => { clearTimeout(espera); vigia.close(); };
+}
+
+module.exports = { ROOT, TABLAS, todo, agregar, borrar, ponerConsumo, informes, informe, vigilar, limpiar };

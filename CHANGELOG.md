@@ -1,7 +1,9 @@
 # Changelog
 
-## Diem 0.1.0 (2026-12-03): la app nueva, con la piel classic
+## Krums 0.1.0 (2026-12-03): la app nueva, con la piel classic
 
+- **El nombre:** Kr, el símbolo del kriptón (por lo cripto y por lo críptico),
+  y UMS, de Umbrovex Systems.
 - **Una app para seguir el DIEM de Venice con números, no con consejos.** Lee
   los CSV de `~/.claude/fran/diem` (los mismos que la tarea de los domingos y
   Claude) y los muestra en cuatro vistas: Resumen (lo puesto, lo que llegó, lo
@@ -14,12 +16,12 @@
   por día de Argentina, sin las compras de crédito. Con la dirección PÚBLICA de
   la billetera lee ETH y DIEM sueltos de un nodo de Base; lo que tiene forma de
   clave privada o de frase semilla se rechaza con un aviso.
-- **Los números como se escriben acá:** «8.970,09», «0,5» o «0.5».
+- **Los números como se escriben acá:** «12.345,67», «0,5» o «0.5».
 - Es la primera app del monorepo con la piel classic. Sin repo de releases
   todavía (`updates: false`).
-- Humo (`npm run smoke:diem`): un Venice y un nodo de Base de mentira, datos
+- Humo (`npm run smoke:krums`): un Venice y un nodo de Base de mentira, datos
   descartables, y mide que la llave no quede en claro ni la dirección en la
-  carpeta de datos. Test de las cuentas en `tools/test-diem-calculo.mjs`.
+  carpeta de datos. Test de las cuentas en `tools/test-krums-calculo.mjs`.
 
 ## BlackCode 1.41.0 (2026-12-03): las jaulas y la clave fuera del historial
 

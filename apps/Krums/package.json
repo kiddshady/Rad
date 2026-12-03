@@ -1,0 +1,47 @@
+{
+  "name": "krums",
+  "productName": "Krums",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Krums: los datos de Fran sobre el DIEM de Venice ordenados en tablas y gráficos (DIEM-ARS, DIEM-ETH, ETH-ARS, USD-crédito y lo puesto). Solo datos, sin recomendaciones.",
+  "author": "Kidd Shady · Umbrovex Systems",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "icon": "node scripts/icon.mjs",
+    "pack": "electron-builder --win dir --publish never",
+    "build": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "@rad/core": "*",
+    "@rad/skin-classic": "*"
+  },
+  "build": {
+    "appId": "com.umbrovex.krums",
+    "productName": "Krums",
+    "copyright": "Copyright © 2026 Kidd Shady · Umbrovex Systems",
+    "electronVersion": "44.10.1",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "main/**/*",
+      "renderer/**/*",
+      "build/icon.ico",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Krums-Setup-${version}.${ext}"
+    }
+  }
+}

@@ -1,0 +1,233 @@
+// Guion del humo de Krums. Corre adentro de la página (con await) y mide lo que
+// se ve. Devuelve { failures, data }. Lo lanza tools/smoke-krums.mjs sobre una
+// carpeta de datos descartable, precios simulados y un Venice de mentira, con
+// PASADA, LLAVE y DIRECCION adelante.
+
+const failures = [];
+const data = {};
+const fail = (msg) => failures.push(msg);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const frame = () => new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 50); });
+const op = (el) => parseFloat(getComputedStyle(el).opacity);
+const dur = (name) => {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(`--rad-dur-${name}`).trim();
+  return v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000;
+};
+const until = async (cond, ms = 9000) => {
+  for (const t0 = performance.now(); performance.now() - t0 < ms;) {
+    if (await cond()) return true;
+    await frame();
+  }
+  return false;
+};
+const settle = () => sleep(dur('base') + dur('fast') + 220);
+const alive = (list) => [...list].filter((el) => !el.closest('[data-rad-leaving]') && !el.closest('.rad-swap-out') && !el.hasAttribute('data-yendo'));
+const shown = (cell) => cell?.querySelector(':scope > :not(.rad-swap-out)')?.textContent ?? '';
+const vista = (id) => document.querySelector(`.rad-view[data-view="${id}"]`);
+const pestaña = (id) => document.querySelector(`.rad-tab[data-view="${id}"]`);
+const ir = async (id) => { pestaña(id).click(); await settle(); };
+const filas = (raiz) => alive(raiz.querySelectorAll('.kr-filas > .kr-fila:not(.kr-fila-vacia)'));
+const escribir = (el, texto) => { el.focus(); el.value = texto; el.dispatchEvent(new Event('input', { bubbles: true })); };
+const modal = () => alive(document.querySelectorAll('.rad-overlays .rad-modal')).at(-1);
+const { estado } = window.__krums;
+const barra = () => document.querySelector('.rad-statusbar')?.textContent ?? '';
+
+// Ninguna celda de relevo con texto suelto: swapText no lo ve y queda para siempre.
+const revisarSueltas = (donde) => {
+  const sueltas = [...document.querySelectorAll('.rad-swap')].filter((c) => [...c.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()));
+  if (sueltas.length) fail(`${donde}: celdas de relevo con texto suelto: ${sueltas.map((c) => `${c.className} «${c.textContent.trim().slice(0, 30)}»`).join('; ')}`);
+};
+// Texto que se sale de su celda (el ítem de un .rad-swap mide entero si no parte renglón).
+const revisarDesbordes = (raiz, donde) => {
+  const malos = [...raiz.querySelectorAll('.kr-celda.rad-swap > :not(.rad-swap-out), .kr-tile-v > :not(.rad-swap-out)')]
+    .filter((n) => n.getBoundingClientRect().right > n.parentElement.getBoundingClientRect().right + 1);
+  if (malos.length) fail(`${donde}: ${malos.length} textos se salen de su celda: ${malos.slice(0, 3).map((n) => `«${n.textContent.slice(0, 30)}»`).join(', ')}`);
+};
+
+if (PASADA === 1) {
+  /* 1. La piel classic y el Resumen con los números del 2/12. */
+  const acento = getComputedStyle(document.documentElement).getPropertyValue('--rad-accent').trim().toLowerCase();
+  data.acento = acento;
+  if (acento !== '#7c9fe0') fail(`el acento no es el de classic: ${acento}`);
+  if (!document.querySelector('.rad-tab[data-view="resumen"][aria-current="page"]')) fail('la pestaña Resumen no está activa al abrir');
+  if (!(await until(() => estado.serie().length > 0 && !estado.cargando('precios'), 8000))) fail('los precios simulados no llegaron');
+  await settle();
+  const tile = (k) => shown(vista('resumen').querySelector(`.kr-tile[data-k="${k}"] .kr-tile-v`));
+  if (tile('cripto') !== '$ 75.000') fail(`la tarjeta de cripto dice «${tile('cripto')}», no $ 75.000`);
+  if (tile('creditos') !== '$ 9.000') fail(`la tarjeta de créditos dice «${tile('creditos')}»`);
+  if (tile('staking') !== '0,0225') fail(`la tarjeta de staking dice «${tile('staking')}», no 0,0225`);
+  const pos = filas(vista('resumen').querySelector('.kr-tabla'));
+  if (pos.length !== 4) fail(`la tabla de posición tiene ${pos.length} filas, no 4`);
+  const r = estado.resumen();
+  data.resumen = { puestoUsd: +r.puestoUsd.toFixed(2), llegadaUsd: +r.llegadaUsd.toFixed(2), dolarEfectivo: Math.round(r.dolarEfectivo) };
+  if (Math.abs(r.puestoUsd - 75000 / 1750) > 0.01) fail(`lo puesto en USD da ${r.puestoUsd}, no 42,86`);
+  revisarDesbordes(vista('resumen'), 'Resumen');
+
+  /* 2. Relaciones: cuatro gráficos con su línea, el cambio de período funde y el globo sale al pasar. */
+  await ir('relaciones');
+  const graficos = vista('relaciones').querySelectorAll('.kr-grafico');
+  if (graficos.length !== 4) fail(`Relaciones tiene ${graficos.length} gráficos, no 4`);
+  const sinLinea = [...graficos].filter((g) => !g.querySelector('.kr-g-linea')?.getAttribute('d'));
+  if (sinLinea.length) fail(`${sinLinea.length} gráficos sin línea`);
+  if (![...graficos].every((g) => g.querySelector('.kr-g-compra'))) fail('algún gráfico no marca la compra');
+  const grilla = vista('relaciones').querySelector('.kr-graficos');
+  const b30 = vista('relaciones').querySelector('.kr-segmentado [data-dias="30"]');
+  const antesD = graficos[0].querySelector('.kr-g-linea').getAttribute('d');
+  b30.click();
+  let minimo = 1;
+  for (const t0 = performance.now(); performance.now() - t0 < dur('fast') * 2 + dur('base') + 200;) { minimo = Math.min(minimo, op(grilla)); await frame(); }
+  await settle();
+  if (minimo > 0.2) fail(`el cambio de período no fundió los gráficos (opacidad mínima ${minimo.toFixed(2)})`);
+  if (op(grilla) < 0.99) fail('los gráficos no volvieron después del cambio de período');
+  if (b30.getAttribute('aria-pressed') !== 'true') fail('el botón de 30 días no quedó marcado');
+  if (graficos[0].querySelector('.kr-g-linea').getAttribute('d') === antesD) fail('el gráfico no cambió con el período');
+  const lienzo = graficos[0].querySelector('.kr-grafico-lienzo');
+  const caja = lienzo.getBoundingClientRect();
+  lienzo.dispatchEvent(new PointerEvent('pointermove', { clientX: caja.left + caja.width * 0.6, clientY: caja.top + caja.height / 2, bubbles: true }));
+  await sleep(dur('fast') + 120);
+  const globo = graficos[0].querySelector('.kr-globo');
+  if (!graficos[0].hasAttribute('data-hover') || op(globo) < 0.95) fail(`el globo no sale al pasar (opacidad ${op(globo)})`);
+  else data.globo = globo.textContent;
+  lienzo.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }));
+  await sleep(dur('fast') + 120);
+  if (op(globo) > 0.05) fail('el globo no se va al salir');
+  if (filas(vista('relaciones').querySelector('.kr-tabla')).length < 3) fail('la tabla de relaciones está casi vacía');
+
+  /* 3. Registro: agregar un consumo (con el error si falta el monto) y borrarlo con clic derecho. */
+  await ir('registro');
+  const tablaConsumo = () => vista('registro').querySelectorAll('.kr-seccion')[2].querySelector('.kr-tabla');
+  const antes = filas(tablaConsumo()).length;
+  vista('registro').querySelector('[data-tabla="consumo"]').click();
+  await until(() => modal()?.querySelector('.kr-form'), 2000);
+  await sleep(dur('slow') + 100);
+  const form = modal().querySelector('.kr-form');
+  const guardar = () => [...modal().querySelectorAll('.rad-modal-actions .rad-button')].find((b) => b.textContent.includes('Guardar'));
+  guardar().click();
+  await sleep(dur('base') + 100);
+  if (!form.querySelector('[data-k="consumo_usd"]').closest('.rad-field').hasAttribute('data-invalid')) fail('sin monto, el formulario no marcó el error');
+  if (!modal()?.querySelector('.kr-form')) fail('el modal se cerró con un formulario inválido');
+  escribir(form.querySelector('[data-k="fecha"]'), '2026-12-04');
+  escribir(form.querySelector('[data-k="consumo_usd"]'), '0,5');
+  guardar().click();
+  if (!(await until(() => estado.tablas().consumo.some((c) => c.fecha === '2026-12-04' && c.consumo_usd === '0.5'), 4000))) fail('el consumo nuevo no llegó (o la coma decimal no se volvió punto)');
+  await until(() => !document.querySelector('.rad-overlays .kr-form'), 2500);
+  await settle();
+  if (filas(tablaConsumo()).length !== antes + 1) fail(`la tabla de consumo tiene ${filas(tablaConsumo()).length} filas, se esperaban ${antes + 1}`);
+  const nueva = filas(tablaConsumo()).find((f) => f.textContent.includes('04/12/2026'));
+  if (!nueva) fail('la fila del 4/12 no está en la tabla');
+  else {
+    const c = nueva.getBoundingClientRect();
+    nueva.dispatchEvent(new MouseEvent('contextmenu', { clientX: c.left + 20, clientY: c.top + 8, bubbles: true, cancelable: true }));
+    await until(() => document.querySelector('.rad-menu-item'), 2000);
+    const item = [...document.querySelectorAll('.rad-menu-item')].find((m) => m.textContent.includes('Borrar'));
+    if (!item) fail('el clic derecho no ofrece Borrar');
+    else {
+      item.click();
+      await until(() => modal() && !modal().querySelector('.kr-form'), 2000);
+      await sleep(dur('slow') + 100);
+      const si = [...modal().querySelectorAll('.rad-modal-actions .rad-button')].find((b) => b.textContent.includes('Borrar'));
+      si?.click();
+      if (!(await until(() => !estado.tablas().consumo.some((x) => x.fecha === '2026-12-04'), 4000))) fail('el consumo no se borró');
+      await settle();
+      if (filas(tablaConsumo()).some((f) => f.textContent.includes('04/12/2026'))) fail('la fila borrada sigue en la tabla');
+    }
+  }
+  revisarDesbordes(vista('registro'), 'Registro');
+
+  /* 4. Informes: el más nuevo arriba y elegido; cambiar es un relevo EN ORDEN. */
+  await ir('informes');
+  await until(() => vista('informes').querySelectorAll('.kr-inf-item').length === 2, 3000);
+  const items = vista('informes').querySelectorAll('.kr-inf-item');
+  if (items.length !== 2) fail(`hay ${items.length} informes en la lista, no 2`);
+  else {
+    if (items[0].getAttribute('aria-current') !== 'true' || !items[0].textContent.includes('06/12/2026')) fail('el elegido al abrir no es el más nuevo');
+    // (## en el informe es un h3 en la app: el h2 es del #)
+    if (!(await until(() => vista('informes').querySelector('.kr-inf-cuerpo h3')?.textContent.includes('6/12'), 3000))) fail('no se ve el informe del 6/12');
+    const cuerpo = vista('informes').querySelector('.kr-inf-cuerpo');
+    if (!cuerpo.querySelector('table') || !cuerpo.querySelector('strong')) fail('el markdown del informe no armó la tabla o la negrita');
+    items[1].click();
+    let encimados = 0;
+    for (const t0 = performance.now(); performance.now() - t0 < dur('fast') + dur('base') + 300;) {
+      const visibles = [...cuerpo.children].filter((n) => op(n) > 0.04);
+      if (visibles.length > 1) encimados++;
+      await frame();
+    }
+    if (encimados) fail(`dos informes a la vista a la vez en ${encimados} cuadros`);
+    await settle();
+    if (!alive(cuerpo.querySelectorAll('h3')).some((x) => x.textContent.includes('29/11'))) fail('no se ve el informe del 29/11');
+  }
+
+  /* 5. Ajustes: la clave privada se rechaza; la dirección y la llave se guardan y se leen. */
+  const vistaAntes = document.querySelector('.rad-tab[aria-current="page"]')?.dataset.view;
+  pestaña('ajustes').click();
+  await until(() => document.querySelector('.rad-overlays .kr-ajustes'), 2000);
+  await sleep(dur('slow') + 200);
+  const aj = document.querySelector('.rad-overlays .kr-ajustes');
+  if (!aj) fail('Ajustes no abrió');
+  else {
+    if (document.querySelector('.rad-tab[aria-current="page"]')?.dataset.view !== vistaAntes) fail('abrir Ajustes cambió la vista de atrás');
+    const tarjeta = (k) => aj.querySelector(`[data-k="${k}"]`).closest('.kr-aj-tarjeta');
+    const guardarEn = (k) => tarjeta(k).querySelector('[data-accion="guardar"]');
+    const errorDe = (k) => tarjeta(k).querySelector('.rad-field').textContent;
+
+    // Una cadena con FORMA de clave privada (no es la de nadie): no se guarda.
+    escribir(aj.querySelector('[data-k="billetera"]'), `0x${'ab'.repeat(32)}`);
+    guardarEn('billetera').click();
+    await until(() => errorDe('billetera').includes('CLAVE PRIVADA'), 3000);
+    if (!errorDe('billetera').includes('CLAVE PRIVADA')) fail('una clave privada no se rechazó con el aviso');
+    if (estado.billetera().configurada) fail('se guardó algo con forma de clave privada');
+
+    escribir(aj.querySelector('[data-k="billetera"]'), DIRECCION);
+    guardarEn('billetera').click();
+    if (!(await until(() => estado.saldosBilletera()?.eth > 0, 6000))) fail(`la billetera no se leyó: ${JSON.stringify(estado.errores())}`);
+    await settle();
+    const estadoBil = shown(tarjeta('billetera').querySelector('.kr-aj-estado'));
+    if (estadoBil !== 'Guardada (0x1111…1111)') fail(`el estado de la billetera dice «${estadoBil}»`);
+    if (aj.querySelector('[data-k="billetera"]').value) fail('el campo de la dirección no se vació al guardar');
+
+    escribir(aj.querySelector('[data-k="venice"]'), LLAVE);
+    guardarEn('venice').click();
+    if (!(await until(() => estado.saldoVenice()?.usd === 4.25 && !estado.cargando('venice'), 8000))) fail(`Venice no se leyó: ${JSON.stringify(estado.errores())}`);
+    await settle();
+    if (JSON.stringify(estado.venice()).includes(LLAVE)) fail('la llave volvió en claro al renderer');
+    if (aj.querySelector('[data-k="venice"]').value) fail('el campo de la llave no se vació al guardar');
+    const estadoVen = shown(tarjeta('venice').querySelector('.kr-aj-estado'));
+    if (estadoVen !== `Guardada (…${LLAVE.slice(-4)})`) fail(`el estado de la llave dice «${estadoVen}»`);
+    if (!barra().includes('Venice: conectada') || !barra().includes('Billetera: al día')) fail(`la barra dice «${barra()}»`);
+    modal()?.querySelector('.rad-modal-actions .rad-button')?.click();
+    await until(() => !document.querySelector('.rad-overlays .kr-ajustes'), 2500);
+  }
+
+  /* 6. Lo leído llega al Resumen: el saldo, el staking según Venice y el consumo sincronizado. */
+  await ir('resumen');
+  if (tile('saldo') !== 'USD 4,25') fail(`la tarjeta de saldo dice «${tile('saldo')}»`);
+  const detalleStaking = shown(vista('resumen').querySelector('.kr-tile[data-k="staking"] .kr-tile-d'));
+  if (!detalleStaking.includes('Venice')) fail(`el staking no dice que viene de Venice: «${detalleStaking}»`);
+  const consumoRes = filas(vista('resumen').querySelectorAll('.kr-tabla')[1]);
+  if (!consumoRes.some((f) => f.textContent.includes('API de Venice'))) fail('el consumo del Resumen no muestra lo que trajo Venice');
+  data.barra = barra();
+  // El detalle de cada tarjeta va DEBAJO del valor.
+  for (const t of vista('resumen').querySelectorAll('.kr-tile')) {
+    const v = t.querySelector('.kr-tile-v').getBoundingClientRect();
+    const d = t.querySelector('.kr-tile-d').getBoundingClientRect();
+    if (d.top < v.bottom - 1) fail(`tarjeta ${t.dataset.k}: el detalle no quedó debajo del valor (${JSON.stringify({ v: [v.top, v.bottom, v.left, v.right], d: [d.top, d.bottom, d.left, d.right] })}, ${t.innerHTML.slice(0, 400)})`);
+  }
+  revisarSueltas('pasada 1');
+  revisarDesbordes(vista('resumen'), 'Resumen con Venice');
+}
+
+if (PASADA === 2) {
+  /* Lo de la primera sigue, y lo que escribe otro entra solo. */
+  if (estado.venice().estado !== 'lista') fail(`la llave no sobrevivió al reabrir: ${estado.venice().estado}`);
+  if (!estado.billetera().configurada) fail('la dirección no sobrevivió al reabrir');
+  if (!(await until(() => estado.tablas().registro.some((x) => x.concepto === 'De afuera'), 15000))) fail('el aporte que escribió otro no apareció solo');
+  else {
+    await until(() => !estado.cargando('venice') && !estado.cargando('precios'), 8000);
+    await settle();
+    const tile = shown(vista('resumen').querySelector('.kr-tile[data-k="cripto"] .kr-tile-v'));
+    if (tile !== '$ 76.234') fail(`la tarjeta de cripto no sumó el de afuera: «${tile}»`);
+  }
+  revisarSueltas('pasada 2');
+}
+
+return { failures, data };
