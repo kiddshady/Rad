@@ -69,6 +69,15 @@ const ARG_MAX = 1500;
 const IMAGENES_MAX = 4;
 const ESPERA_MODELOS_MS = 8000;
 
+// En una llamada de voz, el registro de las tools de los turnos anteriores
+// lleva el principio de lo que devolvió cada una (1.41.1). Sin eso, Haiku 5.5
+// releyó «el aire está a 18 °C», no encontró el dato al lado de la tool y se
+// desdijo dos veces de algo que era cierto (llamada del 03/12/2026), aunque la
+// nota de la llamada le pide que no lo haga. Una llamada es corta y sus tools
+// devuelven poco (HomeDeck: una línea de estado), así que cuesta poco. En el
+// chat escrito sigue sin viajar: ahí los resultados son archivos enteros.
+const RESULTADO_LLAMADA = 300;
+
 function limpiar(pedido) {
   const { id, chat = '', agente = '', proveedor = 'anthropic', modelo, instrucciones, mensajes, tools = [], modo = 'manual', memoria = false, glosario = false, carpeta = '', voz = false, telegram = '', telefono = false } = pedido ?? {};
   if (typeof id !== 'string' || !id) throw new Error('[blackcode] el pedido no trae id');
@@ -100,7 +109,9 @@ function limpiar(pedido) {
           Array.isArray(d.entradas) && d.entradas.length ? `edited from ${d.entradas.filter((x) => typeof x === 'string').slice(0, 8).map((x) => x.slice(0, 200)).join(', ')}` : '',
           d.visto === true ? 'you looked at it' : 'you did not look at it',
         ].filter(Boolean) : [];
-        return { role: 'tool', tool: m.tool, content: corto(d?.prompt, 2000) || String(m.texto ?? ''), status: m.estado, ...(facts.length ? { facts } : {}), ...(saved.length ? { saved } : {}) };
+        const devolvio = telefono === true && typeof m.salida === 'string' ? m.salida.replace(/\s+/g, ' ').trim() : '';
+        const result = devolvio.length > RESULTADO_LLAMADA ? `${devolvio.slice(0, RESULTADO_LLAMADA)}…` : devolvio;
+        return { role: 'tool', tool: m.tool, content: corto(d?.prompt, 2000) || String(m.texto ?? ''), status: m.estado, ...(facts.length ? { facts } : {}), ...(saved.length ? { saved } : {}), ...(result ? { result } : {}) };
       }
       const images = imagenesDe(m);
       // (`t`: cuándo se mandó. Solo en los del usuario: ver hora.cjs)

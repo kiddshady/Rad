@@ -112,6 +112,8 @@ function respuesta({ proveedor, modelo, instrucciones, mensajes, horas }, system
   const delGlosario = glosario ? (glosario[1].match(/^- \*\*/gm) ?? []).length : 0;
   const ultimo = mensajes.at(-1)?.texto ?? '';
   if (ultimo.startsWith('MATH')) return FORMULAS;
+  // …y cuántos pasos del registro de tools traen lo que devolvieron (solo en una llamada de voz)
+  const devueltos = mensajes.reduce((n, m) => n + (m.rol === 'user' && typeof m.texto === 'string' && m.texto.includes('<tools_ran>') ? (m.texto.match(/ · returned: /g) ?? []).length : 0), 0);
   return [
     `## Simulated answer`,
     ``,
@@ -126,6 +128,7 @@ function respuesta({ proveedor, modelo, instrucciones, mensajes, horas }, system
     // (solo si hay algo: una memoria vacía no suma un renglón, que el humo los cuenta)
     ...(conCore || recuerdos ? [`- memory: core ${conCore ? 'yes' : 'no'}, ${recuerdos} ${recuerdos === 1 ? 'entry' : 'entries'}`] : []),
     ...(skills ? [`- skills in the list: ${skills}`] : []),
+    ...(devueltos ? [`- tool results in the record: ${devueltos}`] : []),
     ...(glosario ? [`- user glossary: ${delGlosario} ${delGlosario === 1 ? 'entry' : 'entries'}`] : []),
     // (solo si el último mensaje las trae: el humo cuenta estos renglones)
     ...(mensajes.at(-1)?.imagenes?.length ? [`- images in the last message: ${mensajes.at(-1).imagenes.length}`] : []),

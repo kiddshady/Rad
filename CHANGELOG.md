@@ -1,5 +1,27 @@
 # Changelog
 
+## BlackCode 1.41.1 (2026-12-03): lo raro de una llamada con Haiku
+
+De una llamada con Zac en Haiku 5.5 (el modelo de Settings › Calls): el aire, las
+luces al 20 % y el aire a 24 anduvieron, pero el agente hablaba de más.
+
+- **Ya no se desdice de lo que era cierto.** Dos veces dijo «antes te di
+  detalles que no verifiqué» del aire a 18 °C y de las luces, que sí había
+  leído. El registro de las tools de turnos anteriores decía qué corrió, no qué
+  devolvió: Haiku releía su frase, no encontraba el dato al lado y concluía que
+  lo había inventado. Ahora, en una llamada, cada paso del registro lleva el
+  principio de lo que devolvió (`returned: Estado AC: encendido, 18°C…`, hasta
+  300 caracteres). En el chat escrito sigue como estaba.
+- **Un «...» no es un pedido.** ElevenLabs manda un turno de solo puntos cuando
+  del otro lado hubo silencio, y Zac lo tomó como pie para re-chequear el aire.
+  Ese turno ya no va al modelo: se contesta «¿Seguís ahí?» y el chat no cambia.
+- **Después de colgar no se dice nada más.** Se despidió, pidió `hang_up` y
+  escribió «Ya me despedí antes de colgar, así que no hace falta nada más», que
+  se oyó antes del corte. Si ya había dicho algo antes de colgar, lo que
+  escriba después queda en el chat pero no va a la voz.
+- Humo: el registro de una llamada trae lo devuelto, el silencio recibe «¿Seguís
+  ahí?» sin tocar el chat, y lo escrito después de colgar no se dice.
+
 ## Krums 0.2.1 (2026-12-03): por qué Venice rechaza la llave
 
 - **Un 401 de Venice ya no dice siempre «rechazó la API key».** Venice tiene

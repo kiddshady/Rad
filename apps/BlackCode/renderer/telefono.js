@@ -37,6 +37,14 @@ const UN_SEGUNDO = 'Dale, un segundo.';
 // quedan.
 const NO_SE_DICE = /[\p{Extended_Pictographic}\u{FE0F}\u{FE0E}\u{200D}\u{20E3}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\uD800-\uDFFF]/gu;
 
+// Un turno que llega solo con puntos («...») no es algo que se dijo:
+// ElevenLabs lo manda cuando del otro lado hubo silencio (o un ruido sin
+// palabras). Haiku 5.5 lo tomó como pedido y se puso a re-chequear el aire y a
+// desdecirse (llamada del 03/12/2026). No va al modelo: se contesta esto, y el
+// chat no cambia.
+const SOLO_SILENCIO = /^[\s.…·]+$/u;
+const SEGUIS_AHI = '¿Seguís ahí?';
+
 const elAgente = (id) => datos.agente(id) ?? datos.listaAgentes()[0];
 const tramo = (turno, texto) => window.rad.invoke('telefono:tramo', { turno, texto }).catch(() => {});
 const fin = (turno, extra = {}) => window.rad.invoke('telefono:fin', { turno, ...extra }).catch(() => {});
@@ -77,6 +85,7 @@ const corrioTool = async (chatId) => (await toolsDelTurno(chatId)).length > 0;
 export function montarTelefono() {
   window.rad.on('telefono:turno', (t) => {
     if (!t || typeof t.id !== 'string' || typeof t.texto !== 'string' || !t.texto.trim()) return;
+    if (SOLO_SILENCIO.test(t.texto)) { marca(t.id, 'silencio'); fin(t.id, { texto: SEGUIS_AHI }); return; }
     cola.push({ id: t.id, texto: t.texto.trim(), conversacion: String(t.conversacion ?? ''), agente: String(t.agente ?? ''), modelo: typeof t.modelo === 'string' ? t.modelo : '', proveedor: typeof t.proveedor === 'string' ? t.proveedor : '' });
     atender();
   });
@@ -99,6 +108,8 @@ export function montarTelefono() {
   datos.on('texto', ({ chat, mensaje }) => {
     const e = enCurso.get(chat);
     if (!e || !mensaje || typeof mensaje.texto !== 'string') return;
+    // (después de colgar, si ya se había dicho algo, no se dice nada más: ver 'tool-pedida')
+    if (e.colgoTras && mensaje.id !== e.colgoTras) return;
     const ya = e.enviado.get(mensaje.id) ?? 0;
     let nuevo = mensaje.texto.slice(ya);
     if (!nuevo) return;
@@ -123,7 +134,12 @@ export function montarTelefono() {
     const e = enCurso.get(chat);
     if (!e) return;
     marca(e.turno, `tool:${tool}`);
-    if (tool === 'hang_up') return;
+    // Colgó después de decir algo (la despedida): lo que escriba en otro
+    // mensaje después ya no va a la voz. El resultado de hang_up le pide que no
+    // escriba nada más, y Haiku 5.5 igual escribió «Ya me despedí antes de
+    // colgar, así que no hace falta nada más», que se oyó antes del corte
+    // (03/12/2026). Si colgó sin decir nada, la despedida de después sí va.
+    if (tool === 'hang_up') { if (e.dijo && e.ultimo) e.colgoTras = e.ultimo; return; }
     if (!e.dijo) {
       if (e.relleno) return;
       e.relleno = true;

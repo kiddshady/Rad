@@ -177,7 +177,7 @@ function traceLines(rows, compact) {
     // (`saved`: los archivos que dejó la llamada —las imágenes de
     // generate_image—. El resultado no viaja entre turnos, pero DÓNDE quedó lo
     // que se hizo es justo lo que el turno siguiente necesita para seguir.)
-    : `${p.i + 1}. ${neutralize(p.r.tool)}(${neutralize(p.r.content || '')}) -> ${st(p.r)}${Array.isArray(p.r.facts) && p.r.facts.length ? ` · ${p.r.facts.map(neutralize).join(' · ')}` : ''}${Array.isArray(p.r.saved) && p.r.saved.length ? ` · saved: ${p.r.saved.map(neutralize).join(', ')}` : ''}`)).join('\n');
+    : `${p.i + 1}. ${neutralize(p.r.tool)}(${neutralize(p.r.content || '')}) -> ${st(p.r)}${Array.isArray(p.r.facts) && p.r.facts.length ? ` · ${p.r.facts.map(neutralize).join(' · ')}` : ''}${Array.isArray(p.r.saved) && p.r.saved.length ? ` · saved: ${p.r.saved.map(neutralize).join(', ')}` : ''}${typeof p.r.result === 'string' && p.r.result ? ` · returned: ${neutralize(p.r.result)}` : ''}`)).join('\n');
 }
 
 function toolsRanBlock(rows, compact, sinRespuesta = false) {
@@ -201,7 +201,11 @@ function toolsRanBlock(rows, compact, sinRespuesta = false) {
     // lee su respuesta anterior (que citaba una ruta, un tamaño), busca eso
     // en el registro, no lo encuentra y concluye que lo inventó: Opus 5.5 se
     // retractó de una ruta que era cierta (Fran, 25/11/2026).
-    + ' It lists each call and how it ended, not what it returned: you saw every result at the time, and it is not repeated here.'
+    + (!compact && rows.some((r) => typeof r.result === 'string' && r.result)
+      // (en una llamada de voz cada paso trae el principio de lo que devolvió,
+      // 1.41.1: ver RESULTADO_LLAMADA en main/chat.cjs)
+      ? ' It lists each call, how it ended and the start of what it returned (after `returned:`): you saw every full result at the time, and what you said from it was based on that.'
+      : ' It lists each call and how it ended, not what it returned: you saw every result at the time, and it is not repeated here.')
     + `${bloqueadas}\n`
     + traceLines(rows, compact) + '\n</tools_ran>';
 }

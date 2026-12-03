@@ -7157,14 +7157,42 @@ await go('ajustes', 'about');
     charla.push(pide, r.texto);
   }
 
+  // En una llamada, el registro de las tools de antes trae el principio de lo
+  // que devolvió cada una (1.41.1: sin eso, Haiku se desdecía de lo que había
+  // dicho con esos datos).
+  {
+    const r = await pedirF({ conversacion: ses.conversacion, clave: ses.clave, charla: [...charla, 'Y eso?'] });
+    await quietoF(chatF?.id);
+    const n = Number(/- tool results in the record: (\d+)/.exec(r.texto)?.[1] ?? 0);
+    if (!(n >= 1)) fail('telefono: el registro de las tools de antes no trae lo que devolvieron: ' + r.texto.slice(0, 400));
+    charla.push('Y eso?', r.texto);
+  }
+
+  // Un turno de solo puntos («...», silencio del otro lado) no va al modelo:
+  // se contesta «¿Seguís ahí?» y el chat no cambia (1.41.1).
+  {
+    const antes = (await hiloF(chatF?.id)).length;
+    const r = await pedirF({ conversacion: ses.conversacion, clave: ses.clave, charla: [...charla, '...'] });
+    await sleep(300);
+    await quietoF(chatF?.id);
+    if (r.texto !== '¿Seguís ahí?' || r.fin !== 'stop') fail('telefono: un turno de silencio no recibió «¿Seguís ahí?»: ' + JSON.stringify({ texto: r.texto.slice(0, 200), fin: r.fin }));
+    if ((await hiloF(chatF?.id)).length !== antes) fail('telefono: un turno de silencio llegó al chat (y al modelo)');
+    charla.push('...', r.texto);
+  }
+
   // Colgar lo decide el agente con su tool hang_up (en una llamada no hay frase de cierre): ElevenLabs recibe end_call.
+  // Si dijo algo antes de colgar, lo que escribe después queda en el chat pero
+  // no se dice (1.41.1: Haiku narró «ya me despedí» y se oyó antes del corte).
   {
     const pide = 'TOOLS: [{"name":"hang_up","args":{}}]';
     const r = await pedirF({ conversacion: ses.conversacion, clave: ses.clave, charla: [...charla, pide] });
     await quietoF(chatF?.id);
-    const fila = (await hiloF(chatF?.id)).filter((m) => m.rol === 'tool').at(-1);
+    const hilo = await hiloF(chatF?.id);
+    const fila = hilo.filter((m) => m.rol === 'tool').at(-1);
     if (fila?.tool !== 'hang_up' || fila.estado !== 'ok') fail('telefono: el agente no pudo usar hang_up en la llamada: ' + JSON.stringify(fila));
     if (r.toolCalls[0]?.name !== 'end_call' || r.fin !== 'tool_calls') fail('telefono: con hang_up no se le pidió end_call a ElevenLabs: ' + JSON.stringify(r).slice(0, 300));
+    if (!r.texto.includes('Round 1') || r.texto.includes('Tool run')) fail('telefono: después de colgar se dijo lo que escribió el agente: ' + JSON.stringify(r.texto.slice(0, 300)));
+    if (!hilo.at(-1)?.texto?.includes('Tool run')) fail('telefono: lo que escribió después de colgar no quedó en el chat');
     charla.push(pide, r.texto);
   }
 

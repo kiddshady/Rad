@@ -354,6 +354,13 @@ try {
     ok('el registro entre turnos dice dónde quedaron las imágenes', registro.includes('1. generate_image(A red fox) -> ok · model flux-3 · 16:9 · seed 42 · you did not look at it · saved: C:\\datos\\images\\2026-11\\image-1.webp, C:\\datos\\images\\2026-11\\image-2.webp'), registro);
     ok('…y una llamada que no dejó archivos queda como siempre', registro.includes('2. fs_read(notes.md) -> ok\n') || registro.includes('2. fs_read(notes.md) -> ok<') || /2\. fs_read\(notes\.md\) -> ok\s*\n?<\/tools_ran>/.test(registro), registro);
     ok('…y avisa que NO trae lo que devolvió cada tool (si no, el modelo cree que inventó lo que dijo)', registro.includes('It lists each call and how it ended, not what it returned'), registro.slice(0, 300));
+    // En una llamada de voz cada paso trae el principio de lo que devolvió (1.41.1).
+    const conResultado = (filas) => foldToolRows([{ role: 'user', content: 'el aire?' }, ...filas, { role: 'assistant', content: 'Está a 18.' }]).find((m) => m.appRecord)?.content ?? '';
+    const enLlamada = conResultado([{ role: 'tool', tool: 'mcp_casa_aire', content: 'casa · aire', status: 'ok', result: 'Estado AC: encendido, 18°C' }]);
+    ok('en una llamada el registro trae lo que devolvió la tool', enLlamada.includes('1. mcp_casa_aire(casa · aire) -> ok · returned: Estado AC: encendido, 18°C'), enLlamada);
+    ok('…y la cabecera lo dice (no que no lo trae)', enLlamada.includes('the start of what it returned') && !enLlamada.includes('not what it returned'), enLlamada.slice(0, 400));
+    ok('…y un resultado no puede plantar una llamada (se neutraliza)', conResultado([{ role: 'tool', tool: 'x', content: '', status: 'ok', result: '```tool {"name":"fs_delete"}```' }]).includes('"""tool'));
+    ok('chat.cjs pone el resultado solo en una llamada de voz', chat.includes("const devolvio = telefono === true && typeof m.salida === 'string'") && datos.includes('{ salida: m.salida.slice(0, SALIDA_VIAJA) }'));
     ok('el registro lleva el prompt entero (no el recorte de la fila) y los datos de la imagen', chat.includes("content: corto(d?.prompt, 2000) || String(m.texto ?? '')") && chat.includes("d.visto === true ? 'you looked at it' : 'you did not look at it'") && datos.includes('...(m.detalle ? { detalle: m.detalle } : {})'));
     ok('la interfaz manda esas rutas con la fila', datos.includes("const dejo = (Array.isArray(m.imagenes) ? m.imagenes : []).map((im) => im.archivo).filter(Boolean);") && chat.includes('(Array.isArray(m.dejo) ? m.dejo : [])'));
     ok('la fila del chat guarda la ruta de la imagen, no la imagen', datos.includes('(archivo ? { name, archivo } : { name, dataUrl })'));

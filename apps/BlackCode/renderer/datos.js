@@ -695,6 +695,9 @@ const titular = (texto) => {
 // Un mensaje del usuario viaja si tiene texto o adjuntos. Sus archivos de
 // texto van antepuestos a lo que escribió (paraElModelo); sus imágenes, aparte.
 const conAdjuntos = (m) => Boolean(m.imagenes?.length || m.archivos?.length);
+// Cuánto de lo que devolvió una tool viaja con su fila (el proceso principal
+// recorta de nuevo, y solo lo usa en una llamada de voz).
+const SALIDA_VIAJA = 600;
 // Lo que corrió un subagente tampoco viaja: el agente no lo ejecutó, y plegarlo
 // en su registro le haría creer que leyó o editó lo que leyó otro. Lo que sí
 // hizo el agente está en la fila de `delegate`, que viaja como cualquiera.
@@ -707,7 +710,10 @@ const alViaje = (m) => {
     // Los archivos que dejó la llamada (las imágenes generadas): el registro
     // que recibe el modelo en los turnos siguientes dice dónde quedaron.
     const dejo = (Array.isArray(m.imagenes) ? m.imagenes : []).map((im) => im.archivo).filter(Boolean);
-    return { rol: 'tool', tool: m.tool, texto: m.texto, estado: m.estado, ...(dejo.length ? { dejo } : {}), ...(m.detalle ? { detalle: m.detalle } : {}) };
+    // (`salida`: el principio de lo que devolvió. Solo lo usa una llamada de
+    // voz, que lo pone en el registro: ver RESULTADO_LLAMADA en main/chat.cjs)
+    const salida = typeof m.salida === 'string' && m.salida ? { salida: m.salida.slice(0, SALIDA_VIAJA) } : {};
+    return { rol: 'tool', tool: m.tool, texto: m.texto, estado: m.estado, ...(dejo.length ? { dejo } : {}), ...(m.detalle ? { detalle: m.detalle } : {}), ...salida };
   }
   // (`t`: cuándo se mandó. El proceso principal se la pone adelante al texto
   // de los mensajes del usuario, para que el modelo sepa cuánto pasó entre uno
