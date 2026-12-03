@@ -4969,7 +4969,7 @@ else {
         if (!marca || !hv || !/^\d{2}:\d{2}$/.test(horaV.textContent) || !(marca.right <= hv.left) || Math.abs((marca.top + marca.bottom) / 2 - (hv.top + hv.bottom) / 2) > 3) fail('voz: lo dicho no lleva su hora al lado de la marca: «' + horaV?.textContent + '»');
         if (!/time on the last message: \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(1 of 1/.test(msgs()[1]?.textContent ?? '')) fail('voz: al agente no le llegó la hora de lo que se dijo');
       }
-      if (!dicho?.querySelector('.dm-msg-voz') || !dicho.querySelector('.dm-msg-voz svg') || !dicho.querySelector('.dm-msg-voz').textContent.includes('Said to the Atom Echo') || msgs()[1]?.querySelector('.dm-msg-voz')) fail('voz: el mensaje dicho no lleva su marca de micrófono (o la lleva la respuesta)');
+      if (!dicho?.querySelector('.dm-msg-voz') || !dicho.querySelector('.dm-msg-voz svg') || !dicho.querySelector('.dm-msg-voz').textContent.includes('Said into the mic') || msgs()[1]?.querySelector('.dm-msg-voz')) fail('voz: el mensaje dicho no lleva su marca de micrófono (o la lleva la respuesta)');
       // El chat de voz está en el grupo «Channels», al fondo de la lista: flecha, ícono y nombre, con su tacho y sin contador.
       const grupo = chatView.querySelector('[data-grupo="canales"]');
       const cabeza = grupo.querySelector('[data-accion="canales"]');

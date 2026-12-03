@@ -88,7 +88,7 @@ export function montarChat(el, { router }) {
   const lista = h('div', 'dm-chats rad-scroll');
   wireScroll(lista);
   // Adentro: los chats de siempre y, al fondo de todo, el grupo de los canales
-  // (lo que entró solo: lo dicho al Atom Echo). El grupo se pliega, y no ocupa
+  // (lo que entró solo: lo dicho al micrófono, Telegram, las llamadas). El grupo se pliega, y no ocupa
   // lugar mientras no hay ninguno.
   // Arriba de todo, los chats fijados, en su grupo «Pinned»; los demás quedan
   // debajo, con el rótulo «Recent». Los dos se pliegan. Sin ninguno fijado no
@@ -111,8 +111,9 @@ export function montarChat(el, { router }) {
   const comunes = rec.lista;
   // Adentro de Channels, un subgrupo por tipo (Fran lo eligió en su maqueta
   // llamada-ui.html, 29/11/2026: «jerarquiza al mismo nivel channels con
-  // recent»): lo dicho al Atom Echo o a la webcam, lo de Telegram y las
-  // llamadas. Cada uno se pliega, y no ocupa lugar mientras está vacío.
+  // recent»): lo dicho al micrófono (el Atom Echo o uno de la PC, como la
+  // webcam), lo de Telegram y las llamadas. Cada uno se pliega, y no ocupa
+  // lugar mientras está vacío.
   const SUBCANALES = [
     // (Voice con la onda de Settings › Voice: pedido de Fran; el de Channels sigue con las ondas)
     { id: 'voz', nombre: 'Voice', icono: 'onda', es: (c) => c.voz === true },
@@ -124,7 +125,7 @@ export function montarChat(el, { router }) {
     seccion.inert = true;
     return { ...t, ...g, seccion };
   });
-  const canalesCabeza = h('button', 'dm-canales-cabeza', { type: 'button', 'aria-expanded': 'true', 'data-accion': 'canales', 'data-rad-tip': 'What came in from the Atom Echo, Telegram and calls, and the answers' },
+  const canalesCabeza = h('button', 'dm-canales-cabeza', { type: 'button', 'aria-expanded': 'true', 'data-accion': 'canales', 'data-rad-tip': 'What came in by mic, Telegram and calls, and the answers' },
     icono('chevron', 'dm-canales-chev'), icono('canal'), h('span', 'dm-canales-nombre', {}, 'Channels'));
   const canalesBorrar = h('button', 'rad-iconbutton dm-canales-borrar', { type: 'button', 'aria-label': 'Delete all channel chats', 'data-rad-tip': 'Delete all', 'data-accion': 'canales-borrar' }, icono('tacho'));
   const canalesCaja = h('div', 'dm-canales-caja', { 'data-abierto': '' }, h('div', 'dm-canales-in', {}, ...SUBCANALES.map((t) => t.seccion)));
@@ -590,7 +591,7 @@ export function montarChat(el, { router }) {
     if (!suyos.length) return;
     const si = await confirm({
       title: suyos.length === 1 ? 'Delete the channel chat?' : `Delete the ${suyos.length} channel chats?`,
-      text: `What you said to the Atom Echo and wrote on Telegram to ${a.nombre}, and its answers. This can’t be undone.`,
+      text: `What you told ${a.nombre} by mic, on Telegram and on calls, and its answers. This can’t be undone.`,
       confirmLabel: 'Delete',
       danger: true,
     });
@@ -631,7 +632,7 @@ export function montarChat(el, { router }) {
     // Whisper entendió, y conviene verlo) y la hora en que se mandó.
     if (m.rol === 'user') {
       const meta = h('div', 'dm-msg-meta');
-      if (m.voz) meta.append(h('span', 'dm-msg-voz', {}, icono('canal'), 'Said to the Atom Echo'));
+      if (m.voz) meta.append(h('span', 'dm-msg-voz', {}, icono('canal'), 'Said into the mic'));
       // (de Telegram: escrito, o un audio que pasó por Whisper)
       else if (m.canal === 'telegram') meta.append(h('span', 'dm-msg-voz', {}, icono('avion'), m.audio ? 'Voice message on Telegram' : 'Sent from Telegram'));
       // (de una llamada de voz: es lo que entendió ElevenLabs)
