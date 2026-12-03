@@ -16,5 +16,4 @@ export const ICONOS = {
   editar: svg('<path d="M10.6 3.2l2.2 2.2-7 7H3.6v-2.2z"/><path d="M9.2 4.6l2.2 2.2"/>'),
   duplicar: svg('<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><path d="M6 13h5.4c.9 0 1.6-.7 1.6-1.6V6"/>'),
   actualizar: svg('<path d="M12.6 6.2A4.8 4.8 0 0 0 3.6 6M3.4 9.8a4.8 4.8 0 0 0 9 .2"/><path d="M12.8 3.4v2.9H9.9M3.2 12.6V9.7h2.9"/>'),
-  carpeta: svg('<path d="M2.5 4.5c0-.6.4-1 1-1h3l1.5 1.5h4.5c.6 0 1 .4 1 1v6c0 .6-.4 1-1 1h-9c-.6 0-1-.4-1-1z"/>'),
 };

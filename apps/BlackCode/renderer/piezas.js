@@ -107,15 +107,13 @@ export const ICONOS = {
   // trazo fino. El de antes era una forma cerrada que en chico parecía una
   // mancha rellena: Fran, 29/11/2026)
   // Relleno, como lo pidió Fran al verlo (el mismo tubo, lleno: se lee mejor
-  // sobre el rojo del botón). El de trazo queda como `colgarTrazo`, para usar
-  // en otra cosa.
+  // sobre el rojo del botón).
   // Simétrico (30/11/2026, elegido por Fran en S:\mockups\BlackCode\tubo-colgar.html):
   // el tubo de `llamada` tiene las puntas distintas (cortes de 2,82 y 4,03) y el
   // arco de adentro con otro centro que el de afuera, y girado se veía torcido.
   // Este es la punta fina espejada sobre la otra, con los dos arcos concéntricos,
   // y bajado 0,81 para que quede en el centro del botón.
   colgar: svg('<path transform="translate(0 .81) rotate(135 8 8)" fill="currentColor" d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3A7.15 7.15 0 0 1 5.4 6.4l1.3-1.3z"/>'),
-  colgarTrazo: svg('<path transform="translate(0 .81) rotate(135 8 8)" d="M5.6 2.5H3.9a1.4 1.4 0 0 0-1.4 1.5 9.6 9.6 0 0 0 9.5 9.5 1.4 1.4 0 0 0 1.5-1.4v-1.7l-2.6-1.1-1.3 1.3A7.15 7.15 0 0 1 5.4 6.4l1.3-1.3z"/>'),
   externo: svg('<path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/>'),
   candado: svg('<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>'),
   // la terminal: una ventana con su prompt
@@ -136,7 +134,6 @@ export const ICONOS = {
   cuaderno: svg('<g transform="scale(.6667)" stroke-width="2.25"><rect x="6" y="3" width="14" height="18" rx="2"/><path d="M4 7h4M4 12h4M4 17h4"/><path d="M11 8h5M11 12h5M11 16h3"/></g>'),
   sueltas: svg('<g transform="scale(.6667)" stroke-width="2.25"><mask id="dm-mascara-sueltas" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28"><rect x="-2" y="-2" width="28" height="28" fill="white" stroke="none"/><rect x="10" y="4" width="11" height="14" rx="1.5" transform="rotate(7 15.5 11)" fill="black" stroke="none"/></mask><g mask="url(#dm-mascara-sueltas)"><rect x="3" y="6" width="11" height="14" rx="1.5" transform="rotate(-9 8.5 13)"/></g><rect x="10" y="4" width="11" height="14" rx="1.5" transform="rotate(7 15.5 11)"/><path d="M13.6 8.4l4 .5M13.2 11.5l3 .4"/></g>'),
   codigo: svg('<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>'),
-  biblioteca: svg('<path d="M3 2.75v10.5M6 4.75v8.5M9 3.5v9.75l4-1-1.75-9z"/>'),
   // una tool: una llave fija
   tool: svg('<path d="M10.2 2.6a3.4 3.4 0 0 0-3 4.9L2.6 12.1a1 1 0 0 0 0 1.4l.1.1a1 1 0 0 0 1.4 0l4.6-4.6a3.4 3.4 0 0 0 4.8-3.7l-2 2-1.9-.5-.5-1.9 2-2a3.4 3.4 0 0 0-.9-.3z"/>'),
 };

@@ -15,10 +15,6 @@ export const ICONOS = {
   actualizar: s('<path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16.5 3.5v3.5H13"/>'),
   carpeta: s('<path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.5l1.5 2h7a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z"/>'),
   mas: s('<path d="M10 4.5v11M4.5 10h11"/>'),
-  borrar: s('<path d="M3.5 5.5h13M8 5.5V3.5h4v2M5.5 5.5l.8 11h7.4l.8-11"/>'),
-  llave: s('<circle cx="6.5" cy="13.5" r="3"/><path d="M8.7 11.3 16 4M13.5 6.5l2 2M11.5 8.5l1.5 1.5"/>'),
-  billetera: s('<rect x="2.5" y="5" width="15" height="11" rx="2"/><path d="M2.5 8.5h15"/><circle cx="13.5" cy="12.25" r=".9"/>'),
-  externo: s('<path d="M11 3.5h5.5V9M16.5 3.5 9 11"/><path d="M14.5 12v3a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5h3"/>'),
 };
 
 export function icono(nombre) {
