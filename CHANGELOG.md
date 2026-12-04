@@ -1,5 +1,45 @@
 # Changelog
 
+## BlackCode 1.45.0 (2026-12-04): exportar un chat para analizarlo
+
+El botón de exportar de la cabecera ahora abre un menú con tres salidas:
+
+- **Report (.html).** Un informe de un solo archivo que se abre en cualquier
+  navegador, oscuro, con Inter y Roboto Mono adentro (se ve igual sin la app).
+  Arriba, un resumen: turnos, llamadas a tools (por estado y por tool, con su
+  tiempo), errores, turnos que no terminaron bien, tiempo medio y máximo de
+  respuesta y lo que duró el chat. Después el contexto: el agente, su
+  proveedor y modelo, los modelos que se usaron en el chat, sus instrucciones,
+  las tools prendidas por grupo, memoria, glosario, el modo de aprobación, el
+  buscador, los subagentes y la carpeta de trabajo. Y la conversación por
+  turnos, con la hora, cuánto tardó y cómo terminó cada uno; el markdown de
+  las respuestas sale con el mismo pintor del chat (las fórmulas, en MathML);
+  cada tool es un desplegable con su etiqueta, sus argumentos, lo que devolvió
+  y sus imágenes, y las de un subagente cuelgan de su `delegate`. «Expand all»
+  y «Collapse all» abren y cierran todas.
+- **Markdown for analysis (.md).** Lo mismo en texto, pensado para pasárselo a
+  Claude y sacar conclusiones de una prueba: el texto de cada mensaje va tal
+  cual se guardó, en un bloque cercado (un título del modelo no se confunde con
+  la estructura, y la cerca siempre es más larga que las comillas de adentro).
+  Se guarda como `Título (analysis).md`, para no pisar al limpio.
+- **Conversation only (.md).** El de la 1.9.0, sin cambios.
+
+Para que esto sirva, **las filas de tools ahora guardan sus argumentos**
+(el JSON de lo que se pidió, después de resolver las rutas, con tope de 4000
+caracteres). Lo que parece una clave sale tapado: un campo que se llama como
+una contraseña o un token, la contraseña de una URL y un `password=` de una
+cadena de conexión. Los argumentos no viajan al modelo. Las llamadas de antes
+de esta versión no los tienen, y los informes lo dicen.
+
+Lo que los informes no pueden traer, y avisan: lo que pensó el modelo (no se
+guarda), lo que devolvió una tool más allá de su principio (se guardan 600
+caracteres) y la configuración del agente de cuando corrió el chat (es la de
+ahora; el modelo de cada turno sí quedó guardado con el turno).
+
+- El test de exportar suma el análisis, los dos informes, las cercas y el
+  escapado; el humo exporta en los tres formatos y mira los archivos, y que
+  las filas de tools hayan guardado sus argumentos.
+
 ## BlackCode 1.44.3 (2026-12-04): Voice, Telegram y Calls se pliegan con fundido
 
 - **Los tres subgrupos de Channels se abren y se cierran como Channels.** Al

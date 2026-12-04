@@ -4157,12 +4157,22 @@ else {
       if (!tramo || !se(tramo) || !se(tramo.querySelector('.dm-msg-quien')) || se(tramo.querySelector('.dm-msg-cuerpo'))) fail('nombres: un primer tramo vacío no deja ver el nombre sobre las tools');
       tramo?.removeAttribute('data-vacio');
     }
-    // Exportar: el botón de la cabecera guarda el .md (en el humo, sin diálogo).
+    // Exportar: el botón de la cabecera abre un menú con tres salidas (1.45.0)
+    // y cada una guarda su archivo (en el humo, sin diálogo; smoke-blackcode.mjs
+    // mira lo que quedó en el disco).
     const exportar = chatView.querySelector('.dm-conv-cabeza [data-accion="exportar"]');
     if (!exportar) fail('exportar: no está el botón en la cabecera');
-    exportar?.click();
-    await until(() => [...document.querySelectorAll('.rad-toast')].some((n) => !n.hasAttribute('data-rad-leaving') && n.textContent.includes('Chat exported')), 4000);
-    if (![...document.querySelectorAll('.rad-toast')].some((n) => n.textContent.includes('Chat exported'))) fail('exportar: el botón no exportó el chat: ' + [...document.querySelectorAll('.rad-toast')].map((n) => n.textContent).join(' | '));
+    const exportados = () => [...document.querySelectorAll('.rad-toast')].filter((n) => n.textContent.includes('Chat exported')).length;
+    for (const rotulo of ['Report (.html)', 'Markdown for analysis (.md)', 'Conversation only (.md)']) {
+      const antes = exportados();
+      exportar?.click();
+      await until(() => menus().length, 2000);
+      if (!menus().length) { fail('exportar: el botón no abre su menú'); break; }
+      enIngles('con el menú de exportar');
+      if (!(await pick(rotulo))) break;
+      await until(() => exportados() > antes, 8000);
+      if (exportados() <= antes) fail(`exportar: «${rotulo}» no exportó el chat: ` + [...document.querySelectorAll('.rad-toast')].map((n) => n.textContent).join(' | '));
+    }
     enIngles('con el chat exportado');
     // Vacío, «You» (y queda así: la pasada 2 no espera un nombre).
     datosQ.ponerNombreUsuario('');
@@ -6292,6 +6302,21 @@ else {
     await until(() => !datosM.respondiendo(chatW.id), 20000);
     await settle();
     if (!String((await filasDe()).at(-1)?.salida).includes('allowed.txt:1')) fail('code_search: con regex=true no encontró lo que estaba: ' + JSON.stringify((await filasDe()).at(-1)?.salida).slice(0, 200));
+    // La fila guarda los argumentos de la llamada (1.45.0, para el export que
+    // se analiza), y lo que parece una clave sale tapado.
+    {
+      let args = null;
+      try { args = JSON.parse((await filasDe()).at(-1)?.args ?? 'null'); } catch {}
+      if (args?.pattern !== 'next|door' || args?.regex !== true) fail('exportar: la fila de la tool no guardó sus argumentos: ' + JSON.stringify((await filasDe()).at(-1)).slice(0, 240));
+    }
+    await mandar('TOOLS: [{"name":"code_search","args":{"mode":"content","pattern":"nada","password":"hunter2-humo","url":"postgres://fran:clave-humo@h/db"}}]');
+    if (permiso()) { primary().click(); await closed(); }
+    await until(() => !datosM.respondiendo(chatW.id), 20000);
+    await settle();
+    {
+      const a = String((await filasDe()).at(-1)?.args ?? '');
+      if (!a.includes('"password":"<hidden>"') || !a.includes('postgres://fran:<hidden>@h/db') || a.includes('hunter2-humo') || a.includes('clave-humo')) fail('exportar: una clave quedó en claro en los argumentos de la fila: ' + a.slice(0, 240));
+    }
     datosM.ponerModoTools(modoAntes);
     data.vedada = 'un agente no lee ni escribe los documentos de la app (sin tarjeta), la carpeta de al lado sigue andando, y code_search avisa del modo literal';
   }

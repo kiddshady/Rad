@@ -13,7 +13,7 @@ import * as llave from './llave.js';
 import { pintar } from './markdown.js';
 import { abrirAgente } from './agentes.js';
 import { filaTool, ponerTool, cuentaTools, abrirPermiso } from './tools.js';
-import { h, icono } from './piezas.js';
+import { h, icono, ICONOS } from './piezas.js';
 import { montarCanvas } from './canvas.js';
 import { montarNavegador } from './navegador.js';
 import { montarTerminal } from './terminal.js';
@@ -22,7 +22,9 @@ import { toast } from '/@core/toast.js';
 import { crearAdjuntos, adjuntosDe, ACEPTA } from './adjuntos.js';
 import { ponerHora } from './hora.js';
 import { abrirAjustes } from './ajustes.js';
-import { chatAMarkdown, nombreDeArchivo } from './exportar.js';
+import { chatAMarkdown, chatAMarkdownCompleto, chatAHtml, nombreDeArchivo } from './exportar.js';
+import { iconoTool } from './iconos-tools.js';
+import { lista as katexListo } from './formula.js';
 import { botonLlamada } from './llamada.js';
 
 // Los items que no son un chat ni un mensaje: el lugar vacío de cada lista.
@@ -40,6 +42,71 @@ const NOTAS = {
   largo: 'Cut off here: it reached the maximum length of an answer.',
   rechazo: 'The model declined to answer this.',
 };
+
+// ---------- Exportar (1.45.0) ----------
+
+/** Lo que no está en los mensajes y hace falta para entender el chat: el
+ *  agente (con sus instrucciones y sus tools, como están ahora), los ajustes
+ *  que cambian cómo corre un turno, y la versión. */
+function contextoDeExport(c, a) {
+  const tools = datos.toolsDe(a);
+  const toolsPorGrupo = datos.gruposTools()
+    .map((g) => ({ grupo: g.nombre, tools: g.tools.filter((t) => tools.includes(t)) }))
+    .filter((g) => g.tools.length);
+  const mcp = tools.filter(datos.esMarcaMcp);
+  if (mcp.length) toolsPorGrupo.push({ grupo: 'MCP servers', tools: mcp.map((t) => t.slice(datos.MARCA_MCP.length)) });
+  const sub = datos.subagentes();
+  return {
+    app: { version: window.rad.app?.version ?? '' },
+    exportado: Date.now(),
+    yo: datos.nombreUsuario(),
+    chat: { id: c.id, titulo: c.titulo, creado: c.creado, tocado: c.tocado, carpeta: datos.carpetaDe(c.id), canal: c.canal ?? (c.voz ? 'voz' : '') },
+    agente: a ? {
+      nombre: a.nombre, proveedor: a.proveedor, proveedorNombre: datos.nombreProveedor(a.proveedor),
+      modelo: a.modelo, modeloNombre: datos.nombreModelo(a.proveedor, a.modelo), modeloConTools: datos.modeloConTools(a.proveedor, a.modelo),
+      instrucciones: a.instrucciones ?? '', toolsPorGrupo, memoria: datos.conMemoria(a), glosario: datos.conGlosario(a),
+    } : {},
+    ajustes: { modoTools: datos.modoTools(), buscador: datos.buscador(), subagentes: sub?.modelo ? { proveedor: datos.nombreProveedor(sub.proveedor), modelo: sub.modelo } : {}, titulos: datos.titulosConModelo() },
+  };
+}
+
+/** Una fuente de la app como data: URL, para que el informe se vea igual sin conexión. */
+async function fuenteEmbebida(ruta) {
+  try {
+    const bytes = new Uint8Array(await (await fetch(ruta)).arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return `data:font/woff2;base64,${btoa(bin)}`;
+  } catch { return ''; }
+}
+
+/** El markdown de un mensaje como HTML, con el mismo pintor del chat (que no
+ *  interpreta HTML del modelo: arma nodos). Sin los botones de copiar, y las
+ *  fórmulas en su MathML, que el navegador dibuja sin KaTeX. */
+function mdAHtml(texto) {
+  const caja = document.createElement('div');
+  pintar(caja, String(texto ?? ''));
+  caja.querySelectorAll('button').forEach((b) => b.remove());
+  caja.querySelectorAll('.dm-formula').forEach((f) => {
+    const math = f.querySelector('.katex-mathml math');
+    if (math) f.replaceChildren(math);
+  });
+  caja.querySelectorAll('a[href]').forEach((x) => { x.target = '_blank'; x.rel = 'noopener noreferrer'; });
+  return caja.innerHTML;
+}
+
+async function piezasDelInforme() {
+  await katexListo().catch(() => {});
+  const [ui, mono] = await Promise.all([
+    fuenteEmbebida('/@fonts/inter/inter-opsz-wght-normal.woff2'),
+    fuenteEmbebida('/@fonts/roboto-mono/roboto-mono-latin-wght-normal.woff2'),
+  ]);
+  return {
+    md: mdAHtml,
+    fuentes: { ui, mono },
+    iconos: { agente: ICONOS.agentes, reloj: ICONOS.reloj, chevron: ICONOS.chevron, archivo: ICONOS.nota, exportar: ICONOS.exportar, tool: (nombre) => iconoTool(nombre).innerHTML },
+  };
+}
 
 export function montarChat(el, { router }) {
   el.classList.add('dm-chat');
@@ -165,20 +232,39 @@ export function montarChat(el, { router }) {
       { id: 'ninguna', label: 'Turn all off', onSelect: () => datos.ponerTools(a.id, []) },
     ];
   }, { align: 'end' });
-  // Exportar el chat a Markdown (1.9.0, Fran): seleccionar y copiar se lleva
-  // todo lo que se ve; esto da el chat limpio, sin horas ni tools (ver
-  // exportar.js). El archivo lo escribe el proceso principal.
-  const botonExportar = h('button', 'rad-iconbutton dm-conv-exportar', { type: 'button', 'data-accion': 'exportar', 'aria-label': 'Export as Markdown', 'data-rad-tip': 'Export as Markdown', 'data-rad-tip-side': 'bottom' }, icono('exportar'));
-  botonExportar.addEventListener('click', async () => {
+  // Exportar el chat (1.9.0, y 1.45.0 con el informe): un menú con tres
+  // salidas (ver exportar.js). El HTML y el Markdown para analizar llevan todo
+  // (contexto, tools con sus argumentos, tiempos); «Conversation only» es el
+  // .md limpio de siempre. El archivo lo escribe el proceso principal.
+  const botonExportar = h('button', 'rad-iconbutton dm-conv-exportar', { type: 'button', 'data-accion': 'exportar', 'aria-label': 'Export chat', 'data-rad-tip': 'Export chat', 'data-rad-tip-side': 'bottom' }, icono('exportar'));
+  menuButton(botonExportar, () => [
+    { id: 'html', label: 'Report (.html)', onSelect: () => exportarChat('html') },
+    { id: 'md', label: 'Markdown for analysis (.md)', onSelect: () => exportarChat('md') },
+    { id: 'limpio', label: 'Conversation only (.md)', onSelect: () => exportarChat('limpio') },
+  ], { align: 'end' });
+  async function exportarChat(formato) {
     const c = datos.chatActual();
     if (!c) return;
     const mensajes = (await datos.hilo(c.id)).get().mensajes ?? [];
     if (!mensajes.some((m) => m.rol === 'user' || m.rol === 'assistant')) { toast({ text: 'There is nothing to export yet.' }); return; }
-    const texto = chatAMarkdown({ chat: c, agente: datos.agenteActual()?.nombre || 'Agent', yo: datos.nombreUsuario(), mensajes });
-    const r = await window.rad.invoke('chat:exportar', { nombre: nombreDeArchivo(c.titulo), texto }).catch((err) => ({ ok: false, error: String(err?.message || err) }));
+    // el agente DEL CHAT (no el que está elegido arriba)
+    const a = datos.agente(c.agente) ?? datos.agenteActual();
+    let texto;
+    try {
+      if (formato === 'limpio') texto = chatAMarkdown({ chat: c, agente: a?.nombre || 'Agent', yo: datos.nombreUsuario(), mensajes });
+      else if (formato === 'md') texto = chatAMarkdownCompleto(contextoDeExport(c, a), mensajes);
+      else texto = chatAHtml(contextoDeExport(c, a), mensajes, await piezasDelInforme());
+    } catch (err) {
+      toast({ text: `Could not export the chat: ${String(err?.message || err)}`, kind: 'danger' });
+      return;
+    }
+    const ext = formato === 'html' ? 'html' : 'md';
+    // (el .md para analizar no se llama igual que el limpio: uno pisaba al otro)
+    const nombre = formato === 'md' ? nombreDeArchivo(c.titulo).replace(/\.md$/, ' (analysis).md') : nombreDeArchivo(c.titulo, ext);
+    const r = await window.rad.invoke('chat:exportar', { nombre, texto, formato: ext }).catch((err) => ({ ok: false, error: String(err?.message || err) }));
     if (r?.ok) toast({ text: 'Chat exported' });
     else if (!r?.cancelado) toast({ text: `Could not export the chat: ${r?.error ?? 'unknown error'}`, kind: 'danger' });
-  });
+  }
   const celda = h('div', 'dm-hilo-celda');
   // Ir al final de la conversación: un botón redondo que flota sobre el borde
   // de abajo, y aparece solo cuando uno subió a leer (es el de NeonCode). Va en

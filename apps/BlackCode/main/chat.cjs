@@ -15,7 +15,7 @@
 // Con tools (el agente las tiene prendidas y el modelo las acepta) el pedido
 // trae además { chat, tools, modo } y aparecen tres eventos:
 //     tipo 'tool'      { callId, kind, label }             se pidió una tool
-//     tipo 'tool-fin'  { callId, status, ms, out, outCut } cómo terminó
+//     tipo 'tool-fin'  { callId, status, ms, out, outCut, args?, argsCut? } cómo terminó (args: el JSON de lo que se pidió, con tope)
 //     tipo 'tool-imagenes' { callId, imagenes }            dejó imágenes: [{ name, dataUrl }], o
 //                                                          [{ name, archivo }] las de generate_image
 //     tipo 'canvas'    { canvas }                          el agente creó o cambió un canvas
@@ -810,20 +810,23 @@ function wire(rad, { llave }) {
         return { ok: true };
       } catch (err) { return { ok: false, error: String(err?.message || err) }; }
     });
-    // Exportar un chat a Markdown (1.9.0): el texto lo arma la interfaz
-    // (renderer/exportar.js); acá se elige dónde y se escribe. En el humo va a
-    // la carpeta de mentira, sin diálogo.
+    // Exportar un chat (1.9.0; el .html desde la 1.45.0): el texto lo arma la
+    // interfaz (renderer/exportar.js); acá se elige dónde y se escribe. En el
+    // humo va a la carpeta de mentira, sin diálogo.
     rad.handle('chat:exportar', async (pedido, ctx) => {
       const texto = typeof pedido?.texto === 'string' ? pedido.texto : '';
-      const nombre = path.basename(String(pedido?.nombre ?? 'Chat.md')).replace(/[<>:"/\\|?*]+/g, ' ').trim() || 'Chat.md';
+      const ext = pedido?.formato === 'html' ? 'html' : 'md';
+      const base = path.basename(String(pedido?.nombre ?? `Chat.${ext}`)).replace(/[<>:"/\\|?*]+/g, ' ').trim() || `Chat.${ext}`;
+      const nombre = base.toLowerCase().endsWith(`.${ext}`) ? base : `${base}.${ext}`;
       if (!texto) return { ok: false, error: 'There is nothing to export.' };
       let destino;
       if (taller) {
-        destino = path.join(taller, 'exports', nombre.endsWith('.md') ? nombre : `${nombre}.md`);
+        destino = path.join(taller, 'exports', nombre);
         fs.mkdirSync(path.dirname(destino), { recursive: true });
       } else {
         const { dialog, app } = require('electron');
-        const opciones = { title: 'Export chat', defaultPath: path.join(app.getPath('documents'), nombre), filters: [{ name: 'Markdown', extensions: ['md'] }] };
+        const filtro = ext === 'html' ? { name: 'Web page', extensions: ['html'] } : { name: 'Markdown', extensions: ['md'] };
+        const opciones = { title: 'Export chat', defaultPath: path.join(app.getPath('documents'), nombre), filters: [filtro] };
         const r = ctx?.window ? await dialog.showSaveDialog(ctx.window, opciones) : await dialog.showSaveDialog(opciones);
         if (r.canceled || !r.filePath) return { ok: false, cancelado: true };
         destino = r.filePath;
@@ -1125,7 +1128,7 @@ function wire(rad, { llave }) {
           const callId = datos.callId ?? this._callId;
           // (`sub`: la corrió un subagente, y cuelga de esa fila de delegate)
           if (canal === 'tool:activity') avisar('tool', { callId, kind: datos.kind, label: datos.label, ...(datos.sub ? { sub: datos.sub, subN: datos.subN || 0 } : {}) });
-          else if (canal === 'tool:result') avisar('tool-fin', { callId, status: datos.status, ms: datos.ms, out: datos.out, outCut: datos.outCut });
+          else if (canal === 'tool:result') avisar('tool-fin', { callId, status: datos.status, ms: datos.ms, out: datos.out, outCut: datos.outCut, ...(typeof datos.args === 'string' && datos.args ? { args: datos.args, argsCut: datos.argsCut === true } : {}) });
           else if (canal === 'canvas:opened') avisar('canvas', { canvas: datos.canvas });
           else if (canal === 'tool:artifact') avisar('tool-imagenes', { callId, imagenes: (datos.images || []).slice(0, IMAGENES_MAX), ...(datos.detalle && typeof datos.detalle === 'object' ? { detalle: datos.detalle } : {}) });
         },

@@ -7,7 +7,8 @@
 //               (carpeta: la carpeta de trabajo de ese chat; sin ella, la de inicio)
 //   chat-<id>   { mensajes: [{ id, rol, texto, estado?, nota?, modelo?, tools?, agotado? }] }
 //               y, entre los mensajes, las filas de tools: { id, rol: 'tool', tool,
-//               texto (qué tocó), estado, ms?, salida?, cortada?, imagenes? }
+//               texto (qué tocó), estado, ms?, salida?, cortada?, imagenes?,
+//               args? (el JSON de lo que se pidió, con tope; desde la 1.45.0), argsCortados? }
 //               (imagenes: [{ name, dataUrl }] las de una captura o de run_code;
 //               [{ name, archivo }] las de generate_image, que quedan en disco)
 //   ui          { agente, chats: { <agente>: <chat> } }   lo último que se miraba
@@ -910,7 +911,7 @@ function alLlegar(ev) {
     alPedirTool(chatId, r, ev);
   } else if (ev.tipo === 'tool-fin') {
     const fila = r.doc.get().mensajes.find((m) => m.rol === 'tool' && m.id === ev.callId);
-    if (fila) Object.assign(fila, { estado: ev.status, ms: ev.ms, salida: ev.out ?? '', cortada: ev.outCut === true });
+    if (fila) Object.assign(fila, { estado: ev.status, ms: ev.ms, salida: ev.out ?? '', cortada: ev.outCut === true, ...(typeof ev.args === 'string' && ev.args ? { args: ev.args, ...(ev.argsCut ? { argsCortados: true } : {}) } : {}) });
     bajar(r);
     avisar('mensajes', { chat: chatId });
     // (con cómo terminó: la llamada lo anota en sus tiempos, ver telefono.js)

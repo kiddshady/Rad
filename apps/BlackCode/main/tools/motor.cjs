@@ -558,7 +558,7 @@ async function runTool(run, name, args) {
     step.outCut = completo.length > step.out.length;
     run._callId = null;
     notifyOriginal.call(run, 'tool:result', {
-      reqId: run.reqId, callId, status: step.status, ms: step.ms, out: step.out, outCut: step.outCut,
+      reqId: run.reqId, callId, status: step.status, ms: step.ms, out: step.out, outCut: step.outCut, ...argsParaFila(args),
     });
     return out;
   };
@@ -623,6 +623,26 @@ async function runTool(run, name, args) {
 const CHIP_CHARS = 600;
 const DELEGATE_CHIP_CHARS = 4000;
 
+// Los argumentos tal cual se pidieron (después de congelar las rutas), para
+// la fila del chat: el export para analizar un chat los muestra (BlackCode
+// 1.45.0). No viajan al modelo. Van con tope, y lo que parece una clave
+// (una contraseña, un token, la de una URL) sale tapado: la fila queda en el
+// documento del chat, en claro.
+const ARGS_FILA_CHARS = 4000;
+const CLAVE_DE_ARG = /pass(word)?|pwd|secret|token|api[_-]?key|authorization|cookie/i;
+function argsParaFila(args) {
+  let json;
+  try {
+    json = JSON.stringify(args ?? {}, (k, v) => {
+      if (k && CLAVE_DE_ARG.test(k) && v != null && typeof v !== 'object') return '<hidden>';
+      if (typeof v === 'string') return v.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+@/gi, '$1<hidden>@').replace(/\b(password|pwd)\s*=\s*([^;&\s]+)/gi, '$1=<hidden>');
+      return v;
+    });
+  } catch { return { args: '', argsCut: false }; }
+  json = String(json ?? '');
+  return json.length > ARGS_FILA_CHARS ? { args: json.slice(0, ARGS_FILA_CHARS), argsCut: true } : { args: json, argsCut: false };
+}
+
 /**
  * Una llamada que no llegó a despacharse porque sus argumentos no se pudieron
  * leer o no tienen la forma de la tool. Deja su paso y su chip igual que
@@ -638,7 +658,7 @@ function anotarRechazo(run, name, args, out) {
   };
   run.steps.push(step);
   run.notify('tool:activity', { reqId: run.reqId, callId, kind: name, label: step.args });
-  run.notify('tool:result', { reqId: run.reqId, callId, status: 'error', ms: 0, out: step.out, outCut: step.outCut });
+  run.notify('tool:result', { reqId: run.reqId, callId, status: 'error', ms: 0, out: step.out, outCut: step.outCut, ...argsParaFila(args) });
   thrashRecord(thrashOf(run), name, args, 'error', completo);
   return completo;
 }

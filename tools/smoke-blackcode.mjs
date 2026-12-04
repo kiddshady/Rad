@@ -266,6 +266,30 @@ function checkDisk(data, report) {
   if (!fs.existsSync(path.join(taller, 'notes.db'))) failures.push('la base de las notas no quedó en el disco');
   if (leer(path.join('exports', 'sum.js')) !== 'const a = 1;\nconst b = 2;\nconsole.log(a + b);') failures.push(`el canvas exportado quedó como ${JSON.stringify(leer(path.join('exports', 'sum.js')))}`);
   if (!fs.existsSync(path.join(taller, 'code-workspace', 'out.txt'))) failures.push('run_code no dejó su archivo en el taller');
+  // exportar un chat (1.45.0): el informe .html, el .md para analizar y el limpio, cada uno en su archivo
+  {
+    const salidas = path.join(taller, 'exports');
+    const de = (re) => (fs.existsSync(salidas) ? fs.readdirSync(salidas).filter((f) => re.test(f)) : []);
+    const html = de(/\.html$/);
+    const analisis = de(/ \(analysis\)\.md$/);
+    const limpio = de(/\.md$/).filter((f) => !/ \(analysis\)\.md$/.test(f));
+    const texto = (f) => fs.readFileSync(path.join(salidas, f), 'utf8');
+    if (html.length !== 1) failures.push(`exportar: quedaron ${html.length} informes .html en exports`);
+    else {
+      const t = texto(html[0]);
+      if (!t.startsWith('<!DOCTYPE html>') || !t.includes('<h2>Conversation</h2>') || !t.includes('class="turn"')) failures.push('exportar: el .html no trae la conversación');
+      if (!t.includes("font-family:'Inter';src:url(data:font/woff2;base64,")) failures.push('exportar: el .html no lleva Inter embebida (se vería con otra fuente sin la app)');
+      if ((t.match(/<script/g) ?? []).length !== 1) failures.push('exportar: el .html trae un script que no es el suyo');
+    }
+    if (analisis.length !== 1) failures.push(`exportar: quedaron ${analisis.length} .md para analizar en exports`);
+    else {
+      const t = texto(analisis[0]);
+      for (const cosa of ['## Context', '## Summary', '## Conversation', '### Turn 1', 'Chat exported from BlackCode']) if (!t.includes(cosa)) failures.push(`exportar: el .md para analizar no trae «${cosa}»`);
+    }
+    if (limpio.length !== 1) failures.push(`exportar: quedaron ${limpio.length} .md limpios en exports (¿uno pisó al otro?)`);
+    else if (texto(limpio[0]).includes('## Conversation')) failures.push('exportar: el .md limpio salió con el formato para analizar');
+    // (que las filas de tools guarden sus argumentos lo mira el guion, sección «vedada»: al final del humo esos chats ya se borraron)
+  }
   // generate_image: las imágenes quedaron en archivos (images/<año-mes>/), y la que el guion guardó con «Save as…», en exports
   {
     const dirI = path.join(taller, 'images');
