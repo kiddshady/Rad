@@ -142,7 +142,10 @@ function armarGuion(carpeta) {
 // (480 s desde la 0.14.0: con la terminal, la manija y el chat largo la primera pasada ronda los cinco minutos)
 // (la primera pasada tarda unos 8 minutos desde que recorre MCP, la edición de
 // imágenes y las tareas programadas: el tope va con margen)
-const TIMEOUT_MS = Number(process.env.RAD_SMOKE_TIMEOUT) || 900000;
+// (25 min desde BlackCode 1.42.2: con Telegram, el teléfono, las llamadas y
+// OpenRouter la primera pasada ronda los 17, y con 15 la cortaba en la
+// llamada, que parecía un cuelgue; medido el 4/12/2026)
+const TIMEOUT_MS = Number(process.env.RAD_SMOKE_TIMEOUT) || 1500000;
 // Todas las llaves que escribe el guion en Ajustes llevan esta marca. No son
 // llaves: son textos con su forma, para comprobar que lo que se guarda no
 // queda en claro.

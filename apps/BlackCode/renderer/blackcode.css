@@ -2549,7 +2549,8 @@
 
   /* El selector de modelos con buscador (selector-modelos.js): un .rad-menu
      con cabeza (buscador, filtros, orden), la lista y un pie. La piel lo
-     viste y lo anima como a un menú; acá va la forma de adentro. */
+     viste y lo anima como a un menú; acá va la forma de adentro. Sin líneas
+     entre las partes: la lista se esfuma arriba y abajo donde recorta. */
   .rad-menu.dm-selmod {
     width: min(540px, calc(100vw - var(--rad-space-6) * 2));
     height: min(520px, 70vh);
@@ -2562,7 +2563,6 @@
     display: grid;
     gap: var(--rad-space-2);
     padding: var(--rad-space-2);
-    border-bottom: var(--rad-line-width) solid var(--rad-line);
   }
   .dm-selmod-caja {
     display: flex;
@@ -2682,7 +2682,6 @@
   .dm-selmod-pie {
     margin: 0;
     padding: var(--rad-space-2) var(--rad-space-3);
-    border-top: var(--rad-line-width) solid var(--rad-line);
     font-size: var(--rad-text-xs);
     color: var(--rad-text-3);
   }

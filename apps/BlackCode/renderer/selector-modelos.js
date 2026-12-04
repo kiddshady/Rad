@@ -88,7 +88,7 @@ export function crearSelectorModelos({ proveedor, modelos, value, placeholder = 
     const seg = (id, rotulo) => h('button', 'dm-selmod-seg', { type: 'button', 'data-orden': id, 'aria-pressed': String(estado.orden === id) }, rotulo);
     const segNuevos = seg('nuevos', 'Newest');
     const segBaratos = seg('baratos', 'Cheapest');
-    const lista = h('div', 'dm-selmod-lista rad-scroll', { role: 'listbox', id: nextId('dm-selmod-lista'), 'aria-label': `Models on ${nombreProv}`, 'data-rad-line': 'both' });
+    const lista = h('div', 'dm-selmod-lista rad-scroll', { role: 'listbox', id: nextId('dm-selmod-lista'), 'aria-label': `Models on ${nombreProv}` });
     buscador.setAttribute('aria-controls', lista.id);
     const panel = h('div', 'rad-menu dm-selmod', { role: 'dialog', 'aria-label': `Choose a ${nombreProv} model` },
       h('div', 'dm-selmod-cabeza', {},

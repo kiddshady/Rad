@@ -6333,6 +6333,10 @@ else {
       if (!filas().some((f) => f.hasAttribute('data-sin-tools') && f.querySelector('.dm-selmod-marca')?.textContent === 'no tools')) fail('openrouter: el modelo sin tools no lleva su marca');
       // la tilde del elegido, solo en el elegido (la fila atenuada de uno sin tools la mostraba)
       if (filas().some((f) => f.getAttribute('aria-selected') !== 'true' && getComputedStyle(f.querySelector('.dm-selmod-tilde')).opacity !== '0')) fail('openrouter: un modelo no elegido muestra la tilde');
+      // sin líneas entre la cabeza, la lista y el pie: la lista se esfuma donde recorta (3/12/2026)
+      const lineas = ['.dm-selmod-cabeza', '.dm-selmod-pie'].map((sel) => getComputedStyle(panel().querySelector(sel))).map((c) => c.borderTopWidth + ' ' + c.borderBottomWidth);
+      const listaSel = panel().querySelector('.dm-selmod-lista');
+      if (lineas.some((l) => l !== '0px 0px') || listaSel.hasAttribute('data-rad-line') || !getComputedStyle(listaSel).maskImage.includes('gradient')) fail(`openrouter: el selector tiene líneas (${lineas.join(' / ')}) o la lista no se esfuma («${listaSel.dataset.radLine ?? ''}», ${getComputedStyle(listaSel).maskImage})`);
       // buscar: en todos, sin tope
       await buscar('glm');
       if (ids().join() !== 'z-ai/glm-5.4,z-ai/glm-5.3' || titulos().join() !== 'Matches · 2' || mas()) fail(`openrouter: buscar «glm» dejó ${ids().join()} (${titulos().join()})`);

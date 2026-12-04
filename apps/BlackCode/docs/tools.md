@@ -1214,14 +1214,14 @@ para arreglarlos de a uno, con su prueba:
 
 ### Qué correr antes de publicar
 
-El control completo tarda media hora, y para un cambio estético casi nunca
+El control completo tarda unos 40 minutos, y para un cambio estético casi nunca
 encuentra nada. Se elige según lo que se tocó (acordado con Fran el 25/11/2026):
 
 | Nivel | Qué se tocó | Qué corre | Tarda |
 |---|---|---|---|
-| 1 | Estético o de interfaz: CSS, un ícono, un botón | `npm run control:blackcode:1`: tests y UNA pasada del humo | ~12 min |
-| 2 | Comportamiento: una tool, datos que se guardan, el proceso principal | `npm run control:blackcode:2`: tests, el humo con sus dos pasadas y el modo real | ~20 min |
-| 3 | Lo que puede romperse instalado: una dependencia, el arranque, el actualizador, archivos en una carpeta nueva | `npm run control:blackcode:3`: lo anterior, empaquetar y el humo del `.exe` | ~30 min |
+| 1 | Estético o de interfaz: CSS, un ícono, un botón | `npm run control:blackcode:1`: tests y UNA pasada del humo | ~17 min |
+| 2 | Comportamiento: una tool, datos que se guardan, el proceso principal | `npm run control:blackcode:2`: tests, el humo con sus dos pasadas y el modo real | ~25 min |
+| 3 | Lo que puede romperse instalado: una dependencia, el arranque, el actualizador, archivos en una carpeta nueva | `npm run control:blackcode:3`: lo anterior, empaquetar y el humo del `.exe` | ~40 min |
 
 Una pasada del humo ya recorre la app entera: es la que encuentra que un
 cambio rompió otra parte. La segunda prueba que los datos vuelven al

@@ -1,5 +1,17 @@
 # Changelog
 
+## BlackCode 1.42.2 (2026-12-04): el selector de modelos sin líneas
+
+- **El selector de modelos con buscador** (OpenRouter, y Subagents) ya no
+  tiene líneas entre el buscador, la lista y la nota de precios. La lista se
+  esfuma arriba y abajo donde recorta, como las demás listas de la piel.
+- El humo de BlackCode mide que el selector no vuelva a tener líneas.
+- El tope de una pasada del humo pasó de 15 a 25 minutos: con Telegram, el
+  teléfono, las llamadas y OpenRouter, la primera pasada ya tardaba unos 17.
+  Con 15 la cortaba siempre en la prueba de la llamada, y parecía que se
+  colgaba ahí. Los tiempos de cada nivel del control, en
+  `apps/BlackCode/docs/tools.md`, quedaron al día.
+
 ## BlackCode 1.42.1 (2026-12-03): BlackCode con nombre en OpenRouter
 
 - En la actividad de la cuenta de OpenRouter, «Top Apps» mostraba los pedidos
