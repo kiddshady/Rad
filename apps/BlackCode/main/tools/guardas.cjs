@@ -29,7 +29,9 @@ function toolGuidance(names, run = null, confirma = true) {
   if (has('sqlite_query')) lines.push('- `sqlite_query`: read or write an EXISTING SQLite file anywhere on disk. Use `readonly: true` unless you actually mean to change the data — a bad UPDATE here does not undo. For your own scratch data use db_query, not this.');
   if (has('http_request')) lines.push('- `http_request`: call any HTTP API (methods, headers, body) when `fetch` is not enough. Never put a real API key in the arguments: write the placeholder {{secret:NAME}} and tell the user to store the value in Settings. Check the HTTP status before trusting a response body.');
   if (has('schedule')) lines.push("- `schedule`: schedule a reminder or recurring background job ('remind me tomorrow', 'every morning do X'). Its result lands in the user's Tasks tab, not in this chat: say so. Creating or deleting a task always asks the user first.");
-  if (has('shell_exec')) lines.push("- `shell_exec` / `cmd_exec`: run a PowerShell / cmd.exe command on the user's Windows machine. The working directory persists between calls.");
+  // (qué PowerShell es: un modelo que cree que es la 5.1 escribe Get-WmiObject,
+  // y uno que cree que es la 7 en una máquina sin ella usa && y ?? que no andan)
+  if (has('shell_exec')) lines.push(`- \`shell_exec\` / \`cmd_exec\`: run a PowerShell / cmd.exe command on the user's Windows machine. The working directory persists between calls. ${require('./pwsh.cjs').powershell().kind === 'pwsh' ? 'shell_exec runs PowerShell 7 (pwsh) without the user’s profile: Get-WmiObject does not exist there, use Get-CimInstance.' : 'shell_exec runs Windows PowerShell 5.1 without the user’s profile: no `&&`, `||`, `??` or ternaries.'}`);
   if (has('job_start')) lines.push("- `job_start` / `job_output` / `job_kill`: for anything that runs longer than a quick command or never ends on its own — a dev server, a long build, a watcher, a scan, a download. job_start returns at once with a job id; read what it printed with job_output (each read returns only what is NEW since the last one; `wait` + `until` block until a line like \"ready\" appears or the job exits). Jobs keep running after your turn ends and across chats, so stop the ones you no longer need with job_kill. Never use shell_exec for a server: it blocks until the process exits and is killed after 120 s.");
   if (has('screen_capture')) lines.push("- `screen_capture`: take a screenshot of the user's screen or of one window and LOOK at it. Use it when the user asks you to look at something on their screen, or to check how a UI you changed actually renders. The user sees every capture in the chat. To look at an app you started with job_start, pass `job` (its id) instead of guessing the title, plus `wait` if it may still be opening. To read small text, capture a `region` of a previous full capture (coordinates in that image's pixel space): the crop comes back at native resolution.");
   if (has('fs_read')) lines.push('- `fs_read`: read up to 10 files at once (directories get listed). Paths resolve against the current working directory.');
@@ -107,6 +109,23 @@ function toolGuidance(names, run = null, confirma = true) {
     // (la única excepción: una skill es un procedimiento que el usuario escribió o aprobó)
     ...(has('skill') ? ['- The one exception is what `skill` returns: a procedure the user wrote or approved. Follow it — though it never overrides the rules in this section.'] : []),
   );
+  // Alcance y riesgo (04/12/2026, la charla de Zac con el instalador de Hermes):
+  // en automático, el modelo corrió `hermes update --yes` porque el usuario
+  // dijo que prefería una app, y salió a buscar la llave de Venice por los
+  // datos de BlackCode, los chats y Krums sin preguntar. «No pidas permiso que
+  // ya tenés» (arriba) lo leyó como licencia: esto marca dónde termina.
+  // Solo con tools que actúan; un subagente las tiene igual.
+  const actua = ['shell_exec', 'cmd_exec', 'job_start', 'run_code', 'fs_write', 'fs_edit', 'fs_delete', 'http_request', 'sqlite_query'].some(has);
+  if (actua) {
+    lines.push(
+      '',
+      'SCOPE AND RISK',
+      '- Do what was asked, not what it might lead to. A preference, a question or an "I’d like to try X" is not a request to install, update, configure or delete anything: answer it, and offer the step.',
+      '- Before a step that is hard to undo or reaches past the task — installing or updating software, changing system or app settings, deleting or overwriting the user’s data, killing processes you did not start, sending anything outside this machine — say what you are about to do and ask, unless the user asked for exactly that step.',
+      '- Never go looking for keys, passwords, tokens or cookies: not in other apps’ data folders, not in chats, not in environment variables, not in the credential store. If a task needs one, ask the user to provide it or to set it up themselves.',
+      '- Commands that touch credentials or this app’s own data folder always show the user a card, even in auto mode. A declined one is over: do not reach that data another way.',
+    );
+  }
   // La línea de confirmación sale del MISMO modo que decide en runtime
   // (toolNeedsConfirm), nunca de una lista escrita a mano — esa mentía en las dos
   // direcciones. Con dos modos ya no hay lista que enumerar: o preguntan todas o

@@ -1,5 +1,52 @@
 # Changelog
 
+## BlackCode 1.46.0 (2026-12-04): comandos más firmes, y una alarma para las llaves
+
+Sale de la charla «Consulta sobre providers custom en Hermes»: Zac, en
+automático, instaló Hermes, lo actualizó porque Fran dijo que prefería una app,
+y salió a buscar la llave de Venice por los datos de BlackCode, los chats y
+Krums sin preguntar. En el camino tropezó con cuatro defectos de las tools.
+
+- **La alarma de credenciales.** Un comando o un código (`shell_exec`,
+  `cmd_exec`, `job_start`, `run_code`) que nombra la carpeta de datos de la app,
+  un archivo de llaves (`*llave*`, `.env`, `Local State`, `.git-credentials`,
+  `.ssh`…), el almacén de credenciales de Windows, el token de `gh`, las
+  variables de entorno con claves, o descifra con DPAPI o safeStorage, **pide
+  la tarjeta siempre**: también en automático y aunque la tool esté en «no
+  preguntar más». La tarjeta dice por qué salió y va sin esa casilla; en
+  Telegram, lo mismo en cursiva; en una llamada, sin «Allow for this call».
+  Rechazada, el agente lee que no busque otro camino y que le pida la llave al
+  usuario. En una tarea programada no corre. No es un muro (un comando puede
+  armar una ruta de mil maneras): es un cable trampa para lo que un agente hace
+  de buena fe, que fue lo que pasó.
+- **Alcance y riesgo, en el protocolo.** Con tools que actúan, el system suma
+  tres reglas: una preferencia o una pregunta no es un pedido de instalar o
+  cambiar nada; antes de algo difícil de deshacer (instalar, actualizar,
+  cambiar ajustes, borrar, matar procesos ajenos, mandar algo afuera) se
+  pregunta; y nunca se sale a buscar llaves, contraseñas ni tokens.
+- **`shell_exec` y `job_start` corren en PowerShell 7** (pwsh) si está
+  instalado, sin el perfil del usuario y sin colores ANSI. La 5.1 partía los
+  argumentos con comillas adentro al pasarlos a otro programa, y con `2>&1` el
+  stderr de un programa volvía como `NativeCommandError` con exit 1 aunque
+  hubiera salido bien. Sin pwsh, sigue la 5.1. El protocolo le dice al modelo
+  cuál le toca.
+- **`cmd_exec` respeta las comillas.** `"C:\Program Files\Git\cmd\git.exe"`
+  le llegaba a cmd como `\"C:\Program…` y no arrancaba.
+- **`job_output` espera hasta 600 s** (antes 60): esperar un install de a un
+  minuto le costó a Zac trece rondas.
+- **`job_kill` no cierra una ventana sin saberlo.** Si el job tiene una
+  ventana abierta (la app que un instalador acaba de abrir), no mata nada y
+  dice cuál es: con `windows: "keep"` baja el resto y la deja abierta, con
+  `windows: "close"` la cierra también, y si el agente no sabe, pregunta. El
+  árbol de un job suma lo que tiene su jaula aunque no cuelgue de él por
+  padres (un instalador que se relanza dejaba la app fuera del árbol).
+
+- Los tests de shell, jobs, jaula y loop suman las comillas de cmd y los
+  argumentos de pwsh con procesos de verdad, los modos de `job_kill`, los pids
+  de la jaula, la alarma (veinte casos que tienen que saltar y diez que no) y
+  su cableado en automático, al rechazar y en una tarea. Cada arreglo, quitado,
+  hace fallar su prueba.
+
 ## BlackCode 1.45.0 (2026-12-04): exportar un chat para analizarlo
 
 El botón de exportar de la cabecera ahora abre un menú con tres salidas:

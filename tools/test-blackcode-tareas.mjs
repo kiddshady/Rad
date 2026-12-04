@@ -401,7 +401,7 @@ ok('cada cuánto, en palabras', T.describir({ kind: 'daily', a: '09:00' }) === '
 {
   const chat = fs.readFileSync(path.join(APP, 'main', 'chat.cjs'), 'utf8');
   ok('agendar o borrar pide permiso siempre: ni el automático ni «no preguntar más» lo saltean', chat.includes("confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || mcp.pregunta(name) || (pedido.modo !== 'auto' && (pedido.voz || !confiada(pedido.chat, name))),"));
-  ok('«siempre en este chat» no saltea un servidor MCP que pregunta ni la voz en modo manual, y esas tarjetas no ofrecen la casilla', chat.includes("...(pedido.voz || mcp.pregunta(name) ? { sinConfiar: true } : {})"));
+  ok('«siempre en este chat» no saltea un servidor MCP que pregunta ni la voz en modo manual, y esas tarjetas no ofrecen la casilla', chat.includes("...(pedido.voz || mcp.pregunta(name) || sensible ? { sinConfiar: true } : {})"));
   {
     const tarjeta = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'renderer', 'tools.js'), 'utf8');
     const tg = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'main', 'telegram.cjs'), 'utf8');

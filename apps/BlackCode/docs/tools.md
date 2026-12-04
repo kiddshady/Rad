@@ -1304,6 +1304,44 @@ sí pasan por el permiso. Lo único que comparten es la carpeta de trabajo: la
 shell del panel abre en la carpeta del chat que se está viendo (reiniciarla la
 lleva a la del chat que se vea en ese momento).
 
+## Comandos y llaves (1.46.0)
+
+Sale de una charla de Zac en automático (04/12/2026): instaló y actualizó una
+app sin que se lo pidieran y fue a buscar la llave de Venice por los datos de
+BlackCode. Cinco piezas:
+
+- **`pwsh.cjs`** elige el PowerShell de `shell_exec` y `job_start`: pwsh 7 si
+  está (las rutas de siempre o el PATH), si no la 5.1. Va con `-NoProfile` y,
+  en pwsh, con `$PSStyle.OutputRendering='PlainText'` (sin colores ANSI). La
+  5.1 parte los argumentos con comillas al pasarlos a un programa nativo, y con
+  `2>&1` vuelve el stderr un `NativeCommandError` con exit 1. Se busca una vez
+  por sesión de la app. El protocolo (`guardas.cjs`) le dice al modelo cuál es.
+- **`cmd_exec`** va con `windowsVerbatimArguments` y el comando entre comillas
+  (`/s` las saca): sin eso, Node escapaba sus comillas como `\"`.
+- **`job_output`** espera hasta 600 s (`WAIT_MAX_S`).
+- **`job_kill`** mira las ventanas del árbol antes de matar. Con alguna
+  abierta y sin `windows`, no mata y dice cuál; `windows: "close"` es el kill
+  de siempre y lo dice; `windows: "keep"` (`matarMenos`) baja uno por uno lo que
+  no tiene ventana ni cuelga de una, sin `/T`, y suelta la jaula sin matarla.
+  El árbol de un job (`arbolJob`) suma los pids de su jaula (la operación `P`
+  de `jaula.cjs`) y lo que cuelga de ellos: un instalador que se relanza deja
+  lo que abre fuera del árbol por padres.
+- **`sensibles.cjs`**, la alarma de credenciales: mira el texto del comando o
+  del código y devuelve un motivo o null. Con motivo, `motor.cjs` pide la
+  tarjeta aunque la corrida esté en automático o la tool en «no preguntar
+  más»; en una tarea programada la deja `blocked`; un rechazo le dice al
+  modelo que no busque otro camino. `chat.cjs` manda el motivo a la tarjeta
+  (`sensible`, sin casilla y sin «Allow for this call»), y la tarjeta y
+  Telegram lo muestran. No es un muro: un comando puede armar una ruta de mil
+  maneras (lo dice `base.cjs`); es para lo que un agente hace de buena fe.
+  Los casos que tienen que saltar y los que no están en
+  `test-blackcode-tools-loop.mjs` (12c): sumar uno nuevo es sumar una regla
+  y sus dos casos.
+
+Y en el protocolo, con tools que actúan, la sección SCOPE AND RISK: una
+preferencia no es un pedido, se pregunta antes de lo difícil de deshacer, y
+nunca se buscan llaves.
+
 ## Lo que todavía no vino
 
 - El diario para deshacer lo que escribió una tool (los ganchos están en
@@ -1348,10 +1386,9 @@ lleva a la del chat que se vea en ese momento).
 Se portaron sin tocar, para no mezclar un port con arreglos. Están anotados
 para arreglarlos de a uno, con su prueba:
 
-- `cmd_exec` rompe los comandos con comillas dobles, y devuelve mal los acentos
-  de los comandos internos de cmd. PowerShell no tiene ninguno de los dos.
-- `shell_exec` corre PowerShell con el perfil del usuario: más lento, y lo que
-  el perfil imprima cae en el resultado.
+- `cmd_exec` devuelve mal los acentos de los comandos internos de cmd.
+  PowerShell no tiene ese problema. (Las comillas dobles se arreglaron en la
+  1.46.0, y `shell_exec` corre sin el perfil del usuario.)
 - `fs_edit` puede dañar un archivo que no sea UTF-8.
 - `fs_read` lee el archivo entero antes de recortar, y descarta sin avisar las
   rutas después de la décima.

@@ -37,6 +37,11 @@ const ROOT_APP = path.join(ROOT, 'apps', 'BlackCode');
 const base = require(path.join(TOOLS, 'base.cjs'));
 const motor = require(path.join(TOOLS, 'motor.cjs'));
 const J = require(path.join(TOOLS, 'jobs.cjs'));
+const pwsh = require(path.join(TOOLS, 'pwsh.cjs'));
+// (en pwsh 7 los comandos van sin colores ANSI; la 5.1 no los pone)
+const SIN_COLOR = pwsh.powershell().kind === 'pwsh' ? "$PSStyle.OutputRendering='PlainText'; " : '';
+const PS = pwsh.powershell().file;
+const PS_RE = /^(pwsh|powershell)\.exe$/i;
 const { Jobs, MAX_RUNNING, patron } = J;
 
 const failures = [];
@@ -132,7 +137,9 @@ try {
   ok_('  el killTree de base.cjs', J.jobs.killTree === base.killTree);
   ok_('  y la foto de procesos de verdad', J.jobs.foto === J.fotoProcesos);
   ok_('con una marca de sesión de tres caracteres', /^[0-9a-z]{3}$/.test(J.jobs.sesion), J.jobs.sesion);
-  t('los límites son los de NeonCode', [J.MAX_RUNNING, J.READ_CHARS, J.WAIT_MAX_S], [8, 10000, 60]);
+  // (la espera máxima pasó de 60 a 600 s el 04/12/2026: un install esperado de a
+  // 60 s le comió a Zac 13 de sus rondas)
+  t('los límites', [J.MAX_RUNNING, J.READ_CHARS, J.WAIT_MAX_S], [8, 10000, 600]);
   {
     J.configurar();
     J.configurar({ spawn: 'no soy una función', killTree: 5, foto: 'tampoco' });
@@ -171,7 +178,7 @@ try {
     const j = b.jobs.start({ command: 'npm run dev', cwd: 'C:\\proj' });
     t('el id es de la sesión', j.id, 'j1');
     const c = b.hijos[0];
-    ok_('corre en powershell con el cwd pedido', c.bin === 'powershell.exe' && c.opts.cwd === 'C:\\proj');
+    ok_('corre en el PowerShell que eligió pwsh.cjs, con el cwd pedido', c.bin === PS && c.opts.cwd === 'C:\\proj');
     t('  sin stdin: un prompt interactivo recibe EOF y no cuelga', c.opts.stdio[0], 'ignore');
     c.stdout.emit('data', 'arrancando\n');
     c.stderr.emit('data', '\x1b[32mwarn\x1b[0m algo\n');
@@ -373,14 +380,74 @@ try {
       (await jobs.arbolDe(500)).ventanas, [{ pid: 600, hwnd: 1234, title: 'Chem Engine', name: 'electron.exe' }]);
     t('  y para un pid que no existe da un árbol vacío, no null', await jobs.arbolDe(999), { procs: [], ventanas: [] });
 
-    const k = await jobs.kill('j1');
-    ok_('job_kill dice qué pids bajó', /Killed 4 processes: powershell\.exe 101, node\.exe 500, electron\.exe 600, electron\.exe 601\./.test(k), k);
+    // Con una ventana abierta, job_kill sin `windows` no mata nada: avisa
+    // (04/12/2026: Zac mató el job de un instalador y se llevó la app que había abierto)
+    const no = await jobs.kill('j1');
+    ok_('con una ventana abierta y sin `windows`, no mata nada y dice cuál es',
+      /^error: job j1 has a window open: "Chem Engine" \(electron\.exe pid 600\)\..*Nothing was stopped\..*windows: "keep".*windows: "close"/.test(no) && vivos === null && !jobs.jobs.get('j1').fin, no);
+    ok_('  y le dice que pregunte si no sabe', /if you do not know, ask them/.test(no), no);
+    const k = await jobs.kill('j1', { ventanas: 'close' });
+    ok_('job_kill con windows: "close" dice qué pids bajó', /Killed 4 processes: powershell\.exe 101, node\.exe 500, electron\.exe 600, electron\.exe 601\./.test(k), k);
+    ok_('  y qué ventana cerró', /\nClosed with it: "Chem Engine" \(electron\.exe pid 600\)\./.test(k), k);
     ok_('  y avisa del huérfano, con cómo matarlo', /WARNING: still alive after the kill: electron\.exe 600\. .*Stop-Process -Id 600 -Force/.test(k), k);
     const tras = fotos;
     const r2 = await jobs.read('j1');
     ok_('un job terminado no saca otra foto (no hay árbol que mirar)', fotos === tras && !/process tree/.test(r2), r2);
     const terminado = await jobs.arbol('j1');
     ok_('  y arbol(id) de uno terminado trae el job sin árbol', terminado.arbol === null && !!terminado.job.fin && fotos === tras);
+  }
+  {
+    // windows: "keep": baja el powershell y el node, deja el electron con
+    // ventana y su gpu, sin taskkill /T (que se llevaría la app) y soltando la
+    // jaula sin matarla
+    const procs = [
+      { pid: 101, ppid: 4, name: 'powershell.exe', t: 10 },
+      { pid: 500, ppid: 101, name: 'node.exe', t: 11 },
+      { pid: 600, ppid: 500, name: 'electron.exe', t: 12 },
+      { pid: 601, ppid: 600, name: 'electron.exe', t: 13 },
+    ];
+    let vivos = null;
+    const foto = async () => ({ procs: vivos ? procs.filter((p) => vivos.includes(p.pid)) : procs, ventanas: [{ pid: 600, hwnd: 1234, title: 'Chem Engine' }] });
+    const spawn = () => { const c = new EventEmitter(); c.pid = 101; c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); return c; };
+    let conTree = 0;
+    const matados = [];
+    const celda = { soltada: 0, matada: 0, soltar() { this.soltada++; }, matar() { this.matada++; return Promise.resolve(true); }, pids: () => null };
+    const jobs = new Jobs({ spawn, killTree: () => { conTree++; }, foto, matar: (pids) => { matados.push(...pids); vivos = [600, 601]; }, jaulas: { encerrar: () => celda }, sesion: '' });
+    jobs.start({ command: 'instalador.exe', cwd: 'C:\\p' });
+    const job = jobs.jobs.get('j1');
+    job.celda = celda;
+    const k = await jobs.kill('j1', { ventanas: 'keep' });
+    t('windows: "keep" baja solo lo que no tiene ventana ni cuelga de una', matados.sort(), [101, 500]);
+    ok_('  sin taskkill /T y soltando la jaula sin matarla', conTree === 0 && celda.soltada === 1 && celda.matada === 0 && job.celda === null, JSON.stringify({ conTree, celda }));
+    ok_('  y dice qué dejó abierto', /^\[.*stopped, windows left open\]\nKilled 2 processes: powershell\.exe 101, node\.exe 500\. None of them is still running\.\nLeft running: "Chem Engine" \(electron\.exe pid 600\) and 1 process they started\./.test(k), k);
+    ok_('  y el job queda terminado', !!job.fin, JSON.stringify(job.fin));
+    // sin matar(pids) no se puede: no hay cómo bajar uno por uno
+    const sin = new Jobs({ spawn, killTree: () => { conTree++; }, foto, sesion: '' });
+    vivos = null;
+    sin.start({ command: 'x', cwd: 'C:\\p' });
+    const k2 = await sin.kill('j1', { ventanas: 'keep' });
+    ok_('  sin matar(pids), keep no mata nada y lo dice', /^error: .*Nothing was stopped\./.test(k2) && conTree === 0 && !sin.jobs.get('j1').fin, k2);
+  }
+  {
+    // Lo que la jaula tiene adentro y no cuelga del job por padres (el
+    // instalador de Hermes se relanzó: su padre murió y la app que abrió no
+    // aparecía en el árbol, 04/12/2026). Lo suma el árbol, con su ventana.
+    const procs = [
+      { pid: 101, ppid: 4, name: 'powershell.exe', t: 10 },
+      { pid: 900, ppid: 777, name: 'hermes.exe', t: 20 },
+      { pid: 901, ppid: 900, name: 'hermes.exe', t: 21 },
+      { pid: 800, ppid: 4, name: 'explorer.exe', t: 1 },
+    ];
+    const foto = async () => ({ procs, ventanas: [{ pid: 900, hwnd: 55, title: 'Hermes' }] });
+    const spawn = () => { const c = new EventEmitter(); c.pid = 101; c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); return c; };
+    const jobs = new Jobs({ spawn, killTree: () => {}, foto, sesion: '' });
+    jobs.start({ command: 'instalador.exe', cwd: 'C:\\p' });
+    jobs.jobs.get('j1').celda = { pids: async () => [101, 900], soltar() {}, matar: async () => true };
+    const { arbol } = await jobs.arbol('j1');
+    t('el árbol suma lo de la jaula que no cuelga por padres, y lo que cuelga de eso', arbol.procs.map((p) => p.pid).sort(), [101, 900, 901]);
+    t('  con su ventana', arbol.ventanas.map((w) => w.title), ['Hermes']);
+    const no = await jobs.kill('j1');
+    ok_('  y job_kill la ve: no mata sin que le digan qué hacer con ella', /^error: job j1 has a window open: "Hermes" \(hermes\.exe pid 900\)/.test(no), no);
   }
   {
     const procs = [{ pid: 101, ppid: 4, name: 'powershell.exe', t: 10 }];
@@ -445,10 +512,10 @@ try {
     const p = J.runners.job_start(run, { command: '  npm run dev  ', cwd: PROJ, name: 'vite' });
     await tick(20);
     const c = b.hijos[0];
-    t('job_start lanza powershell.exe', c?.bin, 'powershell.exe');
-    t('con sus banderas y la salida en UTF-8', c?.args,
-      ['-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
-        '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; npm run dev']);
+    t('job_start lanza el PowerShell que eligió pwsh.cjs', c?.bin, PS);
+    t('con sus banderas, sin el perfil y la salida en UTF-8', c?.args,
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+        `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ${SIN_COLOR}npm run dev`]);
     t('en el cwd pedido, sin ventana y sin stdin', c?.opts, { cwd: PROJ, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     t('avisa a la interfaz antes de lanzar', run.avisos, [['tool:activity', { reqId: 'r1', kind: 'job_start', label: 'npm run dev' }]]);
     c.stdout.emit('data', Buffer.from('arrancando\n'));
@@ -551,7 +618,7 @@ try {
     const txt = await sinColgar(p, 5000, 'job_start sin powershell');
     const id = `j4-${S}`;
     t('si powershell no arranca, es un error y dice por qué', txt,
-      `error: background job ${id} exited right away\n[job ${id} · ended after 0s]\n\n[could not start powershell.exe — spawn powershell.exe ENOENT]\n`);
+      `error: background job ${id} exited right away\n[job ${id} · ended after 0s]\n\n[could not start ${pwsh.nombre()} — spawn powershell.exe ENOENT]\n`);
   }
   {
     bancoVivo();
@@ -617,10 +684,10 @@ try {
       ok_('job_output lee lo que el proceso va escribiendo', /\ntic \d+\r?\n/.test(r), r);
       ok_('  abre con el estado', new RegExp(`^\\[job ${id} \\(reloj\\) · running · pid ${pid} · \\d+s\\]`).test(r), r);
       ok_('  dice que vio el patrón', /\[matched "tic \\d\+"\]/.test(r), r);
-      ok_('  y trae el árbol de procesos de verdad, con el powershell del job', /\n\[process tree: \d+ alive \(powershell\.exe.*\) · (windows: .*|no visible window)\]\n/.test(r), r.split('\n').slice(0, 4).join(' | '));
+      ok_('  y trae el árbol de procesos de verdad, con el powershell del job', /\n\[process tree: \d+ alive \((pwsh|powershell)\.exe.*\) · (windows: .*|no visible window)\]\n/.test(r), r.split('\n').slice(0, 4).join(' | '));
 
       const { job, arbol } = await conTecho(J.jobs.arbol(id), 20000, 'arbol de verdad');
-      ok_('jobs.arbol(id) da el árbol vivo: la raíz es el pid del job', job.pid === pid && arbol?.procs?.[0]?.pid === pid && /^powershell\.exe$/i.test(arbol.procs[0].name), JSON.stringify(arbol?.procs));
+      ok_('jobs.arbol(id) da el árbol vivo: la raíz es el pid del job', job.pid === pid && arbol?.procs?.[0]?.pid === pid && PS_RE.test(arbol.procs[0].name), JSON.stringify(arbol?.procs));
 
       const antes = await J.runners.job_output(run, { id });
       await tick(700);
@@ -631,7 +698,7 @@ try {
 
       const k = await sinColgar(J.runners.job_kill(run, { id }), 60000, 'job_kill de verdad');
       ok_('job_kill lo para y lo dice', new RegExp(`^\\[job ${id} \\(reloj\\) · stopped by job_kill after \\d+s — process tree killed\\]`).test(k), k);
-      ok_('  dice qué procesos bajó, el powershell del job primero', new RegExp(`\\nKilled \\d+ process(es)?: powershell\\.exe ${pid}[,.]`).test(k), k);
+      ok_('  dice qué procesos bajó, el powershell del job primero', new RegExp(`\\nKilled \\d+ process(es)?: (pwsh|powershell)\\.exe ${pid}[,.]`).test(k), k);
       ok_('  y que ninguno quedó vivo', / None of them is still running\./.test(k) && !/WARNING/.test(k), k);
       ok_('el proceso ya no está', await esperarMuerto(pid), `el pid ${pid} sigue vivo`);
       const fin = await J.runners.job_output(run, { id });

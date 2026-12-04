@@ -80,12 +80,18 @@ const jaulas = crearJaulas();
   for (let i = 0; i < 40 && !pids.length; i++) { await espera(150); pids = (await pidsDe(w)); }
   ok('el nieto arrancó y quedó huérfano', pids.length === 1);
   ok('vivos() cuenta al powershell y al nieto (el cmd ya salió)', (await celda.vivos()) === 2, String(await celda.vivos()));
+  // pids() (04/12/2026): el instalador de Hermes se relanzó y la app que abrió
+  // no colgaba del job por padres; la jaula la tenía adentro
+  const adentro = await celda.pids();
+  ok('pids() da los de adentro: el powershell y el nieto huérfano', Array.isArray(adentro) && adentro.length === 2 && adentro.includes(hijo.pid) && adentro.includes(pids[0]), JSON.stringify(adentro));
   ok('matar contesta que bajó la jaula', (await celda.matar()) === true);
+  ok('pids() de una jaula vacía da []', JSON.stringify(await celda.pids()) === '[]', JSON.stringify(await celda.pids()));
   await espera(400);
   ok('el nieto huérfano también murió', (await pidsDe(w)).length === 0, String((await pidsDe(w))));
   ok('vivos() da 0 después', (await celda.vivos()) === 0);
   celda.soltar();
   ok('una jaula soltada no se mata', (await celda.matar()) === false);
+  ok('y no da pids (null: ya no es del job)', (await celda.pids()) === null);
   await limpiar(w);
 }
 

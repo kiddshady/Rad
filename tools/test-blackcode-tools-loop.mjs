@@ -328,6 +328,79 @@ try {
     check(s.resumen().map((x) => x.status).join() === 'ok,declined' && s.sistema('').includes('can be DECLINED'), 'confirmación: el rechazo no quedó en el registro, o el protocolo no avisa de las tarjetas');
   }
 
+  // 12c. [1.46] La alarma de credenciales (04/12/2026, Zac buscó la llave de
+  //      Venice por los datos de BlackCode en automático): un comando que nombra
+  //      la carpeta de la app o un lugar con claves pide la tarjeta aunque el
+  //      chat esté en automático; un «no» le dice que no busque otro camino; en
+  //      una tarea programada no corre.
+  {
+    const sensibles = require(path.join(NIX, 'tools', 'sensibles.cjs'));
+    const base = require(path.join(NIX, 'tools', 'base.cjs'));
+    const antes = base.getReservada();
+    const APP = path.join(os.homedir(), 'AppData', 'Roaming', 'BlackCode');
+    base.setReservada(APP);
+    try {
+      check(herramientas.sensible === sensibles.motivo, 'alarma: index.cjs no exporta sensible');
+      const si = [
+        ['shell_exec', { command: `Get-ChildItem "${APP}"` }],
+        ['shell_exec', { command: 'Get-ChildItem $env:APPDATA\\BlackCode -Recurse' }],
+        ['cmd_exec', { command: 'dir %APPDATA%\\BlackCode' }],
+        ['shell_exec', { command: "Get-Content (Join-Path ([Environment]::GetFolderPath('ApplicationData')) '\\BlackCode\\x.json')" }],
+        ['shell_exec', { command: 'Get-ChildItem C:\\Users -Recurse -Filter *llave*' }],
+        ['shell_exec', { command: 'Get-Content "$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\Local State"' }],
+        ['cmd_exec', { command: 'type .env' }],
+        ['shell_exec', { command: 'Get-Content C:\\proj\\.env.local' }],
+        ['shell_exec', { command: 'cat ~/.git-credentials' }],
+        ['shell_exec', { command: '[Security.Cryptography.ProtectedData]::Unprotect($b, $null, 0)' }],
+        ['shell_exec', { command: 'cmdkey /list' }],
+        ['shell_exec', { command: 'gh auth token' }],
+        ['shell_exec', { command: 'echo $env:VENICE_API_KEY' }],
+        ['cmd_exec', { command: 'echo %ANTHROPIC_API_KEY%' }],
+        ['shell_exec', { command: 'Get-ChildItem env:' }],
+        ['shell_exec', { command: '[Environment]::GetEnvironmentVariables()' }],
+        ['cmd_exec', { command: 'set' }],
+        ['job_start', { command: 'Get-ItemProperty HKCU:\\Environment' }],
+        ['run_code', { language: 'python', code: 'import os\nprint(os.environ)' }],
+        ['run_code', { language: 'node', code: 'console.log(process.env.OPENAI_API_KEY)' }],
+      ];
+      for (const [n, a] of si) check(typeof sensibles.motivo(n, a) === 'string', `alarma: no saltó con ${n} ${JSON.stringify(a)}`);
+      const no = [
+        ['shell_exec', { command: 'Get-ChildItem C:\\Users\\x\\proyectos' }],
+        ['shell_exec', { command: '$env:PATH -split ";"' }],
+        ['shell_exec', { command: "[Environment]::GetEnvironmentVariable('Path', 'User')" }],
+        ['cmd_exec', { command: 'set PATH=C:\\tools;%PATH% && node -v' }],
+        ['shell_exec', { command: 'Copy-Item .env.example .env.sample' }],
+        ['shell_exec', { command: 'npm run dev' }],
+        ['shell_exec', { command: 'Get-ChildItem $env:APPDATA\\BlackCodeTools' }],
+        ['run_code', { language: 'python', code: "import os\nprint(os.environ.get('HOME'))" }],
+        ['fs_read', { paths: [path.join(APP, 'x.json')] }],
+        ['shell_exec', {}],
+      ];
+      for (const [n, a] of no) check(sensibles.motivo(n, a) === null, `alarma: saltó sin motivo con ${n} ${JSON.stringify(a)} (${sensibles.motivo(n, a)})`);
+
+      // en automático (confirma: false): lo sensible pregunta igual; lo demás no
+      const vistos = [];
+      let s = nuevaSesion({ tools: ['shell_exec', 'cmd_exec'], confirma: false, confirm: async (name, args) => { vistos.push(args.command); return false; } });
+      const r1 = await s.correr('cmd_exec', { command: 'type .env' });
+      check(vistos.join() === 'type .env', `alarma: en automático la tarjeta salió por ${JSON.stringify(vistos)}`);
+      check(r1.error && /declined.*touches a \.env file.*Do not try to reach that data another way/.test(r1.out) && s.resumen().at(-1)?.status === 'declined', `alarma: el rechazo le dijo «${r1.out}»`);
+      const r2 = await s.correr('cmd_exec', { command: 'echo hola' });
+      check(!r2.error && vistos.length === 1, 'alarma: un comando cualquiera pidió tarjeta en automático');
+      // aprobada, corre
+      s = nuevaSesion({ tools: ['cmd_exec'], confirma: false, confirm: async () => true });
+      const r3 = await s.correr('cmd_exec', { command: 'echo llave-de-prueba' });
+      check(!r3.error && /llave-de-prueba/.test(r3.out), `alarma: aprobada no corrió (${r3.out})`);
+      // en una tarea programada no hay a quién preguntar: no corre ni pregunta
+      let preguntó = false;
+      s = nuevaSesion({ tools: ['shell_exec'], confirma: false, tarea: { actuar: true }, confirm: async () => { preguntó = true; return true; } });
+      const r4 = await s.correr('shell_exec', { command: 'cmdkey /list' });
+      check(r4.error && /scheduled task has nobody to ask/.test(r4.out) && !preguntó && s.resumen().at(-1)?.status === 'blocked', `alarma: en una tarea quedó ${s.resumen().at(-1)?.status} («${r4.out}»)`);
+      // el protocolo: con tools que actúan, SCOPE AND RISK; sin ellas, no
+      check(nuevaSesion({ tools: ['shell_exec'], confirma: false }).sistema('').includes('SCOPE AND RISK'), 'alcance: con shell_exec el protocolo no trae SCOPE AND RISK');
+      check(!nuevaSesion({ tools: ['fs_read'], confirma: false }).sistema('').includes('SCOPE AND RISK'), 'alcance: solo leyendo, el protocolo trae SCOPE AND RISK');
+    } finally { base.setReservada(antes); }
+  }
+
   // 12b. [1.36] Un Stop mientras la tarjeta espera: aunque después llegue un
   //      «sí» (de Telegram, del celu), la tool no corre.
   {
@@ -894,7 +967,9 @@ try {
     // el cableado en chat.cjs
     const chat = fs.readFileSync(path.join(NIX, 'chat.cjs'), 'utf8');
     check(chat.includes('if (llamada) opcionesSesion.confirma = reglaDeLlamada(opcionesSesion.confirma, { carpeta: llamada.carpeta, actuar: llamada.actuar, confiados: () => aprobadosLlamada.get(pedido.chat), vigente: () => llamadas.paraElTurno().actuar });'), 'cableado de la llamada: la regla de la tarjeta no se monta en el turno con los niveles y lo aprobado para la llamada');
-    check(chat.includes('...(llamada ? { sinConfiar: true, plazoMs: plazoTarjeta, remota: llamadas.hayRemota, ofrecerLlamada: true, epoca: epocaLlamada } : {}),'), 'cableado de la llamada: la tarjeta no va sin casilla, con plazo, rechazando la del celu y ofreciendo «Allow for this call»');
+    // («Allow for this call» no va si la tool toca credenciales: la alarma se aprueba de a una)
+    check(chat.includes('...(llamada ? { sinConfiar: true, plazoMs: plazoTarjeta, remota: llamadas.hayRemota, ofrecerLlamada: !herramientas.sensible(name, args), epoca: epocaLlamada } : {}),'), 'cableado de la llamada: la tarjeta no va sin casilla, con plazo, rechazando la del celu y ofreciendo «Allow for this call» (salvo con la alarma)');
+    check(chat.includes('...(pedido.voz || mcp.pregunta(name) || sensible ? { sinConfiar: true } : {}), ...(sensible ? { sensible } : {})'), 'cableado de la alarma: la tarjeta no dice por qué salió, o tiene «no preguntar más»');
     // lo aprobado para la llamada: en memoria, se vacía al terminar la llamada, y nunca se escribe
     check(chat.includes('llamadas.alCerrarLlamada?.(() => { aprobadosLlamada.clear(); epocaLlamada++; });'), 'cableado de la llamada: lo aprobado «for this call» no se olvida al terminar la llamada');
     check(chat.includes("const r = contestarTarjeta(respuesta, { pendientes, confiados, aprobados: aprobadosLlamada, epoca: epocaLlamada });"), 'cableado de la llamada: chat:confirmar no pasa por contestarTarjeta');

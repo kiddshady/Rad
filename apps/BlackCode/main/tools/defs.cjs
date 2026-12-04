@@ -102,7 +102,7 @@ const TOOL_DEFS = [{
   },
 }, {
   name: 'shell_exec',
-  description: "Run a PowerShell command on the user's Windows machine and return its output. The working directory persists between shell/cmd/file calls.",
+  description: "Run a PowerShell command on the user's Windows machine and return its output. The working directory persists between shell/cmd/file calls. It is killed after 120 s at most: anything that installs, clones, builds or downloads goes in job_start instead.",
   parameters: {
     type: 'object',
     properties: {
@@ -138,12 +138,12 @@ const TOOL_DEFS = [{
   },
 }, {
   name: 'job_output',
-  description: "Read a background job's output: what it printed SINCE THE LAST READ, plus whether it is still running or how it exited. While it runs, it also lists the job's live process tree and the windows that tree has open — so you can tell whether an app that logs nothing actually opened its window. Call it with no id to list every job. With wait > 0 it blocks until the job exits, until `until` shows up in the new output, or until the seconds run out — use that to wait for a server to be ready instead of polling.",
+  description: "Read a background job's output: what it printed SINCE THE LAST READ, plus whether it is still running or how it exited. While it runs, it also lists the job's live process tree and the windows that tree has open — so you can tell whether an app that logs nothing actually opened its window. Call it with no id to list every job. With wait > 0 it blocks until the job exits, until `until` shows up in the new output, or until the seconds run out — use that to wait for a server to be ready or an install to finish, in ONE call with a long wait, instead of polling every minute: each read costs one of your tool rounds.",
   parameters: {
     type: 'object',
     properties: {
       id: { type: 'string', description: 'The job id exactly as job_start returned it, e.g. "j1-k3f". Omit to list all jobs.' },
-      wait: { type: 'number', description: 'Seconds to wait for the job to exit or for `until` to appear (max 60). Default 0: read right away.' },
+      wait: { type: 'number', description: 'Seconds to wait for the job to exit or for `until` to appear (max 600). Default 0: read right away.' },
       until: { type: 'string', description: 'Text or regex (case-insensitive) to wait for in the new output, e.g. "ready|listening|error".' },
       all: { type: 'boolean', description: 'Return the last part of the whole output instead of only what is new.' },
     },
@@ -151,11 +151,12 @@ const TOOL_DEFS = [{
   },
 }, {
   name: 'job_kill',
-  description: 'Stop a background job started with job_start: kills its whole process tree, says which processes it killed and warns if any of them is still alive, and returns its last output.',
+  description: 'Stop a background job started with job_start: kills everything it started, says which processes it killed and warns if any of them is still alive, and returns its last output. If the job has windows open (an installer that launched the app, a dev build showing its window) it stops NOTHING and names them, unless you pass `windows`.',
   parameters: {
     type: 'object',
     properties: {
       id: { type: 'string', description: 'The job id exactly as job_start returned it, e.g. "j1-k3f".' },
+      windows: { type: 'string', enum: ['keep', 'close'], description: 'Only when the job has windows open. "keep": stop the job but leave those windows (and what they started) running. "close": close them too — only if the user wants that.' },
     },
     required: ['id'],
   },

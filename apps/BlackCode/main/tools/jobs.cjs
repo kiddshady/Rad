@@ -47,6 +47,7 @@
 
 const { spawn, execFile } = require('node:child_process');
 const { resolveCwd, killTree } = require('./base.cjs');
+const pwsh = require('./pwsh.cjs');
 
 // ── jobs.js ──────────────────────────────────────────────────────────────────
 // NeonCode — procesos de fondo del agente: job_start / job_output / job_kill.
@@ -81,7 +82,11 @@ const MAX_RUNNING = 8;          // jobs vivos a la vez
 const MAX_KEPT = 20;            // terminados que se recuerdan para leerles el final
 const BUF_CHARS = 200000;       // lo que se guarda de cada job (la cola)
 const READ_CHARS = 10000;       // lo que devuelve una lectura, como execShell
-const WAIT_MAX_S = 60;          // techo de `wait` en una lectura
+// Techo de `wait` en una lectura. Era 60 (el de NeonCode), y esperar un
+// instalador de 16 minutos le costó a Zac 13 lecturas, una ronda cada una, y el
+// turno se quedó sin rondas (04/12/2026). Esperar no gasta nada y el Stop corta
+// la espera, así que puede ser largo.
+const WAIT_MAX_S = 600;
 
 // Los dev servers pintan con colores aunque no haya TTY (chalk, vite, next…).
 // Para el modelo son ruido: bytes que cuestan tokens y no dicen nada.
@@ -160,6 +165,10 @@ function contarNombres(procs) {
 const listaPids = (procs, max = 12) => procs.slice(0, max).map((p) => `${p.name} ${p.pid}`).join(', ')
   + (procs.length > max ? `, … (${procs.length - max} more)` : '');
 
+// '"Hermes" (Hermes.exe pid 44884)', las ventanas de un árbol (las de arbolDe)
+const listaVentanas = (vs, max = 6) => vs.slice(0, max).map((w) => `"${w.title}" (${w.name || 'pid'} pid ${w.pid})`).join(', ')
+  + (vs.length > max ? `, … (${vs.length - max} more)` : '');
+
 class Jobs {
   /**
    * @param {object} deps
@@ -211,9 +220,8 @@ class Jobs {
       throw new Error(`there are already ${MAX_RUNNING} background jobs running — stop one with job_kill first`);
     }
     const id = this.sesion ? `j${++this.seq}-${this.sesion}` : `j${++this.seq}`;
-    const child = this.spawn('powershell.exe',
-      ['-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
-        `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ${cmd}`],
+    // (pwsh 7 si está, como shell_exec: ver pwsh.cjs)
+    const child = this.spawn(pwsh.powershell().file, pwsh.argsDe(cmd),
       { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const job = {
       id, command: cmd, cwd, name: String(name || '').trim() || null, agente: agente || null,
@@ -242,7 +250,7 @@ class Jobs {
       this.podar();
     };
     child.on('close', (code) => cerrar(code));
-    child.on('error', (e) => { push(`\n[could not start powershell.exe — ${e.message}]\n`); cerrar(null); });
+    child.on('error', (e) => { push(`\n[could not start ${pwsh.nombre()} — ${e.message}]\n`); cerrar(null); });
     this.jobs.set(id, job);
     return job;
   }
@@ -258,23 +266,42 @@ class Jobs {
    * El árbol vivo de un pid y las ventanas que tiene abiertas. null si no hay
    * con qué mirarlo (sin `foto`, o la foto falló): quien lo usa sigue sin él.
    */
-  async arbolDe(pid, nacio = 0) {
+  //
+  // `extra`: pids que también son del job aunque el árbol por padres no los
+  // alcance (los de su jaula: ver arbolJob).
+  async arbolDe(pid, nacio = 0, extra = []) {
     if (!this.foto) return null;
     let f;
     try { f = await this.foto(); } catch { return null; }
     if (!f?.procs?.length) return null;
     const procs = descendientes(f.procs, Number(pid), nacio);
     const pids = new Set(procs.map((p) => p.pid));
+    // (lo de la jaula, con lo que cuelga de cada uno: lo que se escapó de la
+    // jaula, o nació antes de que estuviera puesta, igual es del job)
+    for (const x of extra || []) {
+      if (pids.has(x) || !f.procs.some((q) => q.pid === x)) continue;
+      for (const p of descendientes(f.procs, x)) if (!pids.has(p.pid)) { procs.push(p); pids.add(p.pid); }
+    }
     const nombre = new Map(procs.map((p) => [p.pid, p.name]));
     const ventanas = (f.ventanas || []).filter((w) => pids.has(w.pid))
       .map((w) => ({ ...w, name: nombre.get(w.pid) }));
     return { procs, ventanas };
   }
 
+  /** El árbol de un job: por padres, más lo que haya en su jaula. Un instalador
+   *  que se relanza a sí mismo (el de Hermes, 04/12/2026) deja lo que abre
+   *  colgando de un padre que ya salió: por padres el árbol daba vacío, y
+   *  job_kill bajó la app sin saber que existía. La jaula la tenía adentro. */
+  async arbolJob(job) {
+    let extra = [];
+    try { extra = (await job.celda?.pids?.()) ?? []; } catch { /* sin la jaula, el árbol por padres */ }
+    return this.arbolDe(job.pid, job.t0, extra);
+  }
+
   /** El job y, si sigue vivo, su árbol; tira con un mensaje para el modelo si no hay job. */
   async arbol(id, { agente } = {}) {
     const job = this.buscar(id, agente);
-    return { job, arbol: job.fin ? null : await this.arbolDe(job.pid, job.t0) };
+    return { job, arbol: job.fin ? null : await this.arbolJob(job) };
   }
 
   lineaArbol(a) {
@@ -349,7 +376,7 @@ class Jobs {
     let cab = `[${this.estado(job)}]`;
     if (seg > 0 && re) cab += vio ? `\n[matched "${until}"]` : (job.fin ? '' : `\n["${until}" did not appear within ${seg}s]`);
     if (!job.fin) {
-      const linea = this.lineaArbol(await this.arbolDe(job.pid, job.t0));
+      const linea = this.lineaArbol(await this.arbolJob(job));
       if (linea) cab += `\n${linea}`;
     }
     const cuerpo = this.texto(job, all);
@@ -361,11 +388,26 @@ class Jobs {
    * `foto`, además, dice qué procesos bajó y avisa si alguno del árbol quedó
    * vivo: un Electron huérfano no se ve en la salida del job.
    */
-  async kill(id, { agente } = {}) {
+  //
+  // Con ventanas abiertas en el árbol, NO mata sin que le digan qué hacer con
+  // ellas (`ventanas`): 'close' baja todo como siempre, 'keep' baja el resto y
+  // las deja abiertas. Zac mató el job de un instalador que ya había terminado y
+  // se llevó puesta la app que el instalador acababa de abrir (04/12/2026).
+  async kill(id, { agente, ventanas: modo } = {}) {
     const job = this.buscar(id, agente);
     if (job.fin) return `[${this.estado(job)}] — it had already finished, nothing to stop.`;
     // la foto va ANTES: muerto el powershell, el árbol ya no se puede armar
-    const antes = await this.arbolDe(job.pid, job.t0);
+    const antes = await this.arbolJob(job);
+    const abiertas = (antes?.ventanas || []).filter((w) => w.title);
+    if (abiertas.length && modo !== 'close' && modo !== 'keep') {
+      const una = abiertas.length === 1;
+      return `error: job ${job.id} has ${una ? 'a window' : `${abiertas.length} windows`} open: ${listaVentanas(abiertas)}. `
+        + `job_kill stops everything the job started, so ${una ? 'that window' : 'those windows'} would close too — `
+        + `if the job opened an app, the app with ${una ? 'it' : 'them'}. Nothing was stopped. `
+        + `To stop the job and leave ${una ? 'it' : 'them'} open, call job_kill again with windows: "keep". `
+        + `To close ${una ? 'it' : 'them'} as well, call it with windows: "close" — only if the user wants that; if you do not know, ask them.`;
+    }
+    if (modo === 'keep' && abiertas.length) return this.matarMenos(job, antes, abiertas);
     job.matando = true;
     // la jaula primero: baja todo lo que lanzó el job, cuelgue de quien cuelgue
     // (el taskkill y matar quedan para lo que nació antes de que estuviera puesta)
@@ -382,28 +424,71 @@ class Jobs {
     // un hijo que no cerró en 3 s igual se da por muerto: el árbol se mató, lo
     // que queda es un pipe heredado por un nieto (ver execShell)
     if (!job.fin) job.fin = { code: null, t: this.now(), killed: true };
-    let pids = '';
-    if (antes?.procs.length) {
-      // el mismo pid con la misma hora de creación: es ese proceso y no uno
-      // nuevo que heredó el número
-      const quedan = async () => {
-        let f = null;
-        try { f = await this.foto(); } catch { /* sin foto no se puede afirmar nada */ }
-        if (!f?.procs?.length) return null;
-        return antes.procs.filter((p) => f.procs.some((q) => q.pid === p.pid && q.t === p.t));
-      };
-      let vivos = await quedan();
-      // taskkill /F no es instantáneo con un árbol grande: una segunda mirada
-      if (vivos?.length) { await new Promise((r) => setTimeout(r, 1000)); vivos = await quedan(); }
-      const n = antes.procs.length;
-      pids = `\nKilled ${n} process${n === 1 ? '' : 'es'}: ${listaPids(antes.procs)}.`;
-      if (vivos == null) pids += ' (could not check afterwards whether they are all gone)';
-      else if (vivos.length) {
-        pids += `\nWARNING: still alive after the kill: ${listaPids(vivos)}. Stop them with shell_exec: Stop-Process -Id ${vivos.map((p) => p.pid).join(',')} -Force`;
-      } else pids += ' None of them is still running.';
-    }
+    const pids = antes?.procs.length ? await this.informeKill(antes.procs) : '';
+    const cerradas = abiertas.length ? `\nClosed with it: ${listaVentanas(abiertas)}.` : '';
     const cola = this.texto(job, false);
-    return `[${this.estado(job)} — process tree killed]${pids}${cola.trim() ? `\nLast output:\n${cola}` : ''}`;
+    return `[${this.estado(job)} — process tree killed]${pids}${cerradas}${cola.trim() ? `\nLast output:\n${cola}` : ''}`;
+  }
+
+  /** «Killed N processes: …» y si alguno quedó vivo. */
+  async informeKill(bajados) {
+    // el mismo pid con la misma hora de creación: es ese proceso y no uno
+    // nuevo que heredó el número
+    const quedan = async () => {
+      let f = null;
+      try { f = await this.foto(); } catch { /* sin foto no se puede afirmar nada */ }
+      if (!f?.procs?.length) return null;
+      return bajados.filter((p) => f.procs.some((q) => q.pid === p.pid && q.t === p.t));
+    };
+    let vivos = await quedan();
+    // taskkill /F no es instantáneo con un árbol grande: una segunda mirada
+    if (vivos?.length) { await new Promise((r) => setTimeout(r, 1000)); vivos = await quedan(); }
+    const n = bajados.length;
+    let pids = `\nKilled ${n} process${n === 1 ? '' : 'es'}: ${listaPids(bajados)}.`;
+    if (vivos == null) pids += ' (could not check afterwards whether they are all gone)';
+    else if (vivos.length) {
+      pids += `\nWARNING: still alive after the kill: ${listaPids(vivos)}. Stop them with shell_exec: Stop-Process -Id ${vivos.map((p) => p.pid).join(',')} -Force`;
+    } else pids += ' None of them is still running.';
+    return pids;
+  }
+
+  /**
+   * job_kill con windows: "keep": baja lo del job MENOS los procesos con una
+   * ventana abierta y lo que cuelga de ellos (el renderer y la GPU de un
+   * Electron, el backend que levantó). La jaula se suelta sin matar, y nada va
+   * con /T: un taskkill del powershell raíz se llevaría la app si todavía
+   * cuelga de él.
+   */
+  async matarMenos(job, antes, abiertas) {
+    if (!this.matar) return `error: job ${job.id} cannot be stopped while keeping its windows open here. Nothing was stopped.`;
+    const quedan = new Set(abiertas.map((w) => w.pid));
+    const hijos = new Map();
+    for (const p of antes.procs) {
+      if (!hijos.has(p.ppid)) hijos.set(p.ppid, []);
+      hijos.get(p.ppid).push(p);
+    }
+    const cola = [...quedan];
+    while (cola.length) {
+      for (const h of hijos.get(cola.shift()) || []) if (!quedan.has(h.pid)) { quedan.add(h.pid); cola.push(h.pid); }
+    }
+    const bajar = antes.procs.filter((p) => !quedan.has(p.pid));
+    job.matando = true;
+    job.celda?.soltar();
+    job.celda = null;
+    if (bajar.length) { try { this.matar(bajar.map((p) => p.pid)); } catch { /* lo dice el chequeo de abajo */ } }
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, 3000);
+      job.espera.add(() => { if (job.fin) { clearTimeout(t); resolve(); } });
+    });
+    // lo que quedó abierto puede tener heredado el pipe de la salida: el
+    // 'close' no llega nunca, y el job igual terminó
+    if (!job.fin) job.fin = { code: null, t: this.now(), killed: true };
+    const pids = bajar.length ? await this.informeKill(bajar) : '\nThere was nothing else to stop.';
+    const resto = quedan.size - abiertas.length;
+    const texto = this.texto(job, false);
+    return `[${this.estado(job)} — stopped, windows left open]${pids}\nLeft running: ${listaVentanas(abiertas)}`
+      + `${resto > 0 ? ` and ${resto} process${resto === 1 ? '' : 'es'} they started` : ''}. They no longer belong to the job: to close them later, ask the user or use Stop-Process.`
+      + `${texto.trim() ? `\nLast output:\n${texto}` : ''}`;
   }
 
   /** Una línea por job, para job_output sin id y para el system prompt. */
@@ -504,9 +589,10 @@ async function runJobOutput(run, { id, wait, until, all } = {}) {
   try { return await agentJobs.read(id, { wait, until, all, agente: run.agente ?? null }, run.ac?.signal); } catch (err) { return `error: ${err.message}`; }
 }
 
-async function runJobKill(run, { id } = {}) {
+async function runJobKill(run, { id, windows } = {}) {
   run.notify('tool:activity', { reqId: run.reqId, kind: 'job_kill', label: String(id || '') });
-  try { return await agentJobs.kill(id, { agente: run.agente ?? null }); } catch (err) { return `error: ${err.message}`; }
+  if (windows != null && windows !== 'close' && windows !== 'keep') return 'error: windows must be "keep" or "close"';
+  try { return await agentJobs.kill(id, { agente: run.agente ?? null, ventanas: windows }); } catch (err) { return `error: ${err.message}`; }
 }
 
 /** Baja todos los jobs que sigan vivos, con su árbol. Es lo que la app llama al

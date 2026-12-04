@@ -16,8 +16,12 @@
 //   «<n> A <jaula> <pid>»  crea la jaula y mete ese proceso
 //   «<n> K <jaula>»        baja todo lo que hay adentro
 //   «<n> Q <jaula>»        cuántos procesos siguen vivos adentro
+//   «<n> P <jaula>»        los pids de adentro, «a,b,c» («-» si no hay ninguno)
 //   «<n> C <jaula>»        suelta la jaula (lo de adentro sigue corriendo)
-// y contesta «<n> ok», «<n> <número>» o «<n> err …».
+// y contesta «<n> ok», «<n> <número>», «<n> <pids>» o «<n> err …».
+// (P está para job_kill: un instalador que se relanza a sí mismo deja la app
+// que abre colgando de un padre que ya no está, y el árbol por padres no la ve;
+// la jaula sí. Ver jobs.cjs.)
 //
 // Decisiones:
 //   - Las jaulas NO matan al cerrarse (sin KILL_ON_JOB_CLOSE): un comando que
@@ -50,6 +54,7 @@ public static class BcJaula {
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateJobObject(IntPtr job, uint code);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryInformationJobObject(IntPtr job, int clase, out Cuentas info, int largo, IntPtr devuelto);
+  [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "QueryInformationJobObject")] static extern bool QueryLista(IntPtr job, int clase, IntPtr info, int largo, IntPtr devuelto);
   static readonly Dictionary<string, IntPtr> jaulas = new Dictionary<string, IntPtr>();
   public static string Atender(string linea) {
     string[] p = linea.Split(' ');
@@ -80,6 +85,19 @@ public static class BcJaula {
       Cuentas c;
       if (!QueryInformationJobObject(j, 1, out c, Marshal.SizeOf(typeof(Cuentas)), IntPtr.Zero)) return "err query " + Marshal.GetLastWin32Error();
       return c.activos.ToString();
+    }
+    if (op == "P") {
+      // JOBOBJECT_BASIC_PROCESS_ID_LIST: dos uint y después los pids (ULONG_PTR)
+      int tope = 1024, largo = 8 + tope * IntPtr.Size;
+      IntPtr buf = Marshal.AllocHGlobal(largo);
+      try {
+        if (!QueryLista(j, 3, buf, largo, IntPtr.Zero)) return "err list " + Marshal.GetLastWin32Error();
+        int n = Marshal.ReadInt32(buf, 4);
+        if (n == 0) return "-";
+        string[] pids = new string[n];
+        for (int i = 0; i < n; i++) pids[i] = Marshal.ReadIntPtr(buf, 8 + i * IntPtr.Size).ToInt64().ToString();
+        return string.Join(",", pids);
+      } finally { Marshal.FreeHGlobal(buf); }
     }
     return "err op";
   }
@@ -173,6 +191,7 @@ function crearJaulas({ spawn = spawnReal, plataforma = process.platform } = {}) 
    *   dentro   Promise<boolean>: si quedó adentro
    *   matar()  baja todo lo de adentro; Promise<boolean>
    *   vivos()  cuántos siguen vivos adentro; Promise<number|null>
+   *   pids()   los pids de adentro; Promise<number[]|null>
    *   soltar() la suelta sin matar a nadie (el comando terminó)
    */
   function encerrar(child) {
@@ -186,6 +205,12 @@ function crearJaulas({ spawn = spawnReal, plataforma = process.platform } = {}) 
       dentro,
       async matar() { if (suelta || !(await dentro)) return false; return (await pedir('K', id)) === 'ok'; },
       async vivos() { if (!(await dentro)) return null; const r = await pedir('Q', id); return /^\d+$/.test(r) ? Number(r) : null; },
+      async pids() {
+        if (suelta || !(await dentro)) return null;
+        const r = await pedir('P', id);
+        if (r === '-') return [];
+        return /^\d+(,\d+)*$/.test(r) ? r.split(',').map(Number) : null;
+      },
       soltar() { if (suelta) return; suelta = true; dentro.then((ok) => { if (ok) pedir('C', id); }); },
     };
   }

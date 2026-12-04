@@ -23,6 +23,7 @@
 // El contrato de un runner está en la cabecera de base.cjs.
 
 const base = require('./base.cjs');
+const pwsh = require('./pwsh.cjs');
 
 const { resolveCwd, boundedSink, SHELL_MAX_CHARS, SHELL_MAX_TIMEOUT } = base;
 
@@ -59,12 +60,14 @@ function execShell(run, { command, cwd, timeout } = {}, kind) {
   const ms = Math.min(Math.max((Number(timeout) || 30) * 1000, 1000), SHELL_MAX_TIMEOUT);
 
   return new Promise((resolve) => {
+    // cmd_exec va con windowsVerbatimArguments y el comando entre comillas (que
+    // /s saca): sin eso Node escribía cada comilla del comando como \", que cmd
+    // no entiende, y `cd /d "C:\una carpeta"`, `findstr /c:"dos palabras"` o
+    // `git -C "…"` fallaban (charla de Zac, 04/12/2026).
+    // shell_exec va en pwsh 7 si está (ver pwsh.cjs).
     const child = kind === 'cmd_exec'
-      ? spawn('cmd.exe', ['/d', '/s', '/c', `chcp 65001>nul && ${cmd}`], { cwd: dir, windowsHide: true })
-      : spawn('powershell.exe',
-          ['-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
-            `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ${cmd}`],
-          { cwd: dir, windowsHide: true });
+      ? spawn('cmd.exe', ['/d', '/s', '/c', `"chcp 65001>nul && ${cmd}"`], { cwd: dir, windowsHide: true, windowsVerbatimArguments: true })
+      : spawn(pwsh.powershell().file, pwsh.argsDe(cmd), { cwd: dir, windowsHide: true });
     const celda = jaulas?.encerrar(child) ?? null;
 
     // El recorte pasó al listener (ver boundedSink), así que acá ya no hay un
@@ -147,7 +150,7 @@ function execShell(run, { command, cwd, timeout } = {}, kind) {
     if (run.ac.signal.aborted) onAbort();
 
     child.on('error', (e) => {
-      soltar(`error: could not start ${kind === 'cmd_exec' ? 'cmd.exe' : 'powershell.exe'} — ${e.message}`);
+      soltar(`error: could not start ${kind === 'cmd_exec' ? 'cmd.exe' : pwsh.nombre()} — ${e.message}`);
     });
     child.on('close', (code) => cerrar(code));
   });

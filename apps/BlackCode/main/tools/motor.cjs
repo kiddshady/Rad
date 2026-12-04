@@ -29,6 +29,7 @@
 const { resolverEn } = require('./base.cjs');
 // qué puede una llamada de voz (ver activeToolNames)
 const politica = require('./llamada-politica.cjs');
+const { motivo: motivoSensible } = require('./sensibles.cjs');
 const path = require('node:path');
 
 // Lo que el motor necesita de otra familia: cómo distinguir una ruta de una
@@ -584,8 +585,21 @@ async function runTool(run, name, args) {
     return settle('blocked', corte.message);
   }
 
-  if (run.needsConfirm?.(name, args || {})) {
+  // LA ALARMA DE CREDENCIALES (sensibles.cjs). Un comando que nombra la carpeta
+  // de la app o un lugar con claves pide la tarjeta aunque la corrida esté en
+  // automático o la tool en «no preguntar más»; donde no hay pantalla (una tarea
+  // programada) no corre.
+  const sensible = motivoSensible(name, args);
+  if (sensible && run.tarea) {
+    run.notify('tool:activity', { reqId: run.reqId, callId, kind: name, label: step.args });
+    return settle('blocked', `error: this touches ${sensible}, which needs the user's approval on screen, and a scheduled task has nobody to ask. It did not run. Do not try to reach that data another way; say in your result that it needs the user.`);
+  }
+  if (sensible || run.needsConfirm?.(name, args || {})) {
     const verdict = await run.confirm(name, args || {}, callId);
+    if (verdict !== true && sensible && verdict !== 'abort' && verdict !== 'timeout' && verdict !== 'remote') {
+      run.notify('tool:activity', { reqId: run.reqId, callId, kind: name, label: step.args });
+      return settle('declined', `the user declined to run this tool: it touches ${sensible}. Do not try to reach that data another way (another tool, another command, another path). If the task needs a key or a password, ask the user to provide it.`);
+    }
     if (verdict !== true) {
       // una tool declinada tiene que dejar rastro: el chip lo emite el runner,
       // y el runner nunca corre. Se emite acá para que el rechazo se vea.

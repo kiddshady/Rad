@@ -220,6 +220,8 @@ module.exports = {
   argsDigest: motor.argsDigest,
   // ¿esa llamada a schedule cambia algo? (crear o borrar: piden permiso siempre; listar, no)
   agendaPide: (args) => agenda.accionDe(args) !== 'list',
+  // ¿esa llamada toca credenciales o la carpeta de la app? El motivo, o null (sensibles.cjs)
+  sensible: require('./sensibles.cjs').motivo,
   // lo que una tarea programada sabe de sí misma cuando corre sin tools
   notaDeTarea: require('./guardas.cjs').TASK_NOTE,
   plegar: require('./guardas.cjs').foldToolRows,

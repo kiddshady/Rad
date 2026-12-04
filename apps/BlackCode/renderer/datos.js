@@ -934,7 +934,7 @@ function alLlegar(ev) {
     // (`porLlamada` { grupo, etiqueta }: la tarjeta de una llamada ofrece
     // «Allow for this call» para ese grupo; si no vino, no lo ofrece)
     const porLlamada = ev.porLlamada && typeof ev.porLlamada.grupo === 'string' && typeof ev.porLlamada.etiqueta === 'string' ? { grupo: ev.porLlamada.grupo, etiqueta: ev.porLlamada.etiqueta } : null;
-    r.confirmacion = { callId: ev.callId, name: ev.name, label: ev.label, args: ev.args ?? {}, vista: ev.vista ?? null, sub: ev.sub ?? null, sinConfiar: ev.sinConfiar === true, ...(plazoMs ? { plazoMs, desde: Date.now() } : {}), ...(porLlamada ? { porLlamada } : {}) };
+    r.confirmacion = { callId: ev.callId, name: ev.name, label: ev.label, args: ev.args ?? {}, vista: ev.vista ?? null, sub: ev.sub ?? null, sinConfiar: ev.sinConfiar === true, ...(typeof ev.sensible === 'string' && ev.sensible ? { sensible: ev.sensible } : {}), ...(plazoMs ? { plazoMs, desde: Date.now() } : {}), ...(porLlamada ? { porLlamada } : {}) };
     avisar('confirmar', { chat: chatId, callId: ev.callId });
   } else if (ev.tipo === 'confirmar-fin') {
     // El proceso principal dejó de esperar esa tarjeta (en una llamada, a los

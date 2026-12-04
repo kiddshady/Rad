@@ -1144,9 +1144,12 @@ function wire(rad, { llave }) {
             pendientes, signal: control.signal, callId, name, chat: pedido.chat, avisar,
             armar: async () => {
               const vista = await herramientas.vistaPrevia(sesion.run, name, args);
-              return { callId, name, label: String(name).startsWith('mcp_') ? '' : herramientas.argsDigest(name, args), args: recortar(args), vista, ...(quien?.sub ? { sub: quien.sub } : {}), ...(pedido.voz || mcp.pregunta(name) ? { sinConfiar: true } : {}) };
+              // (la alarma de credenciales: la tarjeta dice por qué salió, y sin «no preguntar más»)
+              const sensible = herramientas.sensible(name, args);
+              return { callId, name, label: String(name).startsWith('mcp_') ? '' : herramientas.argsDigest(name, args), args: recortar(args), vista, ...(quien?.sub ? { sub: quien.sub } : {}), ...(pedido.voz || mcp.pregunta(name) || sensible ? { sinConfiar: true } : {}), ...(sensible ? { sensible } : {}) };
             },
-            ...(llamada ? { sinConfiar: true, plazoMs: plazoTarjeta, remota: llamadas.hayRemota, ofrecerLlamada: true, epoca: epocaLlamada } : {}),
+            // (sin «Allow for this call» si la tool toca credenciales: eso se aprueba de a una)
+            ...(llamada ? { sinConfiar: true, plazoMs: plazoTarjeta, remota: llamadas.hayRemota, ofrecerLlamada: !herramientas.sensible(name, args), epoca: epocaLlamada } : {}),
           });
         },
       };

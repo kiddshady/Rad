@@ -34,6 +34,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS = path.join(ROOT, 'apps', 'BlackCode', 'main', 'tools');
 const base = require(path.join(TOOLS, 'base.cjs'));
 const shell = require(path.join(TOOLS, 'shell.cjs'));
+const pwsh = require(path.join(TOOLS, 'pwsh.cjs'));
+// (en pwsh 7 los comandos van sin colores ANSI; la 5.1 no los pone)
+const SIN_COLOR = pwsh.powershell().kind === 'pwsh' ? "$PSStyle.OutputRendering='PlainText'; " : '';
 const search = require(path.join(TOOLS, 'search.cjs'));
 const WORKER = path.join(TOOLS, 'code-search-worker.cjs');
 
@@ -143,10 +146,11 @@ try {
     const run = hacerRun();
     const p = S.execShell(run, { command: '  Get-Date  ' }, 'shell_exec');
     await esperar(20);
-    t('shell_exec lanza powershell.exe', llamadas[0]?.bin, 'powershell.exe');
-    t('con sus banderas y la salida en UTF-8', llamadas[0]?.args,
-      ['-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
-        '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Date']);
+    // (pwsh 7 si está instalado, si no la 5.1: lo elige pwsh.cjs, y se prueba aparte)
+    t('shell_exec lanza el PowerShell que eligió pwsh.cjs', llamadas[0]?.bin, pwsh.powershell().file);
+    t('con sus banderas, sin el perfil del usuario y la salida en UTF-8', llamadas[0]?.args,
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+        `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ${SIN_COLOR}Get-Date`]);
     t('en el cwd de la corrida y sin ventana', llamadas[0]?.opts, { cwd: HOME, windowsHide: true });
     t('avisa a la interfaz antes de ejecutar', run.avisos,
       [['tool:activity', { reqId: 'r1', kind: 'shell_exec', label: 'Get-Date' }]]);
@@ -160,7 +164,10 @@ try {
     const p = S.execShell(run, { command: 'dir' }, 'cmd_exec');
     await esperar(20);
     t('cmd_exec lanza cmd.exe', llamadas[0]?.bin, 'cmd.exe');
-    t('con la página de códigos en UTF-8', llamadas[0]?.args, ['/d', '/s', '/c', 'chcp 65001>nul && dir']);
+    // (entre comillas, que /s saca, y sin el escape de Node: si no, las comillas
+    // del comando le llegaban a cmd como \")
+    t('con la página de códigos en UTF-8, entre comillas', llamadas[0]?.args, ['/d', '/s', '/c', '"chcp 65001>nul && dir"']);
+    t('y los argumentos tal cual (windowsVerbatimArguments)', llamadas[0]?.opts?.windowsVerbatimArguments, true);
     t('y avisa con su propio nombre', run.avisos[0]?.[1]?.kind, 'cmd_exec');
     ultimo.emit('error', new Error('spawn cmd.exe ENOENT'));
     t('si no arranca, lo dice con el nombre del shell', await conTecho(p, 1000, 'cmd_exec que no arranca'),
@@ -487,17 +494,41 @@ try {
   }
 
   {
-    // Solo ASCII y sin comillas, a propósito: el código portado de NeonCode
-    // tiene dos defectos en cmd_exec que este test no fija como buenos. Un
-    // `echo` con eñes sale en la página de códigos OEM (el `chcp 65001` de la
-    // misma línea no alcanza a los comandos internos de ese cmd), y las
-    // comillas dobles del comando llegan a cmd.exe como \" porque el spawn no
-    // usa windowsVerbatimArguments.
+    // Solo ASCII, a propósito: un `echo` con eñes sale en la página de códigos
+    // OEM (el `chcp 65001` de la misma línea no alcanza a los comandos
+    // internos de ese cmd). Las comillas tienen su prueba abajo.
     const run = hacerRun();
     const txt = await sinColgar(shell.runners.cmd_exec(run, { command: 'echo hola' }), 60000, 'echo en cmd');
     ok_('cmd_exec corre el comando en cmd.exe', /^hola\r?\n/.test(txt), txt);
     ok_('con el cwd en el pie', txt.endsWith(`[cwd: ${HOME}]`), txt);
   }
+
+  {
+    // Las comillas (04/12/2026, la charla de Zac): `"C:\Program Files\Git\cmd\git.exe" --version`
+    // le llegaba a cmd como \"C:\Program Files…\" y daba «"\"C:\Program"' is
+    // not recognized». Una carpeta con espacio y un .exe entre comillas.
+    const run = hacerRun();
+    fs.mkdirSync(path.join(HOME, 'con espacio'), { recursive: true });
+    fs.writeFileSync(path.join(HOME, 'con espacio', 'adentro.txt'), 'x');
+    const dir = await sinColgar(shell.runners.cmd_exec(run, { command: 'dir /b "con espacio"' }), 60000, 'dir con comillas');
+    ok_('cmd_exec: una ruta entre comillas llega entera', /^adentro\.txt\r?\n/.test(dir), dir);
+    const exe = await sinColgar(shell.runners.cmd_exec(run, { command: `"${process.env.SystemRoot || 'C:\\Windows'}\\System32\\cmd.exe" /c echo dentro` }), 60000, 'exe con comillas');
+    ok_('cmd_exec: un .exe entre comillas arranca', /^dentro\r?\n/.test(exe), exe);
+  }
+
+  if (pwsh.powershell().kind === 'pwsh') {
+    // pwsh 7 (04/12/2026): en la 5.1, un argumento con comillas adentro se
+    // partía al pasar a un programa nativo, y con 2>&1 lo que el programa
+    // escribía en stderr volvía como NativeCommandError, con exit 1 aunque
+    // hubiera salido bien.
+    const run = hacerRun();
+    const node = process.execPath.replace(/'/g, "''");
+    const arg = await sinColgar(shell.runners.shell_exec(run, { command: `& '${node}' -e "console.log(JSON.stringify(process.argv.slice(1)))" -- 'a "b" c'` }), 60000, 'argumento con comillas');
+    ok_('shell_exec: un argumento con comillas adentro llega entero', arg.includes('["a \\"b\\" c"]'), arg);
+    const err = await sinColgar(shell.runners.shell_exec(run, { command: `& '${node}' -e "console.error('aviso'); process.exit(0)" 2>&1` }), 60000, 'stderr con 2>&1');
+    ok_('shell_exec: stderr con 2>&1 no es un error', /aviso/.test(err) && !/NativeCommandError|exit code|^error/i.test(err), err);
+    ok_('shell_exec: y sale sin colores ANSI', !/\[\d+(;\d+)*m/.test(err), JSON.stringify(err));
+  } else console.log('  (sin pwsh 7 en esta máquina: no se prueban sus argumentos)');
 
   {
     const run = hacerRun();

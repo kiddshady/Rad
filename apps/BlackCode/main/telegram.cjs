@@ -571,7 +571,7 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
     // «Always allow this tool» tiene que decir cuál)
     const tool = String(p?.name ?? '');
     const rotulo = String(p?.label ?? '');
-    const html = `<b>${formato.escapar(String(p?.agente ?? 'BlackCode'))} needs your permission</b>\n${tool ? `<code>${formato.escapar(tool)}</code>` : ''}${tool && rotulo ? ' ' : ''}${formato.escapar(rotulo)}${args ? `\n<pre>${formato.escapar(args)}</pre>` : ''}`;
+    const html = `<b>${formato.escapar(String(p?.agente ?? 'BlackCode'))} needs your permission</b>\n${tool ? `<code>${formato.escapar(tool)}</code>` : ''}${tool && rotulo ? ' ' : ''}${formato.escapar(rotulo)}${args ? `\n<pre>${formato.escapar(args)}</pre>` : ''}${typeof p?.sensible === 'string' && p.sensible ? `\n<i>This touches ${formato.escapar(p.sensible)}. It asks every time, even in auto mode.</i>` : ''}`;
     // («Always allow this tool» no va cuando no vale: un servidor MCP que pregunta siempre)
     // (vale para esa tool en ese chat, no para el chat entero: 1.40.0)
     const botones = [[{ text: 'Allow', callback_data: `p:${n}:a` }, ...(p?.sinConfiar === true ? [] : [{ text: 'Always allow this tool', callback_data: `p:${n}:t` }])], [{ text: 'Deny', callback_data: `p:${n}:d` }]];
