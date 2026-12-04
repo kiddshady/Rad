@@ -1126,9 +1126,11 @@
   .dm-grupo-rotulo .dm-canales-fila:hover .dm-canales-cabeza { color: var(--rad-text-1); }
   .dm-canales-in.dm-grupo-llano { padding-inline-start: 0; }
   /* (los subgrupos de Channels: Voice, Telegram y Calls. Pegados uno al otro,
-     sin el aire de un grupo grande, y su rótulo con el ícono del tipo) */
+     sin el aire de un grupo grande, y su rótulo con el ícono del tipo. La
+     flecha guarda del borde izquierdo de su fila el mismo aire que la de
+     Channels: hasta la 1.44.0 iba pegada al borde, con padding 0, y al pasar
+     el mouse se veía la fila encendida con la flecha contra el canto) */
   .dm-canales.dm-subcanal { margin-top: 0; }
-  .dm-subcanal .dm-grupo-rotulo .dm-canales-cabeza { padding-inline-start: 0; }
   .dm-canales-todo { min-height: 0; overflow: clip; overflow-clip-margin: padding-box var(--dm-aro); display: flex; flex-direction: column; gap: 2px; }
   .dm-canales-fila {
     flex: none;
@@ -1231,9 +1233,14 @@
   .dm-redactor .rad-input,
   .dm-redactor .rad-input:hover,
   .dm-redactor .rad-input:focus { background: none; box-shadow: none; }
+  /* Con un renglón, el campo mide lo mismo que los botones de sus costados
+     (el + y el de mandar): el relleno vertical es lo que le falta al renglón
+     para llegar al alto de un control. Con el relleno fijo de antes medía
+     2,3 px más que ellos, y como van apoyados abajo les quedaban 4 px de aire
+     abajo y al costado y 6,3 arriba: encendidos, se veían corridos. */
   .dm-area {
     flex: 1;
-    padding: var(--rad-space-2) var(--rad-space-3);
+    padding: calc((var(--rad-control-height) - 1lh) / 2) var(--rad-space-3);
     font-size: var(--rad-text-l);
     line-height: 1.45;
   }
@@ -2334,7 +2341,12 @@
   .dm-notas-carpeta-mas { opacity: 0; transition: opacity var(--rad-dur-fast) var(--rad-ease-out); }
   .dm-notas-carpeta:hover .dm-notas-carpeta-mas, .dm-notas-carpeta-mas:focus-visible, .dm-notas-carpeta-mas[aria-expanded='true'] { opacity: 1; }
 
+  /* (flex: none: la lista es una columna flex que scrollea, y la fila recorta
+     lo suyo (overflow: hidden), así que sin esto su alto mínimo es 0 y, cuando
+     las notas no entran, el flex las achica en vez de scrollear: quedaban en
+     16 px, con el resumen cortado por la mitad) */
   .dm-notas-nota {
+    flex: none;
     display: grid;
     gap: 2px;
     min-width: 0;

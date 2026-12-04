@@ -1,5 +1,25 @@
 # Changelog
 
+## BlackCode 1.44.1 (2026-12-04): tres medidas corridas
+
+Tres cosas que viste a ojo y que, medidas, estaban mal.
+
+- **Las notas ya no salen cortadas cuando hay muchas.** Con varias carpetas y
+  notas, la lista achicaba cada fila en vez de scrollear: quedaban en 16 px de
+  alto y la primera línea del contenido se veía cortada por la mitad. Ahora
+  cada nota mide siempre lo mismo (55 px) y la lista scrollea.
+- **La flecha de Voice, Telegram y Calls** guarda del borde izquierdo de su
+  fila el mismo aire que la de Channels (8 px). Iba pegada al borde, y al
+  pasar el mouse se notaba.
+- **El + de adjuntar y el botón de mandar quedan centrados** en la barra de
+  escribir: 4 px de aire arriba, abajo y al costado. El campo de texto medía
+  2,3 px más que ellos, así que les quedaban 6,3 px arriba y 4 abajo.
+- El humo de BlackCode mide las tres.
+- Aparte, sin tocar la app: el «A ver…» que todavía salía en las llamadas era
+  el relleno propio del agente de ElevenLabs (a los 3,5 s sin texto), y quedó
+  apagado en el agente. Los silencios largos los sigue cubriendo BlackCode a
+  los 6 s.
+
 ## BlackCode 1.44.0 (2026-12-04): niveles en las llamadas, y menos muletillas
 
 Lo que viste en tus dos primeras llamadas de verdad (9 minutos cada una). En

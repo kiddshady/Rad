@@ -6034,6 +6034,31 @@ else {
       await sleep(dur('slow') + 220);
       if (!ajustesAbierto() || m.dataset.tab !== 'providers' || visibles() !== 'providers') fail('ajustes: «Go to Settings» no abrió en Providers (se ve «' + visibles() + '»)');
       if (!boton('providers').querySelector('svg g[transform]')) fail('ajustes: Providers no lleva la llave de Prism (la de contorno continuo, en diagonal)');
+      // Tres medidas que Fran vio corridas (04/12/2026), por estilo computado:
+      // la flecha de un subcanal (Voice, Telegram, Calls) guarda del borde de
+      // su fila el mismo aire que la de Channels (iba pegada, con padding 0);
+      // el campo de escribir, con un renglón, mide lo que los botones de sus
+      // costados (medía 2,3 px más y el + quedaba con más aire arriba que
+      // abajo); y una fila de nota no se achica cuando las notas no entran
+      // (el flex de la lista las dejaba en 16 px, con el resumen cortado).
+      {
+        const px = (el, prop) => parseFloat(getComputedStyle(el)[prop]);
+        const cabCanales = chatView.querySelector('[data-grupo="canales"] > .dm-canales-todo > .dm-canales-fila > .dm-canales-cabeza');
+        const cabSub = chatView.querySelector('.dm-subcanal .dm-canales-cabeza');
+        if (!cabCanales || !cabSub) fail('medidas: no encuentro las cabezas de Channels y de un subcanal (la prueba no prueba nada)');
+        else if (!(px(cabSub, 'paddingInlineStart') > 0) || px(cabSub, 'paddingInlineStart') !== px(cabCanales, 'paddingInlineStart')) fail('medidas: la flecha de un subcanal no guarda el mismo aire que la de Channels (' + px(cabSub, 'paddingInlineStart') + ' px contra ' + px(cabCanales, 'paddingInlineStart') + ')');
+        const areaM = chatView.querySelector('.dm-area');
+        const unRenglon = areaM ? px(areaM, 'paddingTop') + px(areaM, 'paddingBottom') + px(areaM, 'lineHeight') : NaN;
+        // (el alto de un control es el mínimo del campo, y lo que miden el + y el de mandar)
+        if (!areaM) fail('medidas: no encuentro el campo de escribir (la prueba no prueba nada)');
+        else if (!(px(areaM, 'minHeight') > 0) || !(Math.abs(unRenglon - px(areaM, 'minHeight')) < 0.5)) fail('medidas: con un renglón el campo de escribir mide ' + unRenglon.toFixed(2) + ' px y sus botones ' + px(areaM, 'minHeight') + ': el + queda con más aire arriba que abajo');
+        const sonda = document.createElement('div');
+        sonda.className = 'dm-notas-nota';
+        document.body.append(sonda);
+        const encoge = getComputedStyle(sonda).flexShrink;
+        sonda.remove();
+        if (encoge !== '0') fail('medidas: una fila de nota se achica cuando las notas no entran (flex-shrink ' + encoge + '): el resumen sale cortado');
+      }
       // Los íconos que pidió Fran: Voice con el suyo (la onda de Verba: cinco barras, la del medio la más alta), no el de
       // los canales; el enchufe de Integrations en diagonal; y Agents, en la titlebar, con el robot de Umbra.
       {

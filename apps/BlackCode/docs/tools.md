@@ -1147,7 +1147,12 @@ como antes: se frena si todavía no corrió nada.
 **Un turno de llamada va con `effort: "low"` y un recordatorio corto** al final
 de lo que dijo el usuario (`anthropic.cjs`, 1.32.2): el pensamiento no se apaga,
 y cada segundo antes de la primera palabra es silencio. El relleno «A ver…» lo
-pone ElevenLabs (soft timeout del agente: 3,5 s, uno por respuesta), no Zac.
+ponía ElevenLabs (soft timeout del agente: 3,5 s, uno por respuesta), no Zac.
+**Está apagado desde el 04/12/2026** (`soft_timeout_config.timeout_seconds:
+-1` en el agente de ElevenLabs; no es algo que configure BlackCode): en la
+primera llamada con la 1.44.0 salió dos veces pegado a la respuesta («A ver….
+Listo, ya la corregí», con la respuesta 0,3 s después), y los silencios largos
+ya los cubre el vigía a los 6 s.
 
 **Lo que la llamada dice sola, sin el modelo** (1.44.0, después de las dos
 primeras llamadas de verdad de Fran: «a veces es mejor un buen silencio»).
