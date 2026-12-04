@@ -186,6 +186,10 @@ function run(pass, data) {
     ELEVENLABS_BASE_URL: `${SMOKE_URL}eleven`,
     // (…y la de Fish Audio, con el suyo)
     FISHAUDIO_BASE_URL: `${SMOKE_URL}fish`,
+    // (la tarjeta de permiso de una llamada vence a los 20 s; en el humo, a los
+    // 9, para que el guion la vea vencer sin esperar de más. Solo vale con el
+    // taller: ver plazoTarjeta en apps/BlackCode/main/chat.cjs)
+    BLACKCODE_PLAZO_TARJETA_MS: '9000',
   };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.RAD_SKIN;
@@ -297,6 +301,23 @@ function checkDisk(data, report) {
   if (leer('voice-no.txt') !== null) failures.push('un turno de voz sin permiso escribió su archivo');
   if (leer('allowed.txt') !== 'next door\n') failures.push(`la carpeta de trabajo, al lado de la vedada, no recibió su archivo: ${JSON.stringify(leer('allowed.txt'))}`);
   if (leer('voice-ask.txt') !== null) failures.push('un turno de voz al que se le negó el permiso escribió su archivo');
+  // «Let phone act» (1.43.0): en la carpeta de las llamadas del guion quedó lo
+  // aprobado (crear sin tarjeta, pisar con la tarjeta aprobada) y nada de lo
+  // que venció o se frenó; la llamada del celu creó el suyo en la de fábrica,
+  // pero no lo pudo pisar (eso pide la tarjeta, y en el celu no hay).
+  if (leer(path.join('smoke-calls', 'call-note.txt')) !== 'two\n') failures.push(`en una llamada, call-note.txt quedó como ${JSON.stringify(leer(path.join('smoke-calls', 'call-note.txt')))}: se esperaba lo de la tarjeta aprobada, no lo de la vencida ni lo de la frenada`);
+  if (leer(path.join('blackcode-space', 'phone-new.txt')) !== 'from the phone\n') failures.push(`la llamada del celu dejó phone-new.txt como ${JSON.stringify(leer(path.join('blackcode-space', 'phone-new.txt')))}`);
+  // …y los tiempos de las llamadas: cada turno con su modelo y su proveedor,
+  // las marcas del permiso y de cómo terminó cada tool, y nada de lo dicho ni
+  // de los argumentos (ni rutas, ni frases).
+  try {
+    const crudo = fs.readFileSync(path.join(dir, 'llamadas-tiempos.jsonl'), 'utf8');
+    const lineas = crudo.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    const marcas = new Set(lineas.flatMap((l) => (Array.isArray(l.marcas) ? l.marcas : []).map((m) => m[0])));
+    if (!lineas.length || !lineas.every((l) => typeof l.modelo === 'string' && typeof l.proveedor === 'string')) failures.push('llamadas-tiempos.jsonl: hay turnos sin modelo o sin proveedor');
+    for (const m of ['permiso', 'permiso-fin:allow', 'permiso-fin:deny', 'permiso-fin:timeout', 'tool-fin:fs_write', 'tool-fin:fs_write:declined', 'tool-fin:shell_exec:declined']) if (!marcas.has(m)) failures.push(`llamadas-tiempos.jsonl: falta la marca ${m}`);
+    if (/call-note|smoke-calls|phone-new|Te dejé|Hola Zac|Write-Output/.test(crudo)) failures.push('llamadas-tiempos.jsonl guardó texto o argumentos de una llamada');
+  } catch (err) { failures.push(`llamadas-tiempos.jsonl no quedó o no se lee: ${err.message}`); }
   if (leer('task-si.txt') !== 'from a task\n') failures.push(`una tarea con «Let it act» no dejó su archivo: ${JSON.stringify(leer('task-si.txt'))}`);
   if (leer('task-no.txt') !== null) failures.push('una tarea de solo lectura escribió task-no.txt');
   const borrado = report.script?.chatBorrado;

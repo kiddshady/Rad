@@ -40,6 +40,9 @@ function alCelu(chatId, m) {
 }
 
 function tarjeta(chatId) {
+  // La tarjeta de un turno de llamada se contesta en la PC, a la vista de la
+  // llamada (telefono.js): al celu no va, ni se acepta su respuesta desde ahí.
+  if (datos.turnoDeLlamada(chatId)) return null;
   const c = datos.confirmacion(chatId);
   if (!c) return null;
   let args = '';
@@ -121,6 +124,7 @@ const PEDIDOS = {
   confirmar({ chat: id, callId, permitir, confiar }) {
     const pendiente = datos.confirmacion(id);
     if (!pendiente) throw new Fallo(409, 'Nothing is waiting for permission in this chat.');
+    if (datos.turnoDeLlamada(id)) throw new Fallo(409, 'That permission belongs to a call. Answer it on the PC.');
     // La respuesta es para UNA tarjeta: si esa ya se contestó (en la PC, por
     // Telegram, en otro celu) y el agente pidió otra, no se aprueba la nueva sin
     // haberla visto. Un celu viejo que no manda el callId tiene que actualizarse.

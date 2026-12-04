@@ -27,6 +27,8 @@
 //     la fila de `delegate`.
 
 const { resolverEn } = require('./base.cjs');
+// qué puede una llamada de voz (ver activeToolNames)
+const politica = require('./llamada-politica.cjs');
 const path = require('node:path');
 
 // Lo que el motor necesita de otra familia: cómo distinguir una ruta de una
@@ -73,19 +75,31 @@ function activeToolNames(run) {
     if (!run.tarea.actuar) names = names.filter((n) => READ_ROUND_TOOLS.has(n) && n !== 'screen_capture');
   }
   // Un turno de una LLAMADA de voz (main/telefono.cjs): el usuario está
-  // hablando, pero no hay pantalla para la tarjeta de permiso. Lo mismo que una
-  // tarea: lo que no puede correr solo no está. De fábrica, solo las de
-  // lectura y sin la pantalla (Fran lo eligió el 29/11/2026: «Let phone act»
-  // existe, apagado, para la etapa 3). Las de un servidor MCP SÍ (pedido de
-  // Fran el mismo día: «no puede controlarme las luces de la casa porque no
-  // tiene las tools de homedeck»), pero solo las de un servidor que corre sin
-  // preguntar: las de uno con «preguntar» no tendrían a quién, y las saca
-  // chat.cjs al armar la sesión, como en una tarea.
+  // hablando y lo dicho en voz alta nunca autoriza nada (el oído se equivoca,
+  // un video también habla). Qué se ofrece lo decide UNA tabla,
+  // llamada-politica.cjs, y no este archivo:
+  //   - Siempre: las de lectura sin la pantalla (las de READ_ROUND_TOOLS),
+  //     `hang_up` y las de un servidor MCP. Las MCP las pidió Fran el
+  //     29/11/2026 («no puede controlarme las luces de la casa porque no tiene
+  //     las tools de homedeck»), pero solo las de un servidor que corre sin
+  //     preguntar: las de uno con «preguntar» las saca chat.cjs al armar la
+  //     sesión, como en una tarea.
+  //   - Las que actúan, por grupo (notas, archivos, comandos, escritorio):
+  //     solo las de los grupos que Fran prendió en Settings › Calls
+  //     (`run.telefono.actuar`, que chat.cjs lee de `_telefono` en el proceso
+  //     principal, nunca del pedido de la interfaz). De fábrica, todos
+  //     apagados, y con todo apagado la lista es EXACTAMENTE la de antes de la
+  //     etapa 3. Si corren solas o con tarjeta lo decide chat.cjs con
+  //     pideTarjeta, de la misma tabla.
+  //   - Nunca: schedule, delegate, generate_image, canvas y screen_capture.
+  //   - Lo que nadie clasificó NO se ofrece: una tool nueva queda afuera de las
+  //     llamadas hasta que alguien la ponga en la tabla (y el test de la
+  //     política falla mientras tanto, para que no se olvide).
   // `hang_up` (colgar) existe SOLO en una llamada: la suma chat.cjs al armar la
   // sesión, y en cualquier otra corrida se saca.
   if (run?.telefono) {
-    names = names.filter((n) => n !== 'schedule' && n !== 'delegate' && n !== 'generate_image' && n !== 'canvas');
-    if (!run.telefono.actuar) names = names.filter((n) => (READ_ROUND_TOOLS.has(n) && n !== 'screen_capture') || n === 'hang_up' || n.startsWith('mcp_'));
+    const actuar = politica.normalizar(run.telefono.actuar);
+    names = names.filter((n) => politica.seOfrece(n, actuar, READ_ROUND_TOOLS));
   } else {
     names = names.filter((n) => n !== 'hang_up');
   }
@@ -573,6 +587,15 @@ async function runTool(run, name, args) {
       // una tool declinada tiene que dejar rastro: el chip lo emite el runner,
       // y el runner nunca corre. Se emite acá para que el rechazo se vea.
       run.notify('tool:activity', { reqId: run.reqId, callId, kind: name, label: step.args });
+      // Los dos rechazos de una LLAMADA de voz no los decidió el usuario, y el
+      // modelo tiene que saberlo para decirlo bien: si lee «the user declined»
+      // contesta «bueno, no lo hago» a alguien que nunca dijo que no. En los
+      // dos casos, que no reintente: otra tarjeta igual vencería igual, y desde
+      // el celu no hay dónde aprobarla (ver chat.cjs).
+      //   'timeout'  la tarjeta estuvo en la pantalla de la PC y nadie contestó a tiempo
+      //   'remote'   la llamada viene del celu: la tarjeta ni se mostró
+      if (verdict === 'timeout') return settle('declined', 'the permission card on the PC screen expired with no answer, so this tool did not run. Do not retry it; tell the user it was not approved in time');
+      if (verdict === 'remote') return settle('declined', 'this tool needs approval on the PC screen and this call comes from the phone, so it did not run. Do not retry it; tell the user it can be approved from BlackCode on the PC');
       return settle(verdict === 'abort' ? 'aborted' : 'declined', 'the user declined to run this tool');
     }
     // aprobada, pero el turno se frenó mientras la tarjeta esperaba: no corre

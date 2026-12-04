@@ -69,8 +69,11 @@ const porPedido = new Map();  // id del pedido -> id del chat
 // ---------- Avisos ----------
 // 'agentes', 'chats', 'seleccion', 'modelos' (cambió la lista de un
 // proveedor), 'mensajes' { chat }, 'texto' { chat, mensaje } (llegó un pedazo),
-// 'respuesta' { chat } (empezó, piensa o terminó), 'confirmar' { chat } (una
-// tool pide permiso, o dejó de pedirlo) y 'ajustes'.
+// 'respuesta' { chat } (empezó, piensa o terminó), 'confirmar' { chat, callId?,
+// fin? } (una tool pide permiso, o dejó de pedirlo; `fin` dice cómo dejó de
+// pedirlo: 'allow', 'deny', 'timeout' o 'turno', si el turno terminó con la
+// tarjeta abierta), 'tool-pedida' { chat, tool }, 'tool-hecha' { chat, tool,
+// estado } y 'ajustes'.
 const oyentes = new Map();
 export function on(tipo, fn) {
   if (!oyentes.has(tipo)) oyentes.set(tipo, new Set());
@@ -232,6 +235,9 @@ export function ponerCanalesAbiertos(si) {
 }
 /** ¿El turno que corre en ese chat vino por voz? */
 export const turnoDeVoz = (chatId) => respuestas.get(chatId)?.voz === true;
+/** ¿El turno en curso de ese chat es de una llamada? Su tarjeta de permiso la
+ *  abre telefono.js, encima de la vista que sea; la vista del chat no abre otra. */
+export const turnoDeLlamada = (chatId) => respuestas.get(chatId)?.telefono === true;
 
 // ---------- Los servidores MCP ----------
 // Un agente no guarda las tools de un servidor (cambian con él): guarda una
@@ -707,7 +713,7 @@ export function confirmar(chatId, permitir, confiar = false) {
   const { callId } = r.confirmacion;
   r.confirmacion = null;
   window.rad.invoke('chat:confirmar', { callId, permitir: permitir === true, confiar: confiar === true, chat: chatId });
-  avisar('confirmar', { chat: chatId });
+  avisar('confirmar', { chat: chatId, callId, fin: permitir === true ? 'allow' : 'deny' });
 }
 export const pensando = (chatId) => respuestas.get(chatId)?.pensando ?? false;
 export const algunoRespondiendo = () => respuestas.size > 0;
@@ -888,7 +894,8 @@ function alLlegar(ev) {
     if (fila) Object.assign(fila, { estado: ev.status, ms: ev.ms, salida: ev.out ?? '', cortada: ev.outCut === true });
     bajar(r);
     avisar('mensajes', { chat: chatId });
-    if (fila && !fila.sub) avisar('tool-hecha', { chat: chatId, tool: String(fila.tool ?? '') });
+    // (con cómo terminó: la llamada lo anota en sus tiempos, ver telefono.js)
+    if (fila && !fila.sub) avisar('tool-hecha', { chat: chatId, tool: String(fila.tool ?? ''), estado: String(fila.estado ?? '') });
   } else if (ev.tipo === 'tool-imagenes') {
     const fila = r.doc.get().mensajes.find((m) => m.rol === 'tool' && m.id === ev.callId);
     if (fila && Array.isArray(ev.imagenes)) fila.imagenes = ev.imagenes.map(({ name, dataUrl, archivo }) => (archivo ? { name, archivo } : { name, dataUrl })); // (las de generate_image van por su archivo, no adentro del chat)
@@ -901,8 +908,20 @@ function alLlegar(ev) {
     avisar('canvas', { chat: chatId, canvas: ev.canvas });
   } else if (ev.tipo === 'confirmar') {
     // (`sub`: la pide un subagente; un número si hay varios trabajando a la vez)
-    r.confirmacion = { callId: ev.callId, name: ev.name, label: ev.label, args: ev.args ?? {}, vista: ev.vista ?? null, sub: ev.sub ?? null, sinConfiar: ev.sinConfiar === true };
-    avisar('confirmar', { chat: chatId });
+    // (`plazoMs`: la de un turno de llamada vence sola, y `desde` dice cuándo
+    // llegó, por si la tarjeta quiere mostrar cuánto le queda)
+    const plazoMs = Number.isFinite(ev.plazoMs) && ev.plazoMs > 0 ? ev.plazoMs : null;
+    r.confirmacion = { callId: ev.callId, name: ev.name, label: ev.label, args: ev.args ?? {}, vista: ev.vista ?? null, sub: ev.sub ?? null, sinConfiar: ev.sinConfiar === true, ...(plazoMs ? { plazoMs, desde: Date.now() } : {}) };
+    avisar('confirmar', { chat: chatId, callId: ev.callId });
+  } else if (ev.tipo === 'confirmar-fin') {
+    // El proceso principal dejó de esperar esa tarjeta (en una llamada, a los
+    // 20 s sin respuesta la da por rechazada): se limpia y se cierra sin
+    // mandar nada, como si la hubiera cerrado la app. Si ya no es la que
+    // espera (se contestó en el mismo instante), no se toca la que siga.
+    if (r.confirmacion && r.confirmacion.callId === ev.callId) {
+      r.confirmacion = null;
+      avisar('confirmar', { chat: chatId, callId: ev.callId, fin: ev.motivo === 'timeout' ? 'timeout' : 'deny' });
+    }
   } else if (ev.tipo === 'fin') {
     // dónde quedó parado el agente (si hizo `cd`, este chat se movió con él)
     if (typeof ev.carpeta === 'string') ponerCarpeta(chatId, ev.carpeta);
@@ -977,7 +996,7 @@ function terminar(chatId, estado, nota, ev = null) {
   // Una tool que quedó «corriendo» cuando el turno terminó (un error del
   // proveedor a mitad de camino): no terminó.
   for (const m of r.doc.get().mensajes) if (m.rol === 'tool' && m.estado === 'run') m.estado = 'aborted';
-  const habiaTarjeta = Boolean(r.confirmacion);
+  const habiaTarjeta = r.confirmacion?.callId ?? null;
   r.confirmacion = null;
   bajar(r, true);
   porPedido.delete(r.pedido);
@@ -985,7 +1004,7 @@ function terminar(chatId, estado, nota, ev = null) {
   chats.update((v) => { const x = v.lista.find((y) => y.id === chatId); if (x) x.cuenta = r.doc.get().mensajes.length; return v; });
   avisar('mensajes', { chat: chatId });
   avisar('respuesta', { chat: chatId });
-  if (habiaTarjeta) avisar('confirmar', { chat: chatId });
+  if (habiaTarjeta) avisar('confirmar', { chat: chatId, callId: habiaTarjeta, fin: 'turno' });
   // (terminó un turno: lo usa la voz, para avisar y para mandar la frase que quedó esperando)
   avisar('turno', { chat: chatId, estado, voz: r.voz === true, telegram: r.telegram === true, telefono: r.telefono === true, texto: r.mensaje.texto, nota: nota ?? '' });
 }

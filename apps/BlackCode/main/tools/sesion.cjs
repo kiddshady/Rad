@@ -24,6 +24,7 @@ const motor = require('./motor.cjs');
 const guardas = require('./guardas.cjs');
 const defs = require('./defs.cjs');
 const { cwdDe } = require('./base.cjs');
+const politica = require('./llamada-politica.cjs');
 
 // Rondas CON tools que se cobran por turno, y cuántas vueltas reales admite.
 const RONDAS = 15;
@@ -75,7 +76,8 @@ function entorno(run) {
  *   tarea            { actuar }: corre sin nadie mirando (ver motor.cjs)
  *
  * Y la de un turno de una LLAMADA de voz (chat.cjs, main/telefono.cjs):
- *   telefono         { actuar }: no hay pantalla para la tarjeta (ver motor.cjs)
+ *   telefono         { actuar }: los cuatro grupos que Fran prendió en
+ *                    Settings › Calls (ver llamada-politica.cjs y motor.cjs)
  */
 function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confirm, subagente = null, callPrefix = null, cwd = null, tarea = null, telefono = null }) {
   const run = {
@@ -84,7 +86,9 @@ function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confir
     ac,
     ...(subagente ? { subagent: subagente } : {}),
     ...(tarea ? { tarea: { actuar: tarea.actuar === true } } : {}),
-    ...(telefono ? { telefono: { actuar: telefono.actuar === true } } : {}),
+    // (el objeto de los grupos, ya normalizado: un `=== true` acá lo aplastaba
+    // a false y ningún grupo se prendía nunca; un true suelto de antes = todo apagado)
+    ...(telefono ? { telefono: { actuar: politica.normalizar(telefono.actuar) } } : {}),
     ...(callPrefix ? { callPrefix } : {}),
     ...(typeof cwd === 'string' ? { cwd } : {}),
     steps: [],

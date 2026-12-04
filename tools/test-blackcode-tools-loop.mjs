@@ -606,6 +606,148 @@ try {
     const redactor = fs.readFileSync(path.join(NIX, '..', 'renderer', 'chat.js'), 'utf8');
     check(/const salio = await datos\.enviar\(c\.id, texto, adjuntos\.tomar\(\)\)\.catch\(\(\) => false\);\s*[\s\S]{0,300}if \(!salio && datos\.chatActual\(\)\?\.id === c\.id\) \{\s*if \(!area\.value\.trim\(\)\) \{ area\.value = texto;[\s\S]{0,80}adjuntos\.restaurar\(guardados\)/.test(redactor), 'cableado: si el envío no sale, el texto se pierde');
   }
+
+  // 24. Un turno de LLAMADA que puede actuar (etapa 3, 1.43.0): con los grupos
+  //     que Fran prendió en Settings › Calls, las tools de esos grupos se
+  //     ofrecen, y la tarjeta la decide la política (llamada-politica.cjs), no
+  //     el modo automático ni «no preguntar más». La tarjeta de una llamada va
+  //     sin la casilla y con plazo: vencida, la tool queda 'declined' con el
+  //     texto de timeout y la interfaz recibe 'confirmar-fin'. Si la llamada
+  //     viene del celu, ni se muestra. Se arma como lo arma chat.cjs (con sus
+  //     funciones de verdad, reglaDeLlamada y esperarTarjeta) y el cableado se
+  //     mira en su fuente.
+  {
+    const { esperarTarjeta, reglaDeLlamada, PLAZO_TARJETA_MS } = require(path.join(NIX, 'chat.cjs'));
+    check(PLAZO_TARJETA_MS === 20000, `llamada que actúa: el plazo de la tarjeta es ${PLAZO_TARJETA_MS} ms, no 20 s`);
+    const carpetaLl = path.join(taller, 'blackcode-space');
+    fs.mkdirSync(carpetaLl, { recursive: true });
+    fs.writeFileSync(path.join(carpetaLl, 'viejo.txt'), 'viejo\n');
+    const PLAZO = 120;
+    const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+    const hasta = async (cond, ms = 2000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (cond()) return true; await pausa(5); } return cond(); };
+    // `comoSiempre`: la regla de un chat (manual sin confiar pide; automático no)
+    const turno = ({ actuar, modo = 'auto', confiados = [], remota = false, carpeta = carpetaLl }) => {
+      const pendientes = new Map();
+      const eventos = [];
+      const avisar = (tipo, extra = {}) => eventos.push({ tipo, ...extra });
+      const ac = new AbortController();
+      const armados = [];
+      const comoSiempre = (name) => modo !== 'auto' && !confiados.includes(name);
+      const s = herramientas.crearSesion({
+        reqId: `rl${Math.random().toString(36).slice(2, 8)}`, convoId: 'c-llamada', ac, cwd: carpeta,
+        tools: ['fs_read', 'fs_write', 'fs_edit', 'shell_exec', 'hang_up'],
+        telefono: { actuar },
+        confirma: reglaDeLlamada(comoSiempre, { carpeta }),
+        confirm: (name, args, callId) => esperarTarjeta({ pendientes, signal: ac.signal, callId, name, chat: 'c-llamada', avisar, armar: async () => { armados.push(name); return { callId, name }; }, sinConfiar: true, plazoMs: PLAZO, remota: () => remota }),
+      });
+      return { s, pendientes, eventos, ac, armados };
+    };
+
+    // todo apagado: como antes, no hay con qué escribir
+    const apagado = turno({ actuar: false });
+    check(!apagado.s.nombres.includes('fs_write') && apagado.s.nombres.includes('fs_read') && apagado.s.nombres.includes('hang_up'), `llamada que actúa: con todo apagado se ofrecen ${apagado.s.nombres.join()}`);
+
+    const prendido = turno({ actuar: { archivos: true } });
+    const ofrece = prendido.s.nombres.includes('fs_write') && prendido.s.nombres.includes('fs_edit');
+    check(ofrece, `llamada que actúa: con «Files» prendido la sesión no ofrece fs_write ni fs_edit (ofrece ${prendido.s.nombres.join()}). ¿main/tools/sesion.cjs sigue aplastando telefono.actuar a booleano?`);
+    check(!prendido.s.nombres.includes('shell_exec'), 'llamada que actúa: un grupo apagado (comandos) se ofrece igual');
+    if (ofrece) {
+      // crear uno nuevo adentro de la carpeta de las llamadas: corre solo
+      {
+        const { s, eventos } = turno({ actuar: { archivos: true } });
+        const r = await s.correr('fs_write', { path: 'nuevo.txt', content: 'hola\n' });
+        check(!r.error && fs.readFileSync(path.join(carpetaLl, 'nuevo.txt'), 'utf8') === 'hola\n', `llamada que actúa: crear adentro de la carpeta no corrió (${r.out})`);
+        check(!eventos.some((e) => e.tipo === 'confirmar'), 'llamada que actúa: crear un archivo nuevo adentro de la carpeta mostró la tarjeta');
+      }
+      // pisar uno que existe: tarjeta, sin casilla y con plazo; aprobada, corre (y en automático igual pregunta)
+      {
+        const { s, eventos, pendientes } = turno({ actuar: { archivos: true } });
+        const corrida = s.correr('fs_write', { path: 'viejo.txt', content: 'pisado\n' });
+        await hasta(() => eventos.some((e) => e.tipo === 'confirmar'));
+        const tarjeta = eventos.find((e) => e.tipo === 'confirmar');
+        check(tarjeta?.sinConfiar === true && tarjeta?.plazoMs === PLAZO, `llamada que actúa: la tarjeta salió como ${JSON.stringify(tarjeta)} (sin sinConfiar o sin plazoMs)`);
+        check(pendientes.get(tarjeta?.callId)?.sinConfiar === true, 'llamada que actúa: la tarjeta que espera no queda marcada sin casilla (un «confiar» falso contaría)');
+        pendientes.get(tarjeta?.callId)?.resolver(true);
+        const r = await corrida;
+        check(!r.error && fs.readFileSync(path.join(carpetaLl, 'viejo.txt'), 'utf8') === 'pisado\n', `llamada que actúa: aprobada, no corrió (${r.out})`);
+        await pausa(PLAZO + 60);
+        check(!eventos.some((e) => e.tipo === 'confirmar-fin') && pendientes.size === 0, 'llamada que actúa: contestada a tiempo, el reloj siguió vivo y la dio por vencida igual');
+      }
+      // nadie contesta: vence, 'declined' con el texto de timeout, y 'confirmar-fin'
+      {
+        fs.writeFileSync(path.join(carpetaLl, 'viejo.txt'), 'viejo\n');
+        const { s, eventos, pendientes } = turno({ actuar: { archivos: true } });
+        const t0 = Date.now();
+        const r = await s.correr('fs_write', { path: 'viejo.txt', content: 'vencido\n' });
+        const tarjeta = eventos.find((e) => e.tipo === 'confirmar');
+        const fin = eventos.find((e) => e.tipo === 'confirmar-fin');
+        check(r.error && /expired with no answer/.test(r.out) && /Do not retry/.test(r.out), `llamada que actúa: vencida, el modelo leyó «${r.out}»`);
+        check(s.resumen().at(-1)?.status === 'declined', `llamada que actúa: vencida quedó ${s.resumen().at(-1)?.status}, no declined`);
+        check(fin?.callId === tarjeta?.callId && fin?.motivo === 'timeout' && Date.now() - t0 >= PLAZO - 5, `llamada que actúa: el fin de la tarjeta llegó como ${JSON.stringify(fin)}`);
+        check(pendientes.size === 0 && fs.readFileSync(path.join(carpetaLl, 'viejo.txt'), 'utf8') === 'viejo\n', 'llamada que actúa: vencida, la tarjeta quedó esperando o la tool corrió igual');
+      }
+      // «no preguntar más en este chat» y el modo manual no cambian lo que decide la política
+      {
+        const confiado = turno({ actuar: { archivos: true }, modo: 'manual', confiados: ['fs_write', 'fs_edit'] });
+        check(confiado.s.run.needsConfirm('fs_write', { path: path.join(carpetaLl, 'viejo.txt'), content: 'x' }) === true, 'llamada que actúa: «no preguntar más» salteó la tarjeta de pisar un archivo');
+        check(confiado.s.run.needsConfirm('fs_edit', { path: path.join(carpetaLl, 'nuevo.txt'), old_string: 'a', new_string: 'b' }) === true, 'llamada que actúa: «no preguntar más» salteó la tarjeta de fs_edit');
+        check(confiado.s.run.needsConfirm('fs_write', { path: path.join(carpetaLl, 'otro-nuevo.txt'), content: 'x' }) === false, 'llamada que actúa: en manual, crear adentro de la carpeta pidió tarjeta');
+        check(confiado.s.run.needsConfirm('fs_write', { path: path.join(taller, 'afuera-nuevo.txt'), content: 'x' }) === true, 'llamada que actúa: crear AFUERA de la carpeta corrió sin tarjeta');
+        // las que no actúan siguen con la regla de siempre
+        check(turno({ actuar: { archivos: true }, modo: 'manual', confiados: ['fs_read'] }).s.run.needsConfirm('fs_read', { paths: ['a.txt'] }) === false && turno({ actuar: { archivos: true }, modo: 'manual' }).s.run.needsConfirm('fs_read', { paths: ['a.txt'] }) === true, 'llamada que actúa: una de lectura no sigue la regla de siempre');
+        check(prendido.s.run.needsConfirm('fs_read', { paths: ['a.txt'] }) === false && prendido.s.run.needsConfirm('hang_up', {}) === false, 'llamada que actúa: en automático, leer o colgar pide tarjeta');
+        // sin carpeta (no se pudo crear): todo lo de archivos pide
+        const sinCarpeta = turno({ actuar: { archivos: true }, carpeta: '' });
+        check(sinCarpeta.s.run.needsConfirm('fs_write', { path: path.join(carpetaLl, 'otro-nuevo.txt'), content: 'x' }) === true, 'llamada que actúa: sin carpeta de las llamadas, crear corrió sin tarjeta');
+      }
+      // la llamada del celu: ni se muestra, y el modelo sabe por qué
+      {
+        const { s, eventos, pendientes, armados } = turno({ actuar: { archivos: true }, remota: true });
+        const r = await s.correr('fs_write', { path: 'viejo.txt', content: 'desde el celu\n' });
+        check(r.error && /comes from the phone/.test(r.out) && s.resumen().at(-1)?.status === 'declined', `llamada del celu: el modelo leyó «${r.out}»`);
+        check(!eventos.some((e) => e.tipo === 'confirmar') && !armados.length && pendientes.size === 0, 'llamada del celu: se mandó (o se armó) la tarjeta');
+        check(fs.readFileSync(path.join(carpetaLl, 'viejo.txt'), 'utf8') === 'viejo\n', 'llamada del celu: la tool corrió');
+        // …y crear adentro, que no pide tarjeta, corre igual desde el celu
+        const r2 = await s.correr('fs_write', { path: 'del-celu.txt', content: 'x' });
+        check(!r2.error && fs.existsSync(path.join(carpetaLl, 'del-celu.txt')), `llamada del celu: crear adentro de la carpeta no corrió (${r2.out})`);
+      }
+      // un Stop con la tarjeta abierta: 'abort', y el reloj no queda vivo
+      {
+        const { s, eventos, pendientes, ac } = turno({ actuar: { archivos: true } });
+        const corrida = s.correr('fs_write', { path: 'viejo.txt', content: 'frenado\n' });
+        await hasta(() => eventos.some((e) => e.tipo === 'confirmar'));
+        ac.abort();
+        const r = await corrida;
+        await pausa(PLAZO + 60);
+        check(r.error && s.resumen().at(-1)?.status === 'aborted', `llamada que actúa: un Stop con la tarjeta abierta dio ${s.resumen().at(-1)?.status}`);
+        check(!eventos.some((e) => e.tipo === 'confirmar-fin') && pendientes.size === 0, 'llamada que actúa: después de un Stop el reloj de la tarjeta siguió vivo');
+      }
+    }
+    // esperarTarjeta suelta: un turno frenado no arma nada; sin plazo, no vence
+    {
+      const pendientes = new Map();
+      const eventos = [];
+      const ac = new AbortController();
+      ac.abort();
+      let armo = false;
+      const r = await esperarTarjeta({ pendientes, signal: ac.signal, callId: 'x:1', name: 'fs_write', avisar: (t, e) => eventos.push({ t, ...e }), armar: async () => { armo = true; return {}; }, plazoMs: PLAZO, remota: () => true });
+      check(r === 'abort' && !armo && !eventos.length, `esperarTarjeta: frenado dio ${r}`);
+      const ac2 = new AbortController();
+      const p = esperarTarjeta({ pendientes, signal: ac2.signal, callId: 'x:2', name: 'fs_read', avisar: (t, e) => eventos.push({ t, ...e }), armar: async () => ({ callId: 'x:2' }) });
+      await pausa(PLAZO + 40);
+      check(pendientes.has('x:2') && !eventos.some((e) => e.t === 'confirmar-fin') && eventos.find((e) => e.t === 'confirmar')?.plazoMs === undefined && eventos.find((e) => e.t === 'confirmar')?.sinConfiar === undefined, 'esperarTarjeta: una tarjeta de chat (sin plazo) venció o salió sin casilla');
+      pendientes.get('x:2').resolver(false);
+      check((await p) === false && !pendientes.size, 'esperarTarjeta: un rechazo no volvió como false');
+    }
+    // el cableado en chat.cjs
+    const chat = fs.readFileSync(path.join(NIX, 'chat.cjs'), 'utf8');
+    check(chat.includes('if (llamada) opcionesSesion.confirma = reglaDeLlamada(opcionesSesion.confirma, { carpeta: llamada.carpeta });'), 'cableado de la llamada: la regla de la tarjeta no se monta en el turno');
+    check(chat.includes('...(llamada ? { sinConfiar: true, plazoMs: plazoTarjeta, remota: llamadas.hayRemota } : {}),'), 'cableado de la llamada: la tarjeta no va sin casilla, con plazo y rechazando la del celu');
+    check(chat.includes('...(llamada ? { telefono: { actuar: llamada.actuar } } : {}),') && chat.includes('if (pedido.telefono) pedido.llamada = laLlamada(pedido);') && chat.includes('const t = llamadas.paraElTurno();'), 'cableado de la llamada: los grupos no se leen en el main');
+    check(chat.indexOf('// ---------- La tarjeta de permiso') > chat.indexOf('function limpiar(') && !/actuar/.test(chat.slice(chat.indexOf('function limpiar('), chat.indexOf('// ---------- La tarjeta de permiso'))),'cableado de la llamada: limpiar deja pasar algo de `actuar` del pedido de la interfaz');
+    check(chat.includes('if (permitir === true && confiar === true && espera.chat && !espera.sinConfiar) {'), 'cableado de la llamada: un «confiar» en una tarjeta sin casilla cuenta igual');
+    check(chat.includes("notaLlamada(pedido.llamada.grupos, pedido.llamada.carpeta)") && chat.includes('cwd: llamada?.carpeta || (esCarpeta(pedido.carpeta) ? pedido.carpeta : carpetaInicio),'), 'cableado de la llamada: la nota o el cwd no salen de lo que leyó el main');
+  }
 } finally {
   server.close();
   fs.rmSync(taller, { recursive: true, force: true });

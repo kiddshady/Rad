@@ -993,10 +993,14 @@ export function montarChat(el, { router }) {
   llave.on(ponerAviso);
 
   // La tarjeta de permiso: una tool del chat que se está viendo pide correr.
+  // La de un turno de llamada no es de acá: la abre telefono.js encima de
+  // cualquier vista, aunque ese chat no se esté viendo, y la cierra cuando se
+  // resuelve. Si esta vista también la abriera, habría dos tarjetas para el
+  // mismo callId, y cambiar de chat cerraría la que la llamada está esperando.
   let tarjeta = null;
   const ponerTarjeta = () => {
     const c = datos.chatActual();
-    const pide = c ? datos.confirmacion(c.id) : null;
+    const pide = c && !datos.turnoDeLlamada(c.id) ? datos.confirmacion(c.id) : null;
     if (tarjeta && tarjeta.callId !== pide?.callId) { tarjeta.cerrar(); tarjeta = null; }
     if (pide && !tarjeta) tarjeta = abrirPermiso(c.id, pide);
   };

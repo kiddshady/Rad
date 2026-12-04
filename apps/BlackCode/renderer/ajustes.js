@@ -933,7 +933,7 @@ function tarjetaLlamada() {
   const nueva = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-nueva' }, 'New key');
   const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'llamada' },
     h('h2', 'dm-tarjeta-nombre', {}, 'Calls'),
-    h('p', 'dm-tarjeta-instr', {}, 'Talk out loud with an agent through its own ElevenLabs agent (set it in the agent’s form): ElevenLabs hears you and speaks, and the answers come from here, with the agent’s memory and chats. In a call its own tools can only read; connected services (MCP) work as usual. Calls and Voice never run together: during a call the Atom Echo and the microphone are paused.'),
+    h('p', 'dm-tarjeta-instr', {}, 'Talk out loud with an agent through its own ElevenLabs agent (set it in the agent’s form): ElevenLabs hears you and speaks, and the answers come from here, with the agent’s memory and chats. In a call its tools only read unless you allow more below; MCP servers work as usual. Calls and Voice never run together: during a call the Atom Echo and the microphone are paused.'),
     h('label', 'rad-switch', {}, activa, h('span', 'rad-switch-track'), 'Answer ElevenLabs on this PC'),
     estado,
     huecoModelo,
@@ -1009,6 +1009,77 @@ function tarjetaLlamada() {
   // (la lista de modelos llega del proceso principal: si cambia, el selector se rearma)
   datosApp.on('modelos', () => { if (v) armarModelo(); });
   datosApp.on('fijados', () => { if (v) armarModelo(); });
+  window.rad.invoke('telefono:estado').then(poner).catch(() => {});
+  return tarjeta;
+}
+
+// Lo que el agente puede hacer durante una llamada («Let phone act», etapa 3).
+// Cuatro grupos, apagados de fábrica: la voz es un canal riesgoso (el oído se
+// equivoca, un video también habla), así que se abre de a uno. Los guarda el
+// proceso principal en _telefono y el turno los lee de ahí, nunca de lo que
+// mande la interfaz; qué tools son de cada grupo y cuáles piden la tarjeta lo
+// decide main/tools/llamada-politica.cjs. Cada fila dice qué abre y cuándo
+// pregunta, para que nadie prenda un grupo creyendo que la voz aprueba.
+// La carpeta de las llamadas es donde va lo que se crea sin preguntar; de
+// fábrica, <Documentos>/blackcode-space (la ruta que se ve es la efectiva).
+const GRUPOS_LLAMADA = [
+  { id: 'notas', rotulo: 'Notes and memory', pista: 'Writes notes and remembers things, without asking.' },
+  { id: 'archivos', rotulo: 'Files', pista: 'Creates new files in the call folder without asking. Changing or deleting a file, or anything outside that folder, asks first.' },
+  { id: 'comandos', rotulo: 'Commands and code', pista: 'Runs commands and code, always asking first.' },
+  { id: 'escritorio', rotulo: 'Browser and desktop', pista: 'Opens programs and uses the browser, always asking first.' },
+];
+function tarjetaLlamadaActua() {
+  const interruptores = new Map();
+  const filas = GRUPOS_LLAMADA.map((g) => {
+    const sw = h('input', '', { type: 'checkbox', role: 'switch', 'data-campo': `llamada-actua-${g.id}` });
+    interruptores.set(g.id, sw);
+    return h('div', 'dm-actua-fila', { 'data-grupo': g.id },
+      h('label', 'rad-switch', {}, sw, h('span', 'rad-switch-track'), g.rotulo),
+      h('p', 'dm-actua-pista', {}, g.pista));
+  });
+  const ruta = h('span', 'dm-carpeta-inicio rad-mono rad-swap', { 'data-campo': 'llamada-carpeta' });
+  const cambiar = h('button', 'rad-button', { type: 'button', 'data-accion': 'llamada-carpeta' }, 'Change…');
+  const deFabrica = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'llamada-carpeta-fabrica' }, 'Use default');
+  const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'llamada-actua' },
+    h('h2', 'dm-tarjeta-nombre', {}, 'During a call, the agent can'),
+    h('div', 'dm-actua', {}, ...filas),
+    h('p', 'dm-tarjeta-instr', { 'data-estado': 'llamada-actua-nota' }, 'Nothing said out loud approves anything. What needs approval shows a card on this screen for 20 seconds; without an answer, it does not run. In a call from your phone, it does not run at all.'),
+    h('h3', 'dm-subtarjeta-nombre', {}, 'Call folder'),
+    h('p', 'dm-tarjeta-instr', {}, 'Where the agent puts the files it creates during a call.'),
+    h('div', 'dm-carpeta-inicio-fila', {}, ruta, cambiar, deFabrica));
+  wireControls(tarjeta);
+
+  let v = null;
+  // (un grupo que se está guardando no lo pisa un aviso que salió antes del cambio)
+  const guardando = new Set();
+  const poner = (nuevo) => {
+    if (nuevo && typeof nuevo === 'object' && 'activo' in nuevo) v = nuevo;
+    if (!v) return;
+    const actuar = v.actuar && typeof v.actuar === 'object' ? v.actuar : {};
+    for (const [id, sw] of interruptores) if (!guardando.has(id)) sw.checked = actuar[id] === true;
+    tarjeta.dataset.actua = GRUPOS_LLAMADA.filter((g) => actuar[g.id] === true).map((g) => g.id).join(' ');
+    swapText(ruta, typeof v.carpeta === 'string' ? v.carpeta : '');
+  };
+  // El error vuelve como en el resto de la pestaña: un aviso, y lo que se ve
+  // vuelve a lo guardado (el interruptor regresa solo, con su transición).
+  const guardar = async (cambio) => {
+    const r = await window.rad.invoke('telefono:guardar', cambio).catch((err) => ({ ok: false, error: String(err?.message ?? err) }));
+    poner(r);
+    if (!r?.ok) toast({ text: r?.error || 'It could not be saved.', kind: 'danger' });
+    return r;
+  };
+  for (const [id, sw] of interruptores) {
+    sw.addEventListener('change', async () => {
+      guardando.add(id);
+      try { await guardar({ actuar: { [id]: sw.checked } }); } finally { guardando.delete(id); poner(); }
+    });
+  }
+  cambiar.addEventListener('click', async () => {
+    const elegida = await window.rad.invoke('chat:elegir-carpeta', v?.carpeta || '').catch(() => null);
+    if (elegida) await guardar({ carpeta: elegida });
+  });
+  deFabrica.addEventListener('click', () => guardar({ carpeta: '' }));
+  window.rad.on('telefono:estado', poner);
   window.rad.invoke('telefono:estado').then(poner).catch(() => {});
   return tarjeta;
 }
@@ -2038,7 +2109,7 @@ function armar() {
     images: [tarjetaImagenes()],
     integrations: [tarjetaMcp(), tarjetaMovil(), tarjetaTelegram()],
     voice: [laVoz],
-    calls: [tarjetaLlamada()],
+    calls: [tarjetaLlamada(), tarjetaLlamadaActua()],
     about: [tarjetaAcerca()],
   };
 

@@ -1,5 +1,54 @@
 # Changelog
 
+## BlackCode 1.43.0 (2026-12-04): el agente actúa en una llamada
+
+Hasta ahora, en una llamada de voz el agente solo podía leer. Ahora puede
+hacer cosas, de a grupos que se prenden en **Settings › Calls**. Lo dicho en
+voz alta nunca aprueba nada: autoriza lo que dejaste prendido, o un clic tuyo
+en la tarjeta de permiso.
+
+- **«During a call, the agent can»**, una tarjeta nueva con cuatro
+  interruptores, todos apagados de fábrica:
+  - **Notes and memory:** escribe notas y recuerda cosas, sin preguntar.
+  - **Files:** crea archivos nuevos en la carpeta de las llamadas sin
+    preguntar. Pisar, editar o mandar a la papelera, o cualquier cosa fuera
+    de esa carpeta, muestra la tarjeta.
+  - **Commands and code:** comandos y código, siempre con tarjeta.
+  - **Browser and desktop:** abrir programas y usar el navegador, siempre con
+    tarjeta.
+- **La carpeta de las llamadas:** ahí va lo que el agente crea en una llamada,
+  y es su carpeta de trabajo. De fábrica `Documentos\blackcode-space`; se
+  cambia en la misma tarjeta. No puede ser de red ni estar adentro de los
+  datos de la app.
+- **La tarjeta de una llamada** sale encima de lo que estés viendo, trae la
+  ventana al frente (también desde la bandeja o minimizada) y el agente dice
+  «Te dejé el permiso en la pantalla.». No tiene «Don't ask again». Si nadie
+  contesta en 20 segundos, se cierra sola y la tool no corre. Mientras espera,
+  la llamada no queda muda: el relleno es el del permiso, no «Ya casi.».
+- **Desde el celu**, lo que pide tarjeta no corre: se aprueba en la PC.
+- **Hablarle encima mientras actúa frena todo:** la tarjeta se cierra, lo que
+  no arrancó no arranca y un comando en curso se corta. (Un proceso lanzado
+  con `job_start` sigue corriendo, como en el chat: se corta con `job_kill`.)
+- **La carpeta de las llamadas no puede ser cualquiera:** ni una unidad entera,
+  ni la carpeta del usuario o una que la contenga, ni el menú Inicio, ni una
+  que contenga los datos de la app. Ahí «crear sin tarjeta» valdría de más.
+- La tarjeta de una llamada no se manda a BlackCode Mobile ni se contesta
+  desde ahí: es de la PC.
+- El agente sabe qué puede en la llamada: decir el nombre exacto antes de
+  actuar, no adivinar una ruta que se oyó mal, crear lo nuevo en la carpeta de
+  las llamadas y no reintentar lo que no se aprobó.
+- **Los tiempos de las llamadas** (`llamadas-tiempos.jsonl`) suman el modelo y
+  el proveedor de cada turno, cuándo apareció y cómo terminó cada tarjeta, y el
+  estado de cada tool que no terminó bien. Siguen sin nada de lo dicho.
+- Una tool que se suma a la app no se ofrece en las llamadas hasta que alguien
+  la clasifica (`main/tools/llamada-politica.cjs`); un test falla mientras
+  tanto.
+- Un «Don't ask again» que llegara para una tarjeta sin la casilla (la de una
+  llamada, la de la voz o la de un servidor MCP que pregunta) ya no cuenta.
+- El humo de BlackCode recorre la tarjeta nueva, crear sin tarjeta, pisar con
+  la tarjeta encima de otra vista, el plazo, el corte con una tarjeta
+  esperando, un comando y la llamada del celu.
+
 ## BlackCode 1.42.2 (2026-12-04): el selector de modelos sin líneas
 
 - **El selector de modelos con buscador** (OpenRouter, y Subagents) ya no

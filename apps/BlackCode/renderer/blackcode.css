@@ -128,9 +128,11 @@
   .dm-ajustes-pila { display: grid; gap: var(--rad-space-5); }
   /* (donde queda lo de adentro con el modal cerrado: en el documento, sin verse) */
   .dm-ajustes-guardado { display: none; }
-  /* (la pestaña ya dice «Voice» y «About»: su única tarjeta no lo repite) */
+  /* (la pestaña ya dice «Voice», «Calls» y «About»: su primera tarjeta no lo
+     repite. En Calls, la segunda, «During a call, the agent can», sí lleva
+     su nombre: por eso solo la primera de la pila) */
   .dm-ajustes-panel[data-tab='voice'] .dm-tarjeta > .dm-tarjeta-nombre:first-child,
-  .dm-ajustes-panel[data-tab='calls'] .dm-tarjeta > .dm-tarjeta-nombre:first-child,
+  .dm-ajustes-panel[data-tab='calls'] .dm-tarjeta:first-child > .dm-tarjeta-nombre:first-child,
   .dm-ajustes-panel[data-tab='about'] .dm-tarjeta > .dm-tarjeta-nombre:first-child { display: none; }
 
   .dm-tarjeta {
@@ -972,6 +974,23 @@
   .dm-carpeta[data-falta] { color: var(--rad-warning); }
   /* …y la de inicio, en Settings */
   .dm-carpeta-inicio-fila { display: flex; align-items: center; gap: var(--rad-space-3); min-width: 0; }
+
+  /* Lo que el agente puede hacer en una llamada (Settings › Calls): cada
+     interruptor con su renglón debajo, que dice qué abre y cuándo pregunta.
+     El renglón arranca donde arranca el rótulo, no debajo de la pista: el
+     corrimiento es el ancho de la pista del núcleo (icon-size × 1,25 × 1,8)
+     más su gap. Prendido, el renglón se lee más fuerte: es lo que está
+     abierto ahora. */
+  .dm-actua { display: grid; gap: var(--rad-space-3); }
+  .dm-actua-fila { display: grid; gap: var(--rad-space-1); justify-items: start; min-width: 0; }
+  .dm-actua-pista {
+    margin: 0;
+    padding-inline-start: calc(var(--rad-icon-size) * 2.25 + var(--rad-space-2));
+    font-size: var(--rad-text-s);
+    color: var(--rad-text-3);
+    transition: color var(--rad-dur-base) var(--rad-ease-in-out);
+  }
+  .dm-actua-fila:has(> .rad-switch > input:checked) .dm-actua-pista { color: var(--rad-text-2); }
 
   /* ---------- La voz ---------- */
   /* En Settings: el agente y el idioma van lado a lado; el estado de Whisper,

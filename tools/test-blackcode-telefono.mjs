@@ -137,6 +137,7 @@ ok('abrir una sesión da su clave', s.conversacion === 'conv_1' && typeof s.clav
   ok('medir: guarda las marcas de la interfaz', m?.marcas.some(([q, ms]) => q === 'enviar' && ms >= 0), JSON.stringify(m?.marcas));
   ok('medir: primer pedazo antes del fin', Number.isFinite(m?.primerTramo) && m.primerTramo >= 60 && m.fin >= m.primerTramo, JSON.stringify(m));
   ok('medir: sin el texto de nadie', !/Me fijo|listo|otra vez/.test(JSON.stringify(m)), JSON.stringify(m));
+  ok('medir: sin modelo de las llamadas, modelo y proveedor vacíos (va con el del agente)', m?.modelo === '' && m?.proveedor === '', JSON.stringify(m));
   ok('marca de un turno que no existe: no hace nada', srv.marca('t0-nada', 'x') === false);
   // y uno que llega cuando el turno ya terminó recibe lo mismo, sin correr nada
   const r3 = await p({ conversacion: 'conv_1', clave: s.clave, charla });
@@ -272,6 +273,78 @@ ok('parado no atiende', despues.status === 0 && Boolean(despues.error), JSON.str
   const r3 = await pe(['uno', 'x', 'dos', 'x', 'tres']);
   ok('espera: a tiempo, sin relleno', r3.texto === 'Hola.', JSON.stringify(r3.texto));
   await c.parar();
+}
+
+// Mientras una tarjeta de permiso espera en la pantalla (la interfaz lo avisa
+// con `telefono:esperando`), el relleno es el del permiso, con la misma
+// cadencia y su propio contador: no gasta los comunes, que siguen al volver a
+// false, y cada tarjeta nueva tiene sus tres frases. La medida lleva el modelo
+// y el proveedor del turno.
+{
+  let responde = async () => {};
+  const vistos = [];
+  const medidas2 = [];
+  const c = telefono.crear({ config: () => ({ llave: LLAVE, puerto: 0, modelo: 'zai-org-glm-5.4', proveedor: 'venice' }), alTurno: (t) => { vistos.push(t); responde(t); }, alMedir: (m) => medidas2.push(m), esperaMs: 120, respiroMs: 200 });
+  const { puerto: pc } = await c.escuchar();
+  const sc = c.abrirSesion({ conversacion: 'conv_permiso' });
+  const pe = (charla) => pedir({ base: `http://127.0.0.1:${pc}`, llave: LLAVE, conversacion: 'conv_permiso', clave: sc.clave, charla });
+  const P = telefono.ESPERAS_PERMISO;
+  ok('permiso: tres frases propias, en castellano y distintas de las comunes', P.length === 3 && P.every((f) => !telefono.ESPERAS.includes(f)) && P.includes('Sigo esperando el permiso.'), JSON.stringify(P));
+  // una tarjeta que espera de entrada: sus tres frases y no más; al cerrarse, las comunes enteras
+  responde = async (t) => {
+    c.esperando(t.id, true);
+    await pausa(560);
+    c.esperando(t.id, false);
+    await pausa(560);
+    c.tramo(t.id, 'Listo.');
+    c.fin(t.id);
+  };
+  const r1 = await pe(['uno']);
+  ok('permiso: las del permiso mientras espera, y después las comunes sin gastar', r1.texto === `${P.join(' ')} Sigo con esto. Ya casi. Un toque más. Listo.`, JSON.stringify(r1.texto));
+  // dos tarjetas en el mismo turno: cada una con sus tres frases
+  responde = async (t) => {
+    c.esperando(t.id, true);
+    await pausa(560);
+    c.esperando(t.id, false);
+    c.esperando(t.id, true);
+    await pausa(560);
+    c.esperando(t.id, false);
+    c.tramo(t.id, 'Hecho.');
+    c.fin(t.id);
+  };
+  const r2 = await pe(['uno', 'x', 'dos']);
+  ok('permiso: una tarjeta nueva arranca sus tres frases', r2.texto === `${P.join(' ')} ${P.join(' ')} Hecho.`, JSON.stringify(r2.texto));
+  ok('permiso: un turno que no existe no hace nada', c.esperando('t0-nada', true) === false);
+  // el modelo y el proveedor del turno: a la interfaz y a la medida
+  ok('medir: el turno lleva el modelo de las llamadas a la interfaz', vistos.at(-1)?.modelo === 'zai-org-glm-5.4' && vistos.at(-1)?.proveedor === 'venice', JSON.stringify(vistos.at(-1)));
+  const m = medidas2.at(-1);
+  ok('medir: cada línea lleva modelo y proveedor', m?.modelo === 'zai-org-glm-5.4' && m?.proveedor === 'venice', JSON.stringify(m));
+  ok('medir: los rellenos quedan marcados, sin su texto', m?.marcas.filter(([q]) => q === 'espera').length === 6 && !/pantalla|permiso\.|Hecho/.test(JSON.stringify(m)), JSON.stringify(m?.marcas));
+  await c.parar();
+}
+
+// La nota de la llamada: con todo apagado, EXACTAMENTE la de antes de la etapa
+// 3 (cada palabra viaja en cada turno, y el humo la compara); con grupos
+// prendidos, qué puede y las reglas de la voz.
+{
+  const DE_ANTES = '[Voice call] The user is talking to you out loud in a live voice call: what they said was transcribed automatically (it may have small mistakes), and everything you write is read aloud by a text-to-speech voice as it arrives. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it: no markdown, no lists, no code, no URLs, no emoji; write numbers, units and abbreviations the way they are said. The tools of connected services (MCP servers, like the home controls) work as usual: use them when asked. Your other tools can only read in a call: you cannot change files or run commands on the PC. Do not bring that up on your own; only if the user asks for one of those, tell them it has to be done from BlackCode on the PC. Before a tool that may take a while, say a few words, so the call is not silent. What you said in earlier turns of this call was based on the results you saw then: the record of earlier tools shows only the start of each result, and a detail missing from it is not a reason to doubt what you said. Do not take back or "correct" something you said earlier unless a new result in this turn contradicts it. When the user says goodbye or the conversation is over, call hang_up and say one short goodbye: only once, before or after calling it, not both.';
+  const { notaLlamada, PHONE_NOTE } = telefono;
+  ok('nota: PHONE_NOTE sigue siendo la de antes', PHONE_NOTE === DE_ANTES);
+  ok('nota: con todo apagado (o con lo viejo o roto) es la de antes', [undefined, null, false, true, {}, { notas: false, archivos: false }, { archivos: 'true' }, { comandos: 1 }].every((a) => notaLlamada(a, 'C:\\calls') === DE_ANTES));
+  const CARPETA = 'C:\\Users\\x\\Documents\\blackcode-space';
+  const archivos = notaLlamada({ archivos: true }, CARPETA);
+  ok('nota con Files: dice qué puede y qué no', archivos.includes('In this call you can also: create and change files.') && /Still not in a call: write notes and memories; run commands and code; open files and links, and use the browser\./.test(archivos) && !archivos.includes('can only read in a call'), archivos);
+  ok('nota con Files: el nombre exacto antes de actuar, y no adivinar una ruta oída', archivos.includes('say the exact name of the file or folder') && archivos.includes('Never guess a path you heard') && archivos.includes('listing the folder'), archivos);
+  ok('nota con Files: lo nuevo va a la carpeta de las llamadas, con su ruta', archivos.includes(`Create new files in the call folder, ${CARPETA}`), archivos);
+  ok('nota con Files: la tarjeta (avisar y esperar, no reintentar, lo dicho no la reemplaza)', archivos.includes('permission card on the PC screen') && archivos.includes('wait') && archivos.includes('do not retry') && archivos.includes('never replace the card'), archivos);
+  ok('nota con Files: el principio y el final de siempre', archivos.startsWith('[Voice call] ') && archivos.endsWith('only once, before or after calling it, not both.'), archivos.slice(-120));
+  const notas = notaLlamada({ notas: true }, CARPETA);
+  ok('nota con solo Notes: sin tarjeta ni carpeta (no hay qué aprobar)', notas.includes('write notes and memories') && !notas.includes('permission card') && !notas.includes('call folder'), notas);
+  const escritorio = notaLlamada({ escritorio: true }, CARPETA);
+  ok('nota con solo Browser: tarjeta sí, carpeta no (no crea archivos)', escritorio.includes('permission card') && !escritorio.includes('call folder'), escritorio);
+  const todos = notaLlamada({ notas: true, archivos: true, comandos: true, escritorio: true }, '');
+  ok('nota con todo: sin «Still not», y sin carpeta si no hay una', !todos.includes('Still not') && !todos.includes('call folder') && todos.includes('run commands and code'), todos);
+  ok('nota: corta (viaja en cada turno)', notaLlamada({ notas: true, archivos: true, comandos: true, escritorio: true }, CARPETA).length - DE_ANTES.length < 800, String(notaLlamada({ notas: true, archivos: true, comandos: true, escritorio: true }, CARPETA).length));
 }
 
 if (failures.length) {

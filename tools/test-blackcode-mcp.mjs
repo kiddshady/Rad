@@ -175,9 +175,14 @@ ok('…y una variable con un NUL, también', M.revisar({ nombre: 'a', tipo: 'loc
   ok('los runners quedan registrados', motor.registradas().includes('mcp_fake_echo'));
   ok('el agente las recibe', motor.activeToolNames({ tools: ['mcp_fake_echo', 'mcp_fake_nada'] }).join() === 'mcp_fake_echo');
   ok('un subagente no', motor.activeToolNames({ tools: ['mcp_fake_echo'], subagent: { access: 'full' } }).length === 0);
-  // una llamada de voz: sus tools de la app solo leen, pero las de un servidor
-  // MCP van (las de uno que pregunta las saca chat.cjs al armar la sesión)
-  ok('en una llamada de voz, también', motor.activeToolNames({ tools: ['mcp_fake_echo'], telefono: { actuar: false } }).join() === 'mcp_fake_echo');
+  // una llamada de voz: con los grupos de actuar apagados sus tools de la app
+  // solo leen, pero las de un servidor MCP van (las de uno que pregunta las
+  // saca chat.cjs al armar la sesión). `actuar` son los cuatro grupos de
+  // Settings › Calls (ver llamada-politica.cjs); un `false` de la forma vieja
+  // vale lo mismo que todo apagado.
+  ok('en una llamada de voz, también', motor.activeToolNames({ tools: ['mcp_fake_echo'], telefono: { actuar: { notas: false, archivos: false, comandos: false, escritorio: false } } }).join() === 'mcp_fake_echo'
+    && motor.activeToolNames({ tools: ['mcp_fake_echo'], telefono: { actuar: false } }).join() === 'mcp_fake_echo');
+  ok('…y con todos los grupos prendidos, también', motor.activeToolNames({ tools: ['mcp_fake_echo'], telefono: { actuar: { notas: true, archivos: true, comandos: true, escritorio: true } } }).join() === 'mcp_fake_echo');
   {
     const chatSrc = require('node:fs').readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'main', 'chat.cjs'), 'utf8');
     ok('…sin las de un servidor que pregunta (chat.cjs las saca al armar la sesión de una llamada)', /pedido\.telefono \? mcp\.expandir\(\[n\]\)\.filter\(\(x\) => !mcp\.pregunta\(x\)\)/.test(chatSrc));

@@ -328,6 +328,10 @@ preguntar más en este chat» vale también para ellas.
 Y `schedule` cuando crea o borra una tarea: pregunta **siempre**, y ahí «no
 preguntar más en este chat» no cuenta (ver «Las tareas programadas»).
 
+En una llamada de voz la regla es otra, y más estricta: lo que actúa lo decide
+`main/tools/llamada-politica.cjs`, la tarjeta va sin «no preguntar más» y vence
+a los 20 s, y una llamada del celu no muestra ninguna (ver «La llamada de voz»).
+
 **No hay más rejas que esa.** No hay límite de carpetas ni filtro de comandos:
 una tool puede leer o escribir cualquier ruta que pueda el usuario de Windows y
 correr cualquier comando. Es la decisión de NeonCode, y viene con el código.
@@ -961,24 +965,121 @@ respuesta a BlackCode como «custom LLM» (`main/telefono.cjs`). El diseño ente
 está en `Documents\BlackCode-mockups\zac-telefono.md`. Desde la 1.29.0 están
 las etapas 1 y 2: el endpoint, la llamada por WebSocket desde el proceso
 principal (`main/llamada.cjs`), Funnel (`main/funnel.cjs`), la tarjeta «Voice
-call» y el botón de la cabecera del chat. «Let phone act» es la etapa 3.
+call» y el botón de la cabecera del chat. Desde la 1.43.0, la etapa 3: «Let
+phone act», que el agente HAGA cosas en una llamada.
 
-**Las tools de la app en una llamada solo leen; las de MCP, sí van.** No hay
-pantalla para la tarjeta de permiso, así que el turno corre en automático:
-`run.telefono` en `motor.cjs` deja `READ_ROUND_TOOLS` (sin la pantalla), `hang_up`
-y las `mcp_*`, y saca agendar, delegar, imágenes y canvas. De MCP, solo las de un
-servidor que corre sin preguntar: `chat.cjs` saca las de uno con «preguntar» al
-armar la sesión (como en una tarea), porque no habría a quién. Desde la 1.32.2
-(Fran: «no puede controlarme las luces de la casa porque no tiene las tools de
-homedeck»). `{ actuar: true }` existe para «Let phone act» (etapa 3), apagado.
+**El principio: lo dicho en voz alta nunca autoriza nada** (decidido por Fran
+el 04/12/2026). El oído se equivoca, un video también habla, y no hay jaula de
+carpetas ni lista de comandos. Autoriza lo que Fran dejó prendido en Settings ›
+Calls, o un clic suyo en la tarjeta de permiso. Por eso qué puede la llamada lo
+lee el proceso principal (`laLlamada` en `chat.cjs`, de `_telefono`), nunca el
+pedido que manda la interfaz: la interfaz es la que recibe lo dicho.
+
+**La política es UNA tabla** (`main/tools/llamada-politica.cjs`, sin Electron
+ni estado). Cuatro grupos, cada uno con su interruptor en la tarjeta «During a
+call, the agent can», todos apagados de fábrica:
+
+| Grupo (interruptor) | Tools | ¿Tarjeta? |
+|---|---|---|
+| `notas` «Notes and memory» | `notepad_write`, `remember`, `create_skill` | No |
+| `archivos` «Files» | `fs_write`, `fs_edit`, `fs_delete` | `fs_write` de un archivo que no existe, adentro de la carpeta de las llamadas: no. Todo lo demás: sí |
+| `comandos` «Commands and code» | `shell_exec`, `cmd_exec`, `job_start`, `job_kill`, `run_code`, `db_query`, `sqlite_query`, `http_request` | Siempre |
+| `escritorio` «Browser and desktop» | `os_open`, `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_upload` | Siempre |
+
+Nunca en una llamada: `schedule`, `delegate`, `generate_image`, `canvas` y
+`screen_capture` (`NUNCA`). Siempre: las de lectura (`READ_ROUND_TOOLS`, sin la
+pantalla), `hang_up` y las `mcp_*` de un servidor que no pregunta. **Lo que nadie
+clasificó no se ofrece**: una tool nueva queda afuera de las llamadas hasta
+que alguien la ponga en la tabla, y `tools/test-blackcode-llamada-politica.mjs`
+falla mientras tanto. `activeToolNames` (`motor.cjs`) filtra con
+`politica.seOfrece`; `run.telefono.actuar` son los cuatro grupos, normalizados
+(`normalizar`: solo cuenta un `true` de verdad, y el `actuar: true` suelto de
+antes da todo apagado). Con todo apagado la lista es la de siempre: lectura,
+`hang_up` y MCP. Las de MCP van desde la 1.32.2 (Fran: «no puede controlarme
+las luces de la casa porque no tiene las tools de homedeck»); las de un
+servidor con «preguntar» se sacan al armar la sesión, como en una tarea.
+
+**«Adentro de la carpeta» se decide sobre el camino real** (`pideTarjeta`): la
+ruta ya resuelta por `resolverEn`, y los dos lados con `realpathSync.native`,
+subiendo al padre solo si un tramo no existe. Así una junction o un enlace no
+sacan el archivo de la carpeta. Un enlace roto, una ruta de red, un stream
+alternativo (`:`), un nombre de dispositivo (`CON`, `NUL`, `COM1`…) o un punto
+o espacio final de Windows piden tarjeta. Cualquier error, también: por defecto,
+negar. Queda una carrera chica (otro proceso que crea el archivo entre la
+pregunta y la escritura): cerrarla pide que `fs_write` abra con `wx` en una
+llamada.
+
+**La carpeta de las llamadas** es donde el agente crea lo nuevo sin tarjeta, y
+el `cwd` del turno (ahí caen las rutas relativas). De fábrica
+`<Documentos>\blackcode-space`; en el humo, `<taller>\blackcode-space`. Se cambia
+en Settings › Calls («Change…» y «Use default»). No puede ser relativa, de red,
+un archivo, ni estar adentro de la carpeta de la app (`esDeLaApp`). Tampoco una
+demasiado ancha, donde «crear sin tarjeta» valdría de más: la raíz de una
+unidad, la carpeta del usuario o una que la contenga, una que contenga los
+datos de la app, ni el menú Inicio (ahí está la carpeta de arranque) o una que
+lo contenga. El error vuelve en inglés y no se guarda nada de ese cambio. Se crea en el primer turno
+que puede actuar; con todo apagado, el turno sigue en la carpeta del chat,
+como antes, y Documentos no se toca. Si no se pudo crear, todo lo de archivos
+pide tarjeta.
+
+**La tarjeta de una llamada** (`esperarTarjeta` en `chat.cjs`) es la de
+siempre, con tres diferencias. Va SIN «Don't ask again» (`sinConfiar`), y un
+`confiar` que igual llegue para una tarjeta sin casilla no cuenta. Ni el modo
+automático (la interfaz manda `auto` en una llamada) ni «no preguntar más»
+saltean a las que actúan: las decide solo la política (`reglaDeLlamada`).
+Y **vence a los 20 s** (`plazoMs` en el evento `confirmar`): sin respuesta,
+main la da por rechazada, la saca de pendientes y manda `confirmar-fin {
+callId, motivo: 'timeout' }`, y la interfaz la cierra sin contestar. En el
+humo el plazo se acorta con `BLACKCODE_PLAZO_TARJETA_MS`, que fuera del taller
+no tiene efecto. **Si la llamada viene del celu**, no hay pantalla donde
+mostrarla: se rechaza de entrada y no sale ningún `confirmar` (la tarjeta en
+el celu es otra etapa). El modelo lee un texto distinto para cada caso
+(`runTool` en `motor.cjs`: `'timeout'` y `'remote'` quedan `declined`, con la
+orden de no reintentar).
+
+**La tarjeta, a la vista y sin dejar muda la llamada.** `renderer/telefono.js`
+la abre encima de la vista que sea (aunque ese chat no se esté viendo), le
+pone `data-llamada` y pide `telefono:al-frente`: el proceso principal muestra
+la ventana si estaba en la bandeja, la restaura si estaba minimizada y la
+sube (en el humo solo lo cuenta, y no le roba el foco a nadie). Por la llamada
+dice «Te dejé el permiso en la pantalla.» y avisa `telefono:esperando { turno,
+permiso: true }`: mientras espera, el relleno de los 6 s es el del permiso
+(«Cuando puedas, está en la pantalla.», «Sigo esperando el permiso.», «Lo dejo
+unos segundos más.»), con su propio contador, y no «Ya casi.». `chat.js` no abre
+una segunda tarjeta para el mismo `callId` (`datos.turnoDeLlamada`). Tampoco
+va a BlackCode Mobile, ni se acepta su respuesta desde ahí (`movil.js`).
+
+**Hablarle encima frena** (`telefono:cortado`). Si hay una tarjeta esperando, o
+si en el turno corrió o corre una tool de los grupos (`actuarTools`, de la
+vista de `telefono:estado`), `datos.frenar`: la tarjeta se cierra, lo que no
+arrancó no arranca y un comando en curso se mata. Un proceso lanzado con
+`job_start` es la excepción: sigue corriendo (el freno corta la espera, no el
+job, como en el chat) y se corta con `job_kill`. Lo ya hecho queda en el
+registro «stopped or failed» que ve el turno siguiente. Con solo lectura o MCP,
+como antes: se frena si todavía no corrió nada.
 
 **Un turno de llamada va con `effort: "low"` y un recordatorio corto** al final
 de lo que dijo el usuario (`anthropic.cjs`, 1.32.2): el pensamiento no se apaga,
 y cada segundo antes de la primera palabra es silencio. El relleno «A ver…» lo
 pone ElevenLabs (soft timeout del agente: 3,5 s, uno por respuesta), no Zac.
 
-**El turno lleva `PHONE_NOTE`**: lo que escriba se dice mientras llega, en
-pocas frases y sin markdown, y sabe que sus tools solo leen.
+**El turno lleva su nota** (`notaLlamada` en `telefono.cjs`): lo que escriba se
+dice mientras llega, en pocas frases y sin markdown. Con todo apagado es
+`PHONE_NOTE` tal cual (sus tools solo leen). Con algún grupo, dice qué puede y
+qué no, y suma las reglas de la voz: decir el nombre exacto antes de actuar, no
+adivinar una ruta que se oyó (buscarla primero), crear lo nuevo en la carpeta
+de las llamadas, avisar que el permiso está en la pantalla y esperar, no
+reintentar lo que no se aprobó, y que lo dicho nunca reemplaza la tarjeta. Solo
+nombra los grupos que el agente puede usar de verdad (alguna de sus tools está
+prendida en el agente).
+
+**Los tiempos de cada turno** (`llamadas-tiempos.jsonl`, al lado de los datos;
+solo tiempos y nombres, nunca lo dicho ni los argumentos). Cada línea lleva el
+`modelo` y el `proveedor` del turno ('' = el del agente), para comparar modelos
+con datos de llamadas reales. Las marcas suman `permiso`,
+`permiso-fin:allow|deny|timeout` (frenada o con el turno terminado cuenta como
+`deny`), y `tool-fin:<tool>` pasa a `tool-fin:<tool>:<estado>` cuando la tool no
+terminó bien.
 
 **Colgar lo decide el agente** (1.30.0, pedido de Fran: en una llamada no hay
 frase de cierre ni palabra clave). En un turno de una llamada, y SOLO ahí,
@@ -1070,6 +1171,10 @@ lleva a la del chat que se vea en ese momento).
 - El diario para deshacer lo que escribió una tool (los ganchos están en
   `fs.cjs`, sin nada enchufado).
 - Mandar un mensaje a mitad del turno (steer).
+- De las llamadas (después de la etapa 3): la tarjeta en BlackCode Mobile y por
+  Telegram para una llamada del celu, comandos guardados con nombre que corran
+  sin tarjeta, un respaldo antes de pisar o editar (para que eso también pueda
+  ir sin tarjeta), y los MCP con «Ask before each call» en una llamada desde la PC.
 - Búsqueda en chats.
 - Dónde guardar secretos para `http_request` (`{{secret:NOMBRE}}`): un pedido
   con un secreto falla diciendo que no está.
@@ -1198,7 +1303,18 @@ para arreglarlos de a uno, con su prueba:
   verdad en una carpeta temporal, y que ninguna tool lo lea.
 - `tools/test-blackcode-tools-loop.mjs`: los dos loops contra un servidor local que
   hace de las dos APIs. Mira qué pide cada ronda y qué vuelve, también las
-  imágenes de una captura.
+  imágenes de una captura. Y el turno de una llamada que actúa: crear sin
+  tarjeta, la tarjeta sin casilla que se aprueba o vence, el celu que rechaza
+  de entrada y el Stop.
+- `tools/test-blackcode-llamada-politica.mjs`: la política de las llamadas.
+  Toda tool clasificada, los interruptores, qué se ofrece, cuándo un archivo
+  corre sin tarjeta (junctions, enlaces rotos, streams, `..`, pisar, `append`) y
+  los rechazos que lee el modelo. `tools/test-blackcode-telefono.mjs` y
+  `-telefono-wire.mjs` prueban la nota, el relleno del permiso, la medida,
+  la carpeta de las llamadas y `telefono:al-frente`. El humo (bloque
+  `<telefono>`) recorre Settings › Calls, la tarjeta encima de otra vista, el
+  plazo, el corte y un comando; `<llamada>`, la llamada del celu que no
+  muestra tarjeta.
 - El humo (`tools/smoke-blackcode.js`): con el proveedor de mentira, un mensaje que
   trae un renglón `TOOLS: [...]` hace que se pidan esas llamadas por el motor
   de verdad, sobre una carpeta descartable. Recorre el permiso, el rechazo,
@@ -1249,3 +1365,8 @@ verdad se probó a mano, fuera de la app.
    (`argsDigest`, en `motor.cjs`).
 6. Su ícono en `renderer/iconos-tools.js` (el mapa `DE_TOOL`). Sin uno, la
    fila lleva la llave fija.
+7. Clasificarla para las llamadas de voz en `main/tools/llamada-politica.cjs`:
+   en uno de los cuatro grupos (`GRUPOS`, y entonces decidir si pide tarjeta en
+   `pideTarjeta`), en `NUNCA`, o, si solo lee, en `READ_ROUND_TOOLS` (paso 4).
+   Sin eso no se ofrece en una llamada y
+   `tools/test-blackcode-llamada-politica.mjs` falla.

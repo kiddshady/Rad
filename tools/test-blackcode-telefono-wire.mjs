@@ -34,13 +34,18 @@ function armar() {
     send: (c, d) => enviados.push([c, d]),
   };
   const oyentes = new Map();
+  const ventanas = [];
   const atajos = { registrados: new Set(), ocupados: new Set(), intentos: 0 };
   let portapapeles = '';
   const electron = {
     app: {
       whenReady: () => Promise.resolve(),
       on: (ev, fn) => { if (!oyentes.has(ev)) oyentes.set(ev, []); oyentes.get(ev).push(fn); },
+      // (los Documentos de mentira: la carpeta de las llamadas de fábrica cae ahí)
+      getPath: (k) => (k === 'documents' ? path.join(dir, 'Documentos') : dir),
     },
+    // (la ventana que trae `telefono:al-frente` cuando no le llega el contexto)
+    BrowserWindow: { getAllWindows: () => ventanas },
     globalShortcut: {
       register: (a) => { atajos.intentos++; if (atajos.ocupados.has(a)) return false; atajos.registrados.add(a); return true; },
       unregister: (a) => { atajos.registrados.delete(a); },
@@ -49,7 +54,21 @@ function armar() {
   };
   const invocar = (c, ...a) => handlers.get(c)(...a);
   const emitir = (ev) => { for (const fn of oyentes.get(ev) ?? []) fn({ preventDefault() {} }); };
-  return { rad, electron, invocar, emitir, docs, enviados, atajos, dir, portapapeles: () => portapapeles, ponerPortapapeles: (t) => { portapapeles = t; } };
+  return { rad, electron, invocar, emitir, docs, enviados, atajos, dir, ventanas, portapapeles: () => portapapeles, ponerPortapapeles: (t) => { portapapeles = t; } };
+}
+/** Una ventana de mentira que anota qué se le hizo. */
+function ventana({ visible = true, minimizada = false } = {}) {
+  const hecho = [];
+  return {
+    hecho,
+    isDestroyed: () => false,
+    isVisible: () => visible,
+    isMinimized: () => minimizada,
+    show() { hecho.push('show'); visible = true; },
+    restore() { hecho.push('restore'); minimizada = false; },
+    moveTop() { hecho.push('moveTop'); },
+    focus() { hecho.push('focus'); },
+  };
 }
 const cifrar = (t) => Buffer.from(String(t)).toString('base64');
 const descifrar = (b) => Buffer.from(String(b), 'base64').toString('utf8');
@@ -130,6 +149,116 @@ const AGENTE_EL = 'agent_prueba0123456789';
   await w.tel.parar();
   fs.rmSync(x.dir, { recursive: true, force: true });
 }
+// ---------- Qué puede hacer el agente en una llamada (etapa 3): Settings › Calls ----------
+// Los grupos se guardan de a uno, la carpeta se valida, la vista trae los
+// grupos, la carpeta efectiva y todas las tools que actúan, y chat.cjs lee
+// todo eso del main (paraElTurno), con la llamada del celu marcada.
+{
+  const base = require(path.join(APP, 'main', 'tools', 'base.cjs'));
+  const politica = require(path.join(APP, 'main', 'tools', 'llamada-politica.cjs'));
+  const x = armar();
+  // (la carpeta de datos de la app, de mentira: ninguna carpeta de llamadas puede caer adentro)
+  const datosApp = path.join(x.dir, 'datos-app');
+  fs.mkdirSync(datosApp, { recursive: true });
+  base.setReservada(datosApp);
+  const w = telefono.wire(x.rad, { cifrar, descifrar, taller: true, electron: x.electron });
+  await pausa(50);
+  const TODO_APAGADO = { notas: false, archivos: false, comandos: false, escritorio: false };
+  const deFabrica = path.join(x.dir, 'Documentos', 'blackcode-space');
+  const v0 = x.invocar('telefono:estado');
+  ok('vista: de fábrica, todo apagado', JSON.stringify(v0.actuar) === JSON.stringify(TODO_APAGADO), JSON.stringify(v0.actuar));
+  ok('vista: la carpeta efectiva de fábrica es Documentos\\blackcode-space', v0.carpeta === deFabrica, v0.carpeta);
+  ok('vista: trae todas las tools que actúan, prendidas o no', JSON.stringify(v0.actuarTools) === JSON.stringify(politica.todas()) && v0.actuarTools.includes('fs_write') && v0.actuarTools.includes('shell_exec') && v0.actuarTools.length === 20, JSON.stringify(v0.actuarTools));
+  // un documento viejo, con el booleano de antes: no prende nada
+  x.docs.set('_telefono', { ...x.docs.get('_telefono'), actuar: true });
+  ok('vista: un `actuar: true` viejo no prende nada', JSON.stringify(x.invocar('telefono:estado').actuar) === JSON.stringify(TODO_APAGADO));
+  // de a un grupo
+  const g1 = await x.invocar('telefono:guardar', { actuar: { archivos: true } });
+  ok('guardar: un grupo', g1.ok === true && g1.actuar.archivos === true && !g1.actuar.notas && !g1.actuar.comandos && !g1.actuar.escritorio, JSON.stringify(g1.actuar));
+  ok('guardar: queda en _telefono como los cuatro booleanos', JSON.stringify(x.docs.get('_telefono').actuar) === JSON.stringify({ ...TODO_APAGADO, archivos: true }), JSON.stringify(x.docs.get('_telefono').actuar));
+  const g2 = await x.invocar('telefono:guardar', { actuar: { comandos: true } });
+  ok('guardar: parcial, los demás grupos quedan como estaban', g2.actuar.archivos === true && g2.actuar.comandos === true, JSON.stringify(g2.actuar));
+  const g3 = await x.invocar('telefono:guardar', { actuar: { archivos: 'false', notas: 'true', escritorio: 1, otro: true } });
+  ok('guardar: solo cuentan booleanos de verdad y los cuatro grupos', JSON.stringify(g3.actuar) === JSON.stringify({ ...TODO_APAGADO, archivos: true, comandos: true }) && !('otro' in x.docs.get('_telefono').actuar), JSON.stringify(x.docs.get('_telefono').actuar));
+  await x.invocar('telefono:guardar', { actuar: { comandos: false } });
+  ok('guardar: avisa a la interfaz con los grupos', x.enviados.filter(([c]) => c === 'telefono:estado').at(-1)?.[1]?.actuar?.comandos === false && x.enviados.filter(([c]) => c === 'telefono:estado').at(-1)?.[1]?.actuar?.archivos === true);
+  // la carpeta
+  const otra = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-telwire-llamadas-'));
+  const elegida = path.join(otra, 'llamadas');
+  const c1 = await x.invocar('telefono:guardar', { carpeta: elegida });
+  ok('carpeta: una absoluta se guarda (aunque todavía no exista)', c1.ok === true && c1.carpeta === elegida && x.docs.get('_telefono').carpeta === elegida, JSON.stringify([c1.ok, c1.carpeta, c1.error]));
+  const malas = [
+    ['relativa', 'llamadas'],
+    ['raíz de la unidad actual', '\\llamadas'],
+    ['de red', '\\\\servidor\\compartida\\llamadas'],
+    ['de red con barras', '//servidor/compartida'],
+    ['adentro de los datos de la app', path.join(datosApp, 'llamadas')],
+    ['la carpeta de datos misma', datosApp],
+    ['un archivo', path.join(x.dir, 'un-archivo.txt')],
+    // demasiado anchas: «crear adentro sin tarjeta» valdría para media PC
+    ['la raíz de una unidad', path.parse(x.dir).root],
+    ['la carpeta del usuario', os.homedir()],
+    ['una que contiene la del usuario', path.dirname(os.homedir())],
+    ['una que contiene los datos de la app', x.dir],
+    // un archivo nuevo en el arranque corre solo en el próximo inicio de sesión
+    ...(process.platform === 'win32' && process.env.APPDATA ? [
+      ['la carpeta de arranque', path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup')],
+      ['una que contiene el menú Inicio', process.env.APPDATA],
+    ] : []),
+  ];
+  fs.writeFileSync(path.join(x.dir, 'un-archivo.txt'), 'x');
+  for (const [nombre, c] of malas) {
+    if (nombre === 'raíz de la unidad actual' && process.platform !== 'win32') continue;
+    const r = await x.invocar('telefono:guardar', { carpeta: c, actuar: { notas: true } });
+    ok(`carpeta ${nombre}: se rechaza con un texto en inglés, y no se guarda nada del cambio`, r.ok === false && /^[A-Z][\x20-\x7E’]+$/.test(r.error ?? '') && r.carpeta === elegida && x.docs.get('_telefono').carpeta === elegida && x.docs.get('_telefono').actuar.notas === false, JSON.stringify([r.ok, r.error, r.carpeta]));
+  }
+  ok('paraElTurno: los grupos y la carpeta efectiva, leídos del main', JSON.stringify(w.paraElTurno()) === JSON.stringify({ actuar: { ...TODO_APAGADO, archivos: true }, carpeta: elegida, remota: false }), JSON.stringify(w.paraElTurno()));
+  // una carpeta guardada que dejó de valer (el documento tocado a mano) vuelve a la de fábrica
+  x.docs.set('_telefono', { ...x.docs.get('_telefono'), carpeta: path.join(datosApp, 'x') });
+  ok('carpeta: una guardada que no vale cuenta como la de fábrica', x.invocar('telefono:estado').carpeta === deFabrica && w.paraElTurno().carpeta === deFabrica);
+  const c2 = await x.invocar('telefono:guardar', { carpeta: elegida });
+  const c3 = await x.invocar('telefono:guardar', { carpeta: '' });
+  ok('carpeta: vacía vuelve a la de fábrica', c2.ok && c3.ok === true && c3.carpeta === deFabrica && x.docs.get('_telefono').carpeta === '', JSON.stringify([c3.ok, c3.carpeta]));
+  // la llamada del celu: paraElTurno lo dice (chat.cjs rechaza la tarjeta de entrada)
+  await x.invocar('telefono:simular', { que: 'prender' });
+  const rem = await x.invocar('llamada:remota', { agente: 'zac', agenteEl: AGENTE_EL });
+  ok('paraElTurno: con una llamada del celu, remota', rem.ok && w.paraElTurno().remota === true && w.hayRemota() === true, JSON.stringify(rem));
+  x.invocar('llamada:remota-fin', rem.conversacion);
+  ok('paraElTurno: sin llamada del celu, no', w.paraElTurno().remota === false);
+  // el relleno del permiso: un turno que no existe no hace nada
+  ok('telefono:esperando: un turno que no existe no hace nada', x.invocar('telefono:esperando', { turno: 't0-nada', permiso: true }) === false);
+  // al frente, en el humo: queda anotado y la ventana no se toca (no le roba el foco a nadie)
+  const v = ventana({ visible: false, minimizada: true });
+  const f1 = x.invocar('telefono:al-frente', {}, { window: v });
+  ok('al frente, en el humo: no toca la ventana', f1.ok === true && v.hecho.length === 0, JSON.stringify(v.hecho));
+  ok('al frente, en el humo: el guion ve que se pidió', (await x.invocar('telefono:simular', { que: 'al-frente' })).pedidos === 1);
+  base.setReservada(null);
+  await w.tel.parar();
+  fs.rmSync(otra, { recursive: true, force: true });
+  fs.rmSync(x.dir, { recursive: true, force: true });
+}
+// al frente, de verdad: escondida en la bandeja, minimizada o detrás de otra
+{
+  const x = armar();
+  const w = telefono.wire(x.rad, { cifrar, descifrar, electron: x.electron, funnelFalso: funnelMod.deMentira() });
+  await pausa(50);
+  const escondida = ventana({ visible: false });
+  ok('al frente: escondida en la bandeja se muestra', x.invocar('telefono:al-frente', {}, { window: escondida }).ok && escondida.hecho.join() === 'show,moveTop', escondida.hecho.join());
+  const minimizada = ventana({ minimizada: true });
+  ok('al frente: minimizada se restaura', x.invocar('telefono:al-frente', {}, { window: minimizada }).ok && minimizada.hecho.join() === 'restore,moveTop', minimizada.hecho.join());
+  const atras = ventana();
+  ok('al frente: a la vista, solo pasa adelante (nada raro)', x.invocar('telefono:al-frente', {}, { window: atras }).ok && atras.hecho.join() === 'moveTop', atras.hecho.join());
+  // sin argumento, el núcleo pasa el contexto primero
+  const sinArg = ventana({ visible: false });
+  ok('al frente: sin argumento también', x.invocar('telefono:al-frente', { window: sinArg }).ok && sinArg.hecho.join() === 'show,moveTop', sinArg.hecho.join());
+  // sin contexto: la ventana de la app
+  const unica = ventana({ minimizada: true });
+  x.ventanas.push(unica);
+  ok('al frente: sin contexto, la ventana de la app', x.invocar('telefono:al-frente', {}).ok && unica.hecho.join() === 'restore,moveTop', unica.hecho.join());
+  await w.tel.parar();
+  fs.rmSync(x.dir, { recursive: true, force: true });
+}
+
 {
   const { copiarSecreto } = require(path.join(APP, 'main', 'portapapeles.cjs'));
   let pp = '';
@@ -148,5 +277,5 @@ if (failures.length) {
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log(`test-blackcode-telefono-wire: ok (${hechas} comprobaciones: dos celus, Funnel según Calls y al salir, el atajo y la llave en el portapapeles)`);
+console.log(`test-blackcode-telefono-wire: ok (${hechas} comprobaciones: dos celus, Funnel según Calls y al salir, el atajo, la llave en el portapapeles, qué puede la llamada y su carpeta, y traer la ventana al frente)`);
 process.exit(0);

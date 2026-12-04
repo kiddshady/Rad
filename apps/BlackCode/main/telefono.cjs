@@ -47,7 +47,10 @@
 //     29/11/2026) y cuando la sesión no es conocida.
 //
 // Lo que guarda: `_telefono`, un documento reservado (la interfaz no lo lee):
-// { activo, llave (cifrada) }. Apagado de fábrica.
+// { activo, llave (cifrada) }. Apagado de fábrica. Desde la etapa 3 (1.43.0)
+// también qué puede HACER el agente en una llamada: `actuar` (los cuatro
+// grupos de main/tools/llamada-politica.cjs, todos apagados de fábrica) y
+// `carpeta` (la de las llamadas; '' = <Documentos>\blackcode-space). Ver wire.
 //
 // `crear` es el servidor, sin Electron (tools/test-blackcode-telefono.mjs lo
 // prueba con node pelado contra main/telefono-simulado.cjs). `wire` lo une con
@@ -55,6 +58,11 @@
 
 const http = require('node:http');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+// qué puede hacer el agente en una llamada: la nota, la vista de Settings y lo que lee chat.cjs
+const politica = require('./tools/llamada-politica.cjs');
 
 const DOC = '_telefono';
 const PUERTO = 3840;
@@ -76,8 +84,51 @@ const NO_PUDE = 'No pude contestarte eso.';
 // después de leer una skill. Con esto nunca pasan 8 s callado.
 const ESPERA_MS = 6000;
 const ESPERAS = ['Sigo con esto.', 'Ya casi.', 'Un toque más.'];
-// Lo que se le dice al agente en un turno que vino de la llamada.
-const PHONE_NOTE = '[Voice call] The user is talking to you out loud in a live voice call: what they said was transcribed automatically (it may have small mistakes), and everything you write is read aloud by a text-to-speech voice as it arrives. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it: no markdown, no lists, no code, no URLs, no emoji; write numbers, units and abbreviations the way they are said. The tools of connected services (MCP servers, like the home controls) work as usual: use them when asked. Your other tools can only read in a call: you cannot change files or run commands on the PC. Do not bring that up on your own; only if the user asks for one of those, tell them it has to be done from BlackCode on the PC. Before a tool that may take a while, say a few words, so the call is not silent. What you said in earlier turns of this call was based on the results you saw then: the record of earlier tools shows only the start of each result, and a detail missing from it is not a reason to doubt what you said. Do not take back or "correct" something you said earlier unless a new result in this turn contradicts it. When the user says goodbye or the conversation is over, call hang_up and say one short goodbye: only once, before or after calling it, not both.';
+// Mientras una tarjeta de permiso espera en la pantalla de la PC (la interfaz
+// lo avisa con `telefono:esperando`), el relleno es este y no «Ya casi.»: el
+// turno no está pensando, está esperando un clic, y decir «ya casi» a alguien
+// que tiene que aprobar algo lo confunde. Misma cadencia (ESPERA_MS, para que
+// ElevenLabs no corte a los 8 s) y su propio contador, que vuelve a cero con
+// cada tarjeta nueva: tres frases cubren los 20 s que dura una (ver chat.cjs).
+const ESPERAS_PERMISO = ['Cuando puedas, está en la pantalla.', 'Sigo esperando el permiso.', 'Lo dejo unos segundos más.'];
+// Lo que se le dice al agente en un turno que vino de la llamada. Va en tres
+// pedazos porque el del medio cambia con lo que Fran prendió en Settings ›
+// Calls (ver notaLlamada); con todo apagado es EXACTAMENTE la nota de antes de
+// la etapa 3, y PHONE_NOTE la sigue exportando así (el humo y los tests la usan).
+const NOTA_ANTES = '[Voice call] The user is talking to you out loud in a live voice call: what they said was transcribed automatically (it may have small mistakes), and everything you write is read aloud by a text-to-speech voice as it arrives. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it: no markdown, no lists, no code, no URLs, no emoji; write numbers, units and abbreviations the way they are said. The tools of connected services (MCP servers, like the home controls) work as usual: use them when asked.';
+const NOTA_SOLO_LEE = 'Your other tools can only read in a call: you cannot change files or run commands on the PC. Do not bring that up on your own; only if the user asks for one of those, tell them it has to be done from BlackCode on the PC.';
+const NOTA_DESPUES = 'Before a tool that may take a while, say a few words, so the call is not silent. What you said in earlier turns of this call was based on the results you saw then: the record of earlier tools shows only the start of each result, and a detail missing from it is not a reason to doubt what you said. Do not take back or "correct" something you said earlier unless a new result in this turn contradicts it. When the user says goodbye or the conversation is over, call hang_up and say one short goodbye: only once, before or after calling it, not both.';
+const PHONE_NOTE = [NOTA_ANTES, NOTA_SOLO_LEE, NOTA_DESPUES].join(' ');
+// Qué se le dice que puede cada grupo (en el orden de la política).
+const PUEDE = { notas: 'write notes and memories', archivos: 'create and change files', comandos: 'run commands and code', escritorio: 'open files and links, and use the browser' };
+/**
+ * La nota de un turno de llamada, según los grupos que el agente puede usar de
+ * verdad (`actuar`, los de llamada-politica.cjs) y la carpeta de las llamadas.
+ * Corta a propósito: viaja entera en cada turno de la llamada. Lo que agrega
+ * con algún grupo prendido son las reglas del plan del 04/12/2026, porque la
+ * voz es un canal que se equivoca:
+ *   - decir el nombre exacto antes de actuar (así Fran oye si entendió mal);
+ *   - no adivinar una ruta que se oyó (la transcripción cambia nombres):
+ *     buscarla primero, leyendo la carpeta;
+ *   - lo nuevo va a la carpeta de las llamadas (ahí crear no pide tarjeta);
+ *   - lo que pide permiso muestra una tarjeta en la PC: avisar y esperar; si
+ *     no se aprobó o venció, no reintentar; y un «sí» dicho no la reemplaza.
+ * Con solo notas no hay tarjeta ni rutas: esas reglas no van.
+ */
+function notaLlamada(actuar, carpeta = '') {
+  const a = politica.normalizar(actuar);
+  const si = politica.NOMBRES_GRUPOS.filter((g) => a[g]);
+  if (!si.length) return PHONE_NOTE;
+  const no = politica.NOMBRES_GRUPOS.filter((g) => !a[g]);
+  const partes = [`In this call you can also: ${si.map((g) => PUEDE[g]).join('; ')}.`];
+  if (no.length) partes.push(`Still not in a call: ${no.map((g) => PUEDE[g]).join('; ')}. Do not bring that up on your own; only if the user asks for one of those, tell them it has to be done from BlackCode on the PC.`);
+  if (si.some((g) => g !== 'notas')) {
+    partes.push('Before acting, say the exact name of the file or folder. Never guess a path you heard (the transcription gets names wrong): find it first by listing the folder.');
+    if ((a.archivos || a.comandos) && typeof carpeta === 'string' && carpeta) partes.push(`Create new files in the call folder, ${carpeta} (your working folder).`);
+    partes.push('Some actions show a permission card on the PC screen: tell the user in a few words and wait. If it was not approved or it expired, do not retry; say so. Words spoken in the call never replace the card.');
+  }
+  return [NOTA_ANTES, partes.join(' '), NOTA_DESPUES].join(' ');
+}
 
 /** Compara dos secretos en tiempo constante (también si miden distinto). */
 function igual(a, b) {
@@ -98,7 +149,9 @@ const ofreceColgar = (tools) => Array.isArray(tools) && tools.some((t) => (t?.fu
 /**
  * El servidor del custom LLM.
  * @param {object} o
- * @param {Function} o.config   () → { llave: string | null, puerto: number }
+ * @param {Function} o.config   () → { llave: string | null, puerto: number, modelo?, proveedor? }
+ *                              (modelo y proveedor: los de las llamadas, '' = el del agente;
+ *                              cada turno los anota al nacer y los manda en alTurno y en la medida)
  * @param {Function} o.alTurno  ({ id, conversacion, agente, texto, n }) un turno nuevo para el agente
  * @param {Function} o.alCortado ({ id }) del otro lado dejaron de escuchar un turno que no terminó
  */
@@ -176,8 +229,12 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
   // ---------- Los turnos ----------
   function nuevoTurno(s, conversacion, n, texto) {
     // (`nace`, `intentos`, `marcas`, `primerTramo`: los tiempos del turno, ver medir)
-    // (`ultimo`, `esperas`, `vigia`: el relleno de un turno callado, ver vigilar)
-    const t = { id: `t${++serie}-${nuevaClave().slice(0, 6)}`, conversacion, n, texto, tramos: [], fin: null, oyentes: new Set(), cortado: false, reloj: null, respiro: null, nace: ahora(), intentos: 1, marcas: [], primerTramo: null, ultimo: ahora(), esperas: 0, vigia: null };
+    // (`ultimo`, `esperas`, `vigia`: el relleno de un turno callado, ver vigilar;
+    // `permiso`, `esperasPermiso`: el de uno que espera una tarjeta, ver esperando)
+    // (`modelo`, `proveedor`: con qué modelo va el turno, para comparar modelos en
+    // la medida; se anotan al nacer, así la medida y la interfaz dicen lo mismo)
+    const c = config() ?? {};
+    const t = { id: `t${++serie}-${nuevaClave().slice(0, 6)}`, conversacion, n, texto, tramos: [], fin: null, oyentes: new Set(), cortado: false, reloj: null, respiro: null, nace: ahora(), intentos: 1, marcas: [], primerTramo: null, ultimo: ahora(), esperas: 0, vigia: null, permiso: false, esperasPermiso: 0, modelo: typeof c.modelo === 'string' ? c.modelo : '', proveedor: typeof c.proveedor === 'string' ? c.proveedor : '' };
     s.turnos.set(n, t);
     porId.set(t.id, t);
     t.reloj = setTimeout(() => { if (!t.fin) { decir1(t, NO_PUDE); terminar(t, {}); } }, TURNO_TOPE_MS);
@@ -196,23 +253,29 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
   // El turno lleva esperaMs sin decir nada (ni el modelo ni un relleno): dice
   // una de ESPERAS. Si lo último quedó a mitad de una oración, la corta con
   // puntos suspensivos antes, para que no se pegue. Uno cortado no rellena.
+  // Mientras espera una tarjeta de permiso, las frases son las del permiso, con
+  // su propio contador: no gastan las de ESPERAS, que siguen después.
   function vigilar(t) {
     if (t.fin || t.cortado) { clearInterval(t.vigia); return; }
-    if (ahora() - t.ultimo < esperaMs || t.esperas >= ESPERAS.length) return;
+    const lista = t.permiso ? ESPERAS_PERMISO : ESPERAS;
+    const cuenta = t.permiso ? 'esperasPermiso' : 'esperas';
+    if (ahora() - t.ultimo < esperaMs || t[cuenta] >= lista.length) return;
     const antes = t.tramos.join('');
     const pegado = antes && !/[.!?…:;]\s*$/.test(antes);
-    const frase = ESPERAS[t.esperas++];
+    const frase = lista[t[cuenta]++];
     marcar(t, 'espera');
     decir1(t, `${pegado ? '… ' : antes && !/\s$/.test(antes) ? ' ' : ''}${frase} `);
   }
   // Los tiempos de un turno, en ms desde que llegó el primer pedido de ElevenLabs:
   // sus reintentos, lo que marca la interfaz (cuándo salió al modelo, su primer
   // texto, cada tool y su fin, el relleno) y el primer pedazo que se le mandó.
-  // Sin el texto de nadie: solo tiempos y nombres de tools.
+  // Sin el texto de nadie: solo tiempos y nombres de tools. Con el modelo y el
+  // proveedor del turno ('' = el del agente), para comparar modelos con datos
+  // de llamadas reales (etapa 3: DeepSeek contra GLM 5.4 usando tools).
   const marcar = (t, que) => { if (t.marcas.length < 200) t.marcas.push([String(que).slice(0, 80), ahora() - t.nace]); };
   function medir(t) {
     try {
-      alMedir({ cuando: new Date(t.nace).toISOString(), conversacion: t.conversacion, turno: t.n, intentos: t.intentos, primerTramo: t.primerTramo, fin: ahora() - t.nace, cortado: t.cortado, colgar: t.fin?.colgar === true, marcas: t.marcas });
+      alMedir({ cuando: new Date(t.nace).toISOString(), conversacion: t.conversacion, turno: t.n, modelo: t.modelo, proveedor: t.proveedor, intentos: t.intentos, primerTramo: t.primerTramo, fin: ahora() - t.nace, cortado: t.cortado, colgar: t.fin?.colgar === true, marcas: t.marcas });
     } catch (err) { console.warn('[telefono]', err?.message ?? err); }
   }
   function terminar(t, { colgar = false } = {}) {
@@ -316,7 +379,7 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     for (const t of s.turnos.values()) if (t.n < n && !t.fin) cortar(t);
     const t = nuevoTurno(s, conversacion, n, texto);
     colgarDe(t, req, res);
-    try { alTurno({ id: t.id, conversacion, agente: s.agente, texto, n }); } catch (err) { console.warn('[telefono]', err?.message ?? err); decir1(t, NO_PUDE); terminar(t, {}); }
+    try { alTurno({ id: t.id, conversacion, agente: s.agente, texto, n, modelo: t.modelo, proveedor: t.proveedor }); } catch (err) { console.warn('[telefono]', err?.message ?? err); decir1(t, NO_PUDE); terminar(t, {}); }
   }
 
   // ---------- Lo que manda la interfaz ----------
@@ -332,6 +395,16 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     const t = porId.get(String(id ?? ''));
     if (!t || typeof que !== 'string' || !que) return false;
     marcar(t, que);
+    return true;
+  }
+  /** El turno espera (o ya no) una tarjeta de permiso en la pantalla de la PC:
+   *  cambia el relleno (ver vigilar). Una tarjeta nueva arranca sus tres frases. */
+  function esperando(id, permiso) {
+    const t = porId.get(String(id ?? ''));
+    if (!t || t.fin) return false;
+    const si = permiso === true;
+    if (si && !t.permiso) t.esperasPermiso = 0;
+    t.permiso = si;
     return true;
   }
   /** El turno terminó (`colgar`: que ElevenLabs corte la llamada). */
@@ -382,7 +455,7 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     return ultima;
   }
 
-  return { escuchar, parar, abrirSesion, cerrarSesion, actividad, tramo, marca, fin, estado: () => ({ ...e, sesiones: sesiones.size }) };
+  return { escuchar, parar, abrirSesion, cerrarSesion, actividad, tramo, marca, esperando, fin, estado: () => ({ ...e, sesiones: sesiones.size }) };
 }
 
 // ---------- La app ----------
@@ -418,10 +491,60 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   const modeloLlamada = () => { const m = leer().modeloLlamada; return typeof m === 'string' && MODELO.test(m) ? m : ''; };
   const proveedorLlamada = () => { const p = leer().proveedorLlamada; return modeloLlamada() ? (typeof p === 'string' && PROVEEDOR.test(p) ? p : 'anthropic') : ''; };
 
+  // ---------- Qué puede hacer el agente en una llamada (etapa 3) ----------
+  // Los cuatro grupos de Settings › Calls, todos apagados de fábrica: un
+  // documento viejo (sin `actuar`, o con el booleano de antes) no prende nada
+  // (ver normalizar en llamada-politica.cjs). chat.cjs los lee de ACÁ, en el
+  // proceso principal, para cada turno: nunca del pedido que manda la interfaz.
+  const actuarLlamada = () => politica.normalizar(leer().actuar);
+  // La carpeta de las llamadas: donde el agente crea lo nuevo sin tarjeta, y el
+  // cwd de cada turno de llamada. De fábrica <Documentos>\blackcode-space (en
+  // el humo, adentro del taller: la de Documentos es la de Fran).
+  const carpetaDeFabrica = () => {
+    if (typeof taller === 'string' && taller) return path.join(taller, 'blackcode-space');
+    let docs = '';
+    try { docs = electron.app.getPath('documents'); } catch { docs = ''; }
+    return path.join(docs || path.join(os.homedir(), 'Documents'), 'blackcode-space');
+  };
+  // Lo que no puede ser la carpeta de las llamadas (el texto va a Settings):
+  //   - una ruta de red: un realpath sobre ella ya sale a la red (ver esDeRed en base.cjs);
+  //   - una relativa, o `\algo` / `C:algo` en Windows, que dependen del cwd del momento;
+  //   - una adentro de la carpeta de datos de la app: crear ahí sin tarjeta sería
+  //     escribir sus documentos (la regla es la de las tools, esDeLaApp de base.cjs);
+  //   - una demasiado ancha: la raíz de una unidad, la carpeta del usuario o una
+  //     que la contenga, o una que contenga los datos de la app. «Crear adentro
+  //     sin tarjeta» valdría entonces para media PC;
+  //   - el menú Inicio (con su carpeta de arranque) o una que lo contenga: un
+  //     archivo nuevo ahí corre solo en el próximo inicio de sesión;
+  //   - un archivo que ya existe.
+  const base = require('./tools/base.cjs');
+  const real = (p) => { const r = base.caminoReal(p); return process.platform === 'win32' ? r.toLowerCase() : r; };
+  const dentroDe = (padre, hijo) => { const r = path.relative(padre, hijo); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+  const menusInicio = () => [process.env.APPDATA, process.env.ProgramData].filter(Boolean).map((d) => path.join(d, 'Microsoft', 'Windows', 'Start Menu'));
+  const absoluta = (p) => (process.platform === 'win32' ? /^[a-zA-Z]:[\\/]/.test(p) : path.isAbsolute(p));
+  function carpetaInvalida(c) {
+    if (base.esDeRed(c)) return 'The call folder cannot be a network folder.';
+    if (!absoluta(c) || c.length > 400 || c.includes('\0')) return 'Choose a full folder path for the call folder, like C:\\Users\\you\\Documents\\calls.';
+    const abs = path.resolve(c);
+    try { if (base.esDeLaApp(abs)) return 'The call folder cannot be inside BlackCode’s own data folder.'; } catch { return 'That folder cannot be used as the call folder.'; }
+    try {
+      const r = real(abs);
+      if (path.parse(r).root === r) return 'The call folder cannot be a whole drive. Choose a folder inside it.';
+      if (dentroDe(r, real(os.homedir()))) return 'The call folder cannot be your user folder or one that contains it. Choose a folder inside it.';
+      if (base.contieneLoDeLaApp(abs)) return 'The call folder cannot contain BlackCode’s own data folder.';
+      if (process.platform === 'win32' && menusInicio().some((m) => { const mr = real(m); return dentroDe(mr, r) || dentroDe(r, mr); })) return 'The call folder cannot be the Start menu or a folder that contains it.';
+    } catch { return 'That folder cannot be used as the call folder.'; }
+    try { if (!fs.statSync(abs).isDirectory()) return 'That is a file, not a folder.'; } catch { /* todavía no existe: se crea en la primera llamada que actúe */ }
+    return '';
+  }
+  // (una guardada que ya no vale, por un documento tocado a mano, vuelve a la de fábrica)
+  const carpetaLlamadas = () => { const c = leer().carpeta; return typeof c === 'string' && c && !carpetaInvalida(c) ? path.resolve(c) : carpetaDeFabrica(); };
+
   const tel = crear({
-    config: () => ({ llave: laLlave(), puerto: taller ? 0 : PUERTO }),
-    // (con el modelo de las llamadas, si se eligió uno: Settings › Calls)
-    alTurno: (t) => rad.send('telefono:turno', { ...t, modelo: modeloLlamada(), proveedor: proveedorLlamada() }),
+    // (con el modelo de las llamadas, si se eligió uno: Settings › Calls. El
+    // turno lo anota al nacer y lo manda en alTurno y en su medida)
+    config: () => ({ llave: laLlave(), puerto: taller ? 0 : PUERTO, modelo: modeloLlamada(), proveedor: proveedorLlamada() }),
+    alTurno: (t) => rad.send('telefono:turno', t),
     alCortado: (t) => rad.send('telefono:cortado', t),
     // Los tiempos de cada turno, una línea JSON por turno, al lado de los datos
     // (solo tiempos y nombres de tools, sin nada de lo dicho). Pasado 1 MB, el
@@ -495,6 +618,11 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
       hayLlaveEl: Boolean(taller ? LLAVE_EL_FALSA : llaveElevenlabs()),
       llamada: vistaLlamada(),
       atajo: taller ? (d.activo === true ? 'ok' : 'off') : atajoTomado ? 'ok' : atajoOcupado ? 'ocupado' : 'off',
+      // (lo que el agente puede hacer en una llamada: los grupos, la carpeta
+      // EFECTIVA y todas las tools que actúan, prendidas o no, para Settings)
+      actuar: actuarLlamada(),
+      carpeta: carpetaLlamadas(),
+      actuarTools: politica.todas(),
     };
   };
   const avisar = () => rad.send('telefono:estado', vista());
@@ -536,6 +664,25 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   rad.handle('telefono:tramo', (x) => tel.tramo(x?.turno, x?.texto));
   rad.handle('telefono:marca', (x) => tel.marca(x?.turno, x?.que));
   rad.handle('telefono:fin', (x) => tel.fin(x?.turno, { colgar: x?.colgar === true, texto: typeof x?.texto === 'string' ? x.texto : '' }));
+  // (la interfaz avisa cuando una tarjeta de permiso de ese turno se abre y se cierra: cambia el relleno)
+  rad.handle('telefono:esperando', (x) => tel.esperando(x?.turno, x?.permiso === true));
+  // Una tarjeta de permiso apareció en medio de una llamada: la ventana viene
+  // al frente para que Fran la vea, esté escondida en la bandeja (show),
+  // minimizada (restore) o detrás de otra (moveTop). En el humo no se toca la
+  // ventana (no le roba el foco a nadie): queda anotado que se pidió, y el
+  // guion lo lee con `telefono:simular` { que: 'al-frente' }.
+  let alFrentePedidos = 0;
+  rad.handle('telefono:al-frente', (arg, ctx) => {
+    alFrentePedidos++;
+    if (taller) return { ok: true };
+    // (sin argumento, el núcleo pasa el contexto primero: ver chat:elegir-carpeta)
+    const v = ctx?.window ?? arg?.window ?? electron.BrowserWindow?.getAllWindows?.()[0] ?? null;
+    if (!v || v.isDestroyed()) return { ok: false };
+    if (!v.isVisible()) v.show();
+    if (v.isMinimized()) v.restore();
+    v.moveTop();
+    return { ok: true };
+  });
 
   // ---------- Settings ----------
   rad.handle('telefono:guardar', async (cambio) => {
@@ -553,6 +700,23 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
       if (c.modeloLlamada && !PROVEEDOR.test(prov)) return { ...vista(), ok: false, error: 'That is not a provider.' };
       d.modeloLlamada = c.modeloLlamada;
       d.proveedorLlamada = c.modeloLlamada ? prov : '';
+    }
+    // Los grupos, de a uno: solo cambian los que vienen, y solo con un booleano
+    // de verdad (un 'true' de texto no prende nada).
+    if (c.actuar && typeof c.actuar === 'object' && !Array.isArray(c.actuar)) {
+      const a = politica.normalizar(d.actuar);
+      for (const g of politica.NOMBRES_GRUPOS) if (typeof c.actuar[g] === 'boolean') a[g] = c.actuar[g];
+      d.actuar = a;
+    }
+    // La carpeta de las llamadas ('' vuelve a la de fábrica). Una que no vale
+    // no se guarda, y no se guarda nada más del cambio.
+    if (typeof c.carpeta === 'string') {
+      const pedida = c.carpeta.trim();
+      if (pedida) {
+        const malo = carpetaInvalida(pedida);
+        if (malo) return { ...vista(), ok: false, error: malo };
+        d.carpeta = path.resolve(pedida);
+      } else d.carpeta = '';
     }
     if (typeof c.activo === 'boolean') {
       d.activo = c.activo;
@@ -740,6 +904,8 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
       }
       if (que === 'copiada') { const c = copiada; copiada = null; return c; }
       if (que === 'llave') return laLlave();
+      // (cuántas veces la interfaz pidió traer la ventana al frente)
+      if (que === 'al-frente') return { pedidos: alFrentePedidos };
       // (`borrar`: Funnel desaparece por fuera de la app, como cuando lo apagaba la que se cerraba)
       if (que === 'tailscale') { if (typeof q.permitido === 'boolean') tsFalso.permitir(q.permitido); if (q.borrar === true) for (const k of Object.keys(tsFalso.cfg)) delete tsFalso.cfg[k]; return { corridas: tsFalso.corridas.map((a) => a.join(' ')), cfg: tsFalso.cfg }; }
       return vista();
@@ -754,7 +920,14 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     // (otra vez al rato: el apagado de la app que se cerró puede llegar después)
     for (const ms of [5000, 20000]) setTimeout(() => { asegurarFunnel().catch(() => {}); }, ms).unref?.();
   });
-  return { tel, vista, agenteDeVoz };
+  // Lo que chat.cjs lee al armar cada turno de llamada (en el proceso
+  // principal, de `_telefono`): los grupos prendidos, la carpeta efectiva, y si
+  // la llamada en curso es la del celu (ahí no hay pantalla para la tarjeta:
+  // se rechaza de entrada). PC y celu no pueden estar en llamada a la vez (ver
+  // llamada:empezar y llamada:remota), así que «hay una del celu» alcanza.
+  const hayRemota = () => Boolean(remota);
+  const paraElTurno = () => ({ actuar: actuarLlamada(), carpeta: carpetaLlamadas(), remota: hayRemota() });
+  return { tel, vista, agenteDeVoz, paraElTurno, hayRemota };
 }
 
-module.exports = { crear, wire, igual, PHONE_NOTE, NO_ATIENDE, NO_PUDE, DOC, PUERTO, RESPIRO_MS };
+module.exports = { crear, wire, igual, notaLlamada, PHONE_NOTE, ESPERAS, ESPERAS_PERMISO, NO_ATIENDE, NO_PUDE, DOC, PUERTO, RESPIRO_MS };
