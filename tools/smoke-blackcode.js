@@ -4979,6 +4979,29 @@ else {
       // (adentro de Channels, en su subgrupo Voice: 29/11/2026)
       if (!filaV || filaV.closest('[data-grupo="canales"]') !== grupo || filaV.closest('[data-grupo]')?.dataset.grupo !== 'canal-voz' || grupo.hasAttribute('data-vacio') || grupo.inert || !(grupo.offsetHeight > 40)) fail('canales: el chat de voz no está en Channels › Voice (' + grupo.offsetHeight + ' px)');
       if (cabeza.textContent.trim() !== 'Channels' || cabeza.querySelectorAll('svg').length !== 2 || !grupo.querySelector('[data-accion="canales-borrar"] svg') || /\d/.test(grupo.querySelector('.dm-canales-fila').textContent)) fail('canales: la cabeza del grupo no es flecha, ícono y nombre, con su tacho y sin contador: «' + grupo.querySelector('.dm-canales-fila').textContent + '»');
+      // Voice, Telegram y Calls se pliegan con el mismo fundido que Channels.
+      // Viven adentro de su caja, y hasta la 1.44.2 la regla que enciende lo
+      // de adentro de una caja abierta los alcanzaba a los tres: plegados
+      // quedaban en opacidad 1, y se abrían y cerraban recortados, sin fundido
+      // (Fran, 04/12/2026). Se mira el reposo, con las transiciones apagadas.
+      {
+        const sub = grupo.querySelector('[data-grupo="canal-voz"]');
+        const cabezaSub = sub.querySelector('[data-accion="canal-voz"]');
+        const cajaSub = sub.querySelector('.dm-canales-caja');
+        const dentro = cajaSub.firstElementChild;
+        // (por el CSSOM: la política de la app no deja pasar un <style> suelto)
+        for (const el of [cajaSub, dentro]) el.style.transition = 'none';
+        const abierto = Number(getComputedStyle(dentro).opacity);
+        cabezaSub.click();
+        await sleep(150);
+        const plegado = Number(getComputedStyle(dentro).opacity);
+        const quedo = { cerrada: !cajaSub.hasAttribute('data-abierto'), canales: grupo.querySelector(':scope > .dm-canales-todo > .dm-canales-caja').hasAttribute('data-abierto'), alto: cajaSub.getBoundingClientRect().height };
+        cabezaSub.click();
+        await sleep(150);
+        const deVuelta = Number(getComputedStyle(dentro).opacity);
+        for (const el of [cajaSub, dentro]) el.style.transition = '';
+        if (abierto !== 1 || plegado !== 0 || deVuelta !== 1 || !quedo.cerrada || !quedo.canales || quedo.alto !== 0) fail('canales: Voice plegado dentro de Channels abierto no apaga lo de adentro: ' + JSON.stringify({ abierto, plegado, deVuelta, ...quedo }));
+      }
       // El tacho se ve con el puntero encima o con el foco de TECLADO adentro; el
       // foco que deja un clic (en la cabeza, o en el tacho al volver del confirm)
       // no lo deja pegado.

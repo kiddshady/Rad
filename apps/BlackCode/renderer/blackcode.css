@@ -1171,7 +1171,11 @@
   .dm-canales-caja { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-in-out); }
   .dm-canales-caja[data-abierto] { grid-template-rows: 1fr; }
   .dm-canales-in { min-height: 0; overflow: clip; overflow-clip-margin: padding-box var(--dm-aro); padding-inline-start: var(--rad-space-4); opacity: 0; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out); }
-  .dm-canales-caja[data-abierto] .dm-canales-in { opacity: 1; transition-delay: calc(var(--rad-dur-base) / 2); }
+  /* (con `>`: Voice, Telegram y Calls viven ADENTRO de la caja de Channels, y
+     sin él la caja abierta de Channels les prendía lo de adentro a los tres
+     aunque estuvieran plegados. Hasta la 1.44.2 se abrían y cerraban sin
+     fundido, recortados por la caja, y plegados quedaban en opacidad 1) */
+  .dm-canales-caja[data-abierto] > .dm-canales-in { opacity: 1; transition-delay: calc(var(--rad-dur-base) / 2); }
   /* la fila de un chat de canal: el nombre y, debajo, cuándo fue */
   .dm-fila-textos { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
   .dm-fila-fecha { font-size: var(--rad-text-xs); color: var(--rad-text-3); font-variant-numeric: tabular-nums; }

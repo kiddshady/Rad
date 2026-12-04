@@ -1,5 +1,19 @@
 # Changelog
 
+## BlackCode 1.44.3 (2026-12-04): Voice, Telegram y Calls se pliegan con fundido
+
+- **Los tres subgrupos de Channels se abren y se cierran como Channels.** Al
+  plegar uno, sus chats se cortaban contra la caja que se cerraba, sin
+  apagarse; al abrirlo, aparecían enteros desde el primer cuadro, recortados
+  por la caja que crecía. Ahora se apagan mientras la caja se cierra y se
+  encienden cuando ya casi terminó de abrirse, igual que Channels, Pinned y
+  Recent. Medido antes y después: la opacidad de lo de adentro iba 1 → 1 → 1 y
+  ahora va 1 → 0,78 → 0,16 → 0, la misma serie que Channels.
+- La causa: los tres viven adentro de la caja de Channels, y la regla que
+  enciende lo de adentro de una caja abierta los alcanzaba aunque estuvieran
+  plegados. Plegados quedaban en opacidad 1.
+- El humo de BlackCode lo comprueba.
+
 ## BlackCode 1.44.2 (2026-12-04): OpenRouter decía «sin crédito» con saldo
 
 En una llamada con GLM 5.4, Zac te dijo tres veces «No pude contestarte eso.»
