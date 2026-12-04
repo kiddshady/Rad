@@ -301,22 +301,34 @@ function checkDisk(data, report) {
   if (leer('voice-no.txt') !== null) failures.push('un turno de voz sin permiso escribió su archivo');
   if (leer('allowed.txt') !== 'next door\n') failures.push(`la carpeta de trabajo, al lado de la vedada, no recibió su archivo: ${JSON.stringify(leer('allowed.txt'))}`);
   if (leer('voice-ask.txt') !== null) failures.push('un turno de voz al que se le negó el permiso escribió su archivo');
-  // «Let phone act» (1.43.0): en la carpeta de las llamadas del guion quedó lo
-  // aprobado (crear sin tarjeta, pisar con la tarjeta aprobada) y nada de lo
-  // que venció o se frenó; la llamada del celu creó el suyo en la de fábrica,
-  // pero no lo pudo pisar (eso pide la tarjeta, y en el celu no hay).
-  if (leer(path.join('smoke-calls', 'call-note.txt')) !== 'two\n') failures.push(`en una llamada, call-note.txt quedó como ${JSON.stringify(leer(path.join('smoke-calls', 'call-note.txt')))}: se esperaba lo de la tarjeta aprobada, no lo de la vencida ni lo de la frenada`);
-  if (leer(path.join('blackcode-space', 'phone-new.txt')) !== 'from the phone\n') failures.push(`la llamada del celu dejó phone-new.txt como ${JSON.stringify(leer(path.join('blackcode-space', 'phone-new.txt')))}`);
-  // …y los tiempos de las llamadas: cada turno con su modelo y su proveedor,
-  // las marcas del permiso y de cómo terminó cada tool, y nada de lo dicho ni
-  // de los argumentos (ni rutas, ni frases).
+  // «Let phone act» (1.43.0; niveles desde la 1.44.0): en la carpeta de las
+  // llamadas del guion quedó lo aprobado (crear sin tarjeta, pisar con las
+  // dos tarjetas aprobadas) y nada de lo que venció o se frenó; afuera de esa
+  // carpeta, lo que escribió «Files» en Allow, que la papelera (rechazada) no
+  // se llevó. La llamada del celu creó el suyo en la de fábrica, no lo pudo
+  // pisar en Ask (eso pide la tarjeta, y en el celu no hay), sí en Allow, y
+  // no lo pudo mandar a la papelera (pregunta siempre).
+  if (leer(path.join('smoke-calls', 'call-note.txt')) !== 'two\n') failures.push(`en una llamada, call-note.txt quedó como ${JSON.stringify(leer(path.join('smoke-calls', 'call-note.txt')))}: se esperaba lo de la segunda tarjeta aprobada, no lo de la vencida ni lo de la frenada`);
+  if (leer('smoke-calls-out.txt') !== 'allowed\n') failures.push(`en una llamada con «Files» en Allow, smoke-calls-out.txt quedó como ${JSON.stringify(leer('smoke-calls-out.txt'))}: se esperaba lo escrito sin tarjeta, y que la papelera rechazada no se lo llevara`);
+  if (leer(path.join('blackcode-space', 'phone-new.txt')) !== 'allowed from the phone\n') failures.push(`la llamada del celu dejó phone-new.txt como ${JSON.stringify(leer(path.join('blackcode-space', 'phone-new.txt')))}: se esperaba lo pisado en Allow, y que la papelera no se lo llevara`);
+  // …y los tiempos de las llamadas: cada turno que salió al modelo (marca
+  // 'enviar') con el modelo y el proveedor con que salió de verdad (1.44.0:
+  // con el modelo del agente quedaban vacíos), las marcas del permiso (con
+  // 'permiso-fin:call', «Allow for this call») y de cómo terminó cada tool,
+  // ninguna 'relleno' (1.44.0: al arrancar una tool ya no se dice nada), y
+  // nada de lo dicho ni de los argumentos (ni rutas, ni frases).
   try {
     const crudo = fs.readFileSync(path.join(dir, 'llamadas-tiempos.jsonl'), 'utf8');
     const lineas = crudo.split('\n').filter(Boolean).map((l) => JSON.parse(l));
-    const marcas = new Set(lineas.flatMap((l) => (Array.isArray(l.marcas) ? l.marcas : []).map((m) => m[0])));
+    const marcasDe = (l) => (Array.isArray(l.marcas) ? l.marcas : []).map((m) => m[0]);
+    const marcas = new Set(lineas.flatMap(marcasDe));
     if (!lineas.length || !lineas.every((l) => typeof l.modelo === 'string' && typeof l.proveedor === 'string')) failures.push('llamadas-tiempos.jsonl: hay turnos sin modelo o sin proveedor');
-    for (const m of ['permiso', 'permiso-fin:allow', 'permiso-fin:deny', 'permiso-fin:timeout', 'tool-fin:fs_write', 'tool-fin:fs_write:declined', 'tool-fin:shell_exec:declined']) if (!marcas.has(m)) failures.push(`llamadas-tiempos.jsonl: falta la marca ${m}`);
-    if (/call-note|smoke-calls|phone-new|Te dejé|Hola Zac|Write-Output/.test(crudo)) failures.push('llamadas-tiempos.jsonl guardó texto o argumentos de una llamada');
+    const salieron = lineas.filter((l) => marcasDe(l).includes('enviar'));
+    const sinModelo = salieron.filter((l) => !l.modelo || !l.proveedor);
+    if (!salieron.some((l) => l.conversacion === 'conv_smoke_actua') || sinModelo.length) failures.push(`llamadas-tiempos.jsonl: de ${salieron.length} turnos que salieron al modelo, ${sinModelo.length} quedaron sin modelo o sin proveedor (${JSON.stringify(sinModelo.slice(0, 3).map((l) => ({ conversacion: l.conversacion, turno: l.turno, modelo: l.modelo, proveedor: l.proveedor })))})`);
+    for (const m of ['permiso', 'permiso-fin:allow', 'permiso-fin:call', 'permiso-fin:deny', 'permiso-fin:timeout', 'tool-fin:fs_write', 'tool-fin:fs_write:declined', 'tool-fin:shell_exec', 'tool-fin:fs_delete:declined']) if (!marcas.has(m)) failures.push(`llamadas-tiempos.jsonl: falta la marca ${m}`);
+    if (marcas.has('relleno')) failures.push('llamadas-tiempos.jsonl: hay una marca «relleno»: al arrancar una tool se dijo algo');
+    if (/call-note|smoke-call|phone-new|allowed|Te dejé|Hola Zac|Write-Output/.test(crudo)) failures.push('llamadas-tiempos.jsonl guardó texto o argumentos de una llamada');
   } catch (err) { failures.push(`llamadas-tiempos.jsonl no quedó o no se lee: ${err.message}`); }
   if (leer('task-si.txt') !== 'from a task\n') failures.push(`una tarea con «Let it act» no dejó su archivo: ${JSON.stringify(leer('task-si.txt'))}`);
   if (leer('task-no.txt') !== null) failures.push('una tarea de solo lectura escribió task-no.txt');

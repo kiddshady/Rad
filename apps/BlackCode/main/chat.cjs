@@ -22,7 +22,9 @@
 //     tipo 'confirmar' { callId, name, label, args, vista } pide permiso;
 //                      se contesta con rad.invoke('chat:confirmar', { callId, permitir, confiar, chat })
 //                      (`sinConfiar`: sin «no preguntar más»; `plazoMs`: la de un turno de
-//                      llamada, que vence sola a ese tiempo)
+//                      llamada, que vence sola a ese tiempo; `porLlamada` { grupo, etiqueta }:
+//                      la de una llamada que ofrece «Allow for this call», que se contesta
+//                      con { callId, permitir: true, confiar: false, porLlamada: true })
 //     tipo 'confirmar-fin' { callId, motivo: 'timeout' }  esa tarjeta venció sin respuesta:
 //                      la interfaz la cierra sin contestar (ver esperarTarjeta)
 //   y 'fin' y 'error' llevan `tools`: lo que corrió en el turno.
@@ -158,9 +160,11 @@ function limpiar(pedido) {
 
 // ---------- La tarjeta de permiso ----------
 // En una LLAMADA de voz lo dicho en voz alta nunca autoriza nada (decidido por
-// Fran el 04/12/2026): autoriza lo que él prendió en Settings › Calls o un
-// clic suyo en la tarjeta. La tabla de qué actúa y qué pide tarjeta es UNA,
-// main/tools/llamada-politica.cjs; acá se la monta sobre las reglas de siempre.
+// Fran el 04/12/2026): autoriza el nivel que él dejó en Settings › Calls para
+// cada grupo, o un clic suyo en la tarjeta («Allow», o «Allow for this call»,
+// que aprueba todo el grupo hasta que la llamada termina). La tabla de qué
+// actúa y qué pide tarjeta es UNA, main/tools/llamada-politica.cjs; acá se la
+// monta sobre las reglas de siempre.
 const politica = require('./tools/llamada-politica.cjs');
 // Lo que espera una tarjeta de un turno de llamada antes de darse por
 // rechazada: la llamada no puede quedar muda mucho (el relleno del permiso
@@ -177,10 +181,30 @@ const PLAZO_TARJETA_MS = 20000;
  * la de siempre: pideTarjeta da true para todo lo que no es de un grupo, y
  * cada fs_read de la llamada mostraría una tarjeta.
  * `carpeta`: la de las llamadas, efectiva y ya creada; '' si no se pudo, y
- * entonces todo lo de archivos pide tarjeta.
+ * entonces lo de archivos en 'ask' pide tarjeta también para crear.
+ * `actuar`: los niveles de Settings › Calls, leídos en el main (laLlamada). Si
+ * no vienen, pideTarjeta toma 'ask' para todo: lo más cauto de lo ofrecido.
+ * `confiados`: () → los grupos aprobados con «Allow for this call» en ESTA
+ * llamada (un Set). Es una función y se consulta en cada tool, no una foto del
+ * principio del turno: una tarjeta aprobada así a mitad de un turno ya vale
+ * para la tool siguiente de ese mismo turno (once clics para mandar un
+ * WhatsApp fue lo que Fran no quiso más). Si tira, no hay nada aprobado.
+ * `vigente`: () → los niveles de Settings › Calls AHORA. `actuar` es la foto
+ * del principio del turno (con ella se armó la lista de tools), y un turno con
+ * un grupo en «Allow» puede encadenar muchas tools: si a mitad de camino Fran
+ * baja ese grupo a «Ask» o a «Off» para frenarlo, vale lo más cauto de los dos
+ * desde la tool siguiente (en 'off' la tool ya está ofrecida, así que pide la
+ * tarjeta siempre). Subir un nivel no afloja nada hasta el turno que viene. Si
+ * no se puede leer, ante la duda: nada corre solo por estar en «Allow».
  */
-function reglaDeLlamada(comoSiempre, { carpeta = '' } = {}) {
-  return (name, args) => (politica.actua(name) ? politica.pideTarjeta(name, args, { carpeta }) === true : comoSiempre(name, args));
+const TODO_PREGUNTA = Object.freeze({ notas: 'allow', archivos: 'ask', comandos: 'ask', escritorio: 'ask' });
+function reglaDeLlamada(comoSiempre, { carpeta = '', actuar, confiados = () => null, vigente = null } = {}) {
+  const vigentes = () => { try { return typeof confiados === 'function' ? confiados() : null; } catch { return null; } };
+  const niveles = () => {
+    if (actuar == null || typeof vigente !== 'function') return actuar;
+    try { return politica.masCauto(actuar, vigente()); } catch { return politica.masCauto(actuar, TODO_PREGUNTA); }
+  };
+  return (name, args) => (politica.actua(name) ? politica.pideTarjeta(name, args, { carpeta, actuar: niveles(), confiados: vigentes() }) === true : comoSiempre(name, args));
 }
 
 /**
@@ -198,10 +222,16 @@ function reglaDeLlamada(comoSiempre, { carpeta = '' } = {}) {
  *   remota      () → ¿la llamada viene del celu? Ahí no hay pantalla donde
  *               mostrarla: 'remote' de entrada, sin mandar 'confirmar' (la
  *               tarjeta en el celu es otra etapa)
+ *   ofrecerLlamada  la de un turno de llamada: si la política lo deja para esa
+ *               tool (ofreceLlamada: archivos, comandos o escritorio, y no
+ *               SIEMPRE_PIDE), el evento suma `porLlamada { grupo, etiqueta }`
+ *               y la que espera queda marcada con su grupo. Solo ESA marca
+ *               hace caso a un `porLlamada` en la respuesta (contestarTarjeta).
+ *   epoca       la de la llamada cuando se mostró (ver contestarTarjeta)
  * Cuando contestan, frenan o vence, el reloj se apaga y el oyente del Stop se
  * saca: nada queda vivo después de la respuesta.
  */
-async function esperarTarjeta({ pendientes, signal, callId, name, chat = '', armar, avisar, sinConfiar = false, plazoMs = 0, remota = () => false }) {
+async function esperarTarjeta({ pendientes, signal, callId, name, chat = '', armar, avisar, sinConfiar = false, plazoMs = 0, remota = () => false, ofrecerLlamada = false, epoca = 0 }) {
   if (signal?.aborted) return 'abort';
   if (remota()) return 'remote';
   const evento = await armar();
@@ -209,6 +239,8 @@ async function esperarTarjeta({ pendientes, signal, callId, name, chat = '', arm
   // Allow corría la tool con el turno frenado)
   if (signal?.aborted) return 'abort';
   const sinCasilla = sinConfiar || evento?.sinConfiar === true;
+  // (el grupo que «Allow for this call» aprobaría; '' si esta tarjeta no lo ofrece)
+  const grupoLlamada = ofrecerLlamada === true && politica.ofreceLlamada(String(name)) ? politica.grupoDe(String(name)) : '';
   return new Promise((resolve) => {
     let reloj = null;
     let listo = false;
@@ -222,7 +254,7 @@ async function esperarTarjeta({ pendientes, signal, callId, name, chat = '', arm
     };
     const alFrenar = () => cerrar('abort');
     signal?.addEventListener('abort', alFrenar, { once: true });
-    pendientes.set(callId, { name: String(name), chat: String(chat ?? ''), sinConfiar: sinCasilla, resolver: (permitir) => cerrar(permitir) });
+    pendientes.set(callId, { name: String(name), chat: String(chat ?? ''), sinConfiar: sinCasilla, ...(grupoLlamada ? { porLlamada: grupoLlamada, epoca } : {}), resolver: (permitir) => cerrar(permitir) });
     if (plazoMs > 0) {
       reloj = setTimeout(() => {
         if (listo) return;
@@ -230,8 +262,48 @@ async function esperarTarjeta({ pendientes, signal, callId, name, chat = '', arm
         avisar('confirmar-fin', { callId, motivo: 'timeout' });
       }, plazoMs);
     }
-    avisar('confirmar', { ...evento, ...(sinCasilla ? { sinConfiar: true } : {}), ...(plazoMs > 0 ? { plazoMs } : {}) });
+    // (`porLlamada` lo pone SOLO esto, nunca `armar`: el evento que arma el turno no lo decide)
+    const { porLlamada: _armado, ...limpio } = evento ?? {};
+    avisar('confirmar', { ...limpio, ...(sinCasilla ? { sinConfiar: true } : {}), ...(plazoMs > 0 ? { plazoMs } : {}), ...(grupoLlamada ? { porLlamada: { grupo: grupoLlamada, etiqueta: politica.ETIQUETAS[grupoLlamada] } } : {}) });
   });
+}
+
+/**
+ * La respuesta a una tarjeta ('chat:confirmar'). → { ok, confio }
+ *   respuesta   { callId, permitir, confiar, porLlamada } de la interfaz
+ *   pendientes  los de esperarTarjeta
+ *   confiados   chat → Set de tools («no preguntar más en este chat»)
+ *   aprobados   chat de la llamada → Set de grupos («Allow for this call»)
+ *   epoca       la de la llamada en curso
+ * La tool, el chat y el grupo son los de la tarjeta que espera, nunca los que
+ * diga la respuesta: se aprueba lo que se mostró. Un `porLlamada` cuenta solo
+ * si ESA tarjeta lo ofrecía (esperarTarjeta la marcó con su grupo), la
+ * respuesta es permitir, y la llamada en la que se mostró sigue siendo la de
+ * ahora (`epoca`): un clic sobre una tarjeta que quedó de una llamada que ya
+ * terminó no deja nada aprobado para la siguiente. Lo aprobado vive en memoria
+ * y nunca se escribe: se olvida al terminar la llamada (alCerrarLlamada).
+ */
+function contestarTarjeta(respuesta, { pendientes, confiados, aprobados, epoca = 0 }) {
+  const { callId, permitir, confiar, porLlamada } = respuesta ?? {};
+  const espera = pendientes.get(callId);
+  if (!espera) return { ok: false, confio: false };
+  let confio = false;
+  // (la tool y el chat son los de la tarjeta que espera, no los que diga la
+  // respuesta: confiar vale para lo que se mostró). Una tarjeta sin la
+  // casilla (la de una llamada, la de la voz, la de un MCP que pregunta) no
+  // confía aunque la respuesta lo diga: si no, un Allow en una llamada
+  // dejaba esa tool sin tarjeta en los turnos escritos de ese chat.
+  if (permitir === true && confiar === true && espera.chat && !espera.sinConfiar) {
+    if (!confiados.has(espera.chat)) confiados.set(espera.chat, new Set());
+    confiados.get(espera.chat).add(espera.name);
+    confio = true;
+  }
+  if (permitir === true && porLlamada === true && espera.porLlamada && espera.chat && espera.epoca === epoca) {
+    if (!aprobados.has(espera.chat)) aprobados.set(espera.chat, new Set());
+    aprobados.get(espera.chat).add(espera.porLlamada);
+  }
+  espera.resolver(permitir === true);
+  return { ok: true, confio };
 }
 
 function wire(rad, { llave }) {
@@ -553,7 +625,17 @@ function wire(rad, { llave }) {
     if (!taller) await shell.openPath(dir);
     return { ok: true };
   });
-  const pendientes = new Map(); // callId -> { name, chat, sinConfiar, resolver } de la tarjeta que espera (ver esperarTarjeta)
+  const pendientes = new Map(); // callId -> { name, chat, sinConfiar, porLlamada?, epoca?, resolver } de la tarjeta que espera (ver esperarTarjeta)
+  // Lo aprobado con «Allow for this call» (1.44.0): chat de la llamada → Set de
+  // grupos de llamada-politica.cjs. SOLO en memoria, nunca en un documento:
+  // vale para esa llamada y nada más. Se vacía entero cada vez que una llamada
+  // termina o su sesión se cierra (alCerrarLlamada de telefono.cjs, por el
+  // camino que sea), y `epocaLlamada` avanza: una tarjeta que se mostró en una
+  // llamada ya terminada no aprueba nada para la siguiente (contestarTarjeta).
+  // (a la defensiva: un telefono.cjs sin alCerrarLlamada no rompe el chat)
+  const aprobadosLlamada = new Map();
+  let epocaLlamada = 0;
+  llamadas.alCerrarLlamada?.(() => { aprobadosLlamada.clear(); epocaLlamada++; });
   // El plazo de la tarjeta de una llamada. En el humo se puede acortar con
   // BLACKCODE_PLAZO_TARJETA_MS, para no esperar 20 s de verdad; fuera del humo, nunca.
   const plazoTarjeta = taller && Number(process.env.BLACKCODE_PLAZO_TARJETA_MS) > 0 ? Number(process.env.BLACKCODE_PLAZO_TARJETA_MS) : PLAZO_TARJETA_MS;
@@ -821,22 +903,11 @@ function wire(rad, { llave }) {
       return { ok: false, error: String(err?.message || err) };
     }
   });
+  // (qué cuenta de la respuesta lo decide contestarTarjeta, arriba)
   rad.handle('chat:confirmar', (respuesta) => {
-    const { callId, permitir, confiar } = respuesta ?? {};
-    const espera = pendientes.get(callId);
-    if (!espera) return { ok: false };
-    // (la tool y el chat son los de la tarjeta que espera, no los que diga la
-    // respuesta: confiar vale para lo que se mostró). Una tarjeta sin la
-    // casilla (la de una llamada, la de la voz, la de un MCP que pregunta) no
-    // confía aunque la respuesta lo diga: si no, un Allow en una llamada
-    // dejaba esa tool sin tarjeta en los turnos escritos de ese chat.
-    if (permitir === true && confiar === true && espera.chat && !espera.sinConfiar) {
-      if (!confiados.has(espera.chat)) confiados.set(espera.chat, new Set());
-      confiados.get(espera.chat).add(espera.name);
-      avisarConfiados();
-    }
-    espera.resolver(permitir === true);
-    return { ok: true };
+    const r = contestarTarjeta(respuesta, { pendientes, confiados, aprobados: aprobadosLlamada, epoca: epocaLlamada });
+    if (r.confio) avisarConfiados();
+    return { ok: r.ok };
   });
 
   // ---------- Los modelos ----------
@@ -904,19 +975,25 @@ function wire(rad, { llave }) {
   // pedido de la interfaz: la interfaz es la que recibe lo que se dijo, y que
   // ella decidiera los permisos sería que lo dicho decida. Nunca tira: ante un
   // error, todo apagado (por defecto, negar).
-  //   actuar   los cuatro grupos (van a run.telefono: qué tools se ofrecen)
-  //   carpeta  la de las llamadas, creada si faltaba; '' si no hay ningún grupo
-  //            prendido (el turno queda en la carpeta del chat, como antes) o si
-  //            no se pudo crear (y entonces todo lo de archivos pide tarjeta)
-  //   grupos   los prendidos que el agente puede usar de verdad (alguna de sus
-  //            tools es de ese grupo): para la nota, que no prometa lo que no hay
+  //   actuar   el nivel de cada grupo, 'off' | 'ask' | 'allow' (van a
+  //            run.telefono: qué tools se ofrecen; y a reglaDeLlamada: cuáles
+  //            piden tarjeta)
+  //   carpeta  la de las llamadas, creada si faltaba; '' si todos los grupos
+  //            están en 'off' (el turno queda en la carpeta del chat, como
+  //            antes, y Documentos no se toca) o si no se pudo crear (y
+  //            entonces lo de archivos en 'ask' pide tarjeta también para crear)
+  //   grupos   el nivel de los grupos que el agente puede usar de verdad (alguna
+  //            de sus tools es de ese grupo), 'off' para los demás: para la
+  //            nota, que no prometa lo que no hay y diga qué pregunta y qué no
+  // Con niveles, `actuar[g]` es SIEMPRE un texto ('off' también es verdadero):
+  // «¿está prendido?» se pregunta con politica.prendido.
   function laLlamada(pedido) {
     let actuar = politica.normalizar(null);
     let carpeta = '';
     try {
       const t = llamadas.paraElTurno();
       actuar = politica.normalizar(t.actuar);
-      if (politica.NOMBRES_GRUPOS.some((g) => actuar[g]) && typeof t.carpeta === 'string' && t.carpeta) {
+      if (politica.NOMBRES_GRUPOS.some((g) => politica.prendido(actuar, g)) && typeof t.carpeta === 'string' && t.carpeta) {
         try { fs.mkdirSync(t.carpeta, { recursive: true }); } catch (err) { console.warn(`[blackcode] no se pudo crear la carpeta de las llamadas: ${err?.message ?? err}`); }
         if (esCarpeta(t.carpeta)) carpeta = t.carpeta;
       }
@@ -925,7 +1002,7 @@ function wire(rad, { llave }) {
       actuar = politica.normalizar(null);
       carpeta = '';
     }
-    const grupos = Object.fromEntries(politica.NOMBRES_GRUPOS.map((g) => [g, actuar[g] && politica.GRUPOS[g].some((n) => pedido.tools.includes(n))]));
+    const grupos = Object.fromEntries(politica.NOMBRES_GRUPOS.map((g) => [g, politica.prendido(actuar, g) && politica.GRUPOS[g].some((n) => pedido.tools.includes(n)) ? actuar[g] : 'off']));
     return { actuar, carpeta, grupos };
   }
 
@@ -942,7 +1019,7 @@ function wire(rad, { llave }) {
     // Uno de una llamada de voz: lo que escriba se dice en voz alta mientras
     // llega, y la nota le dice qué puede hacer en la llamada (con todo
     // apagado, que sus tools solo leen).
-    else if (pedido.telefono) pedido.instrucciones = [pedido.instrucciones, require('./telefono.cjs').notaLlamada(pedido.llamada.grupos, pedido.llamada.carpeta)].filter(Boolean).join('\n\n');
+    else if (pedido.telefono) pedido.instrucciones = [pedido.instrucciones, require('./telefono.cjs').notaLlamada(pedido.llamada.grupos, pedido.llamada.carpeta, pedido.tools)].filter(Boolean).join('\n\n');
     const avisar =(tipo, extra = {}) => rad.send('chat:evento', { id: pedido.id, tipo, ...extra });
     const control = new AbortController();
     activos.set(pedido.id, control);
@@ -1053,7 +1130,9 @@ function wire(rad, { llave }) {
         // un archivo, qué cambia) y se espera la respuesta. Un Stop la cierra.
         // (`quien`: { sub } si la pide un subagente, para que la tarjeta lo diga)
         // En un turno de llamada va sin «no preguntar más» y con plazo: vencida,
-        // se da por rechazada. Si la llamada es la del celu, ni se muestra.
+        // se da por rechazada. Si la llamada es la del celu, ni se muestra. Y
+        // ofrece «Allow for this call» si la política lo deja para esa tool,
+        // con la época de la llamada en que se mostró.
         confirm(name, args, callId, quien = null) {
           return esperarTarjeta({
             pendientes, signal: control.signal, callId, name, chat: pedido.chat, avisar,
@@ -1061,14 +1140,16 @@ function wire(rad, { llave }) {
               const vista = await herramientas.vistaPrevia(sesion.run, name, args);
               return { callId, name, label: String(name).startsWith('mcp_') ? '' : herramientas.argsDigest(name, args), args: recortar(args), vista, ...(quien?.sub ? { sub: quien.sub } : {}), ...(pedido.voz || mcp.pregunta(name) ? { sinConfiar: true } : {}) };
             },
-            ...(llamada ? { sinConfiar: true, plazoMs: plazoTarjeta, remota: llamadas.hayRemota } : {}),
+            ...(llamada ? { sinConfiar: true, plazoMs: plazoTarjeta, remota: llamadas.hayRemota, ofrecerLlamada: true, epoca: epocaLlamada } : {}),
           });
         },
       };
       // La regla de la tarjeta de una llamada va montada sobre la de siempre
-      // (reglaDeLlamada): las que actúan las decide la política, y ni el modo
-      // automático ni «no preguntar más» las saltean.
-      if (llamada) opcionesSesion.confirma = reglaDeLlamada(opcionesSesion.confirma, { carpeta: llamada.carpeta });
+      // (reglaDeLlamada): las que actúan las decide la política con los niveles
+      // de Settings (la foto del turno y lo vigente: el más cauto) y lo
+      // aprobado «for this call» en este chat, consultados en cada tool, y ni
+      // el modo automático ni «no preguntar más» las saltean.
+      if (llamada) opcionesSesion.confirma = reglaDeLlamada(opcionesSesion.confirma, { carpeta: llamada.carpeta, actuar: llamada.actuar, confiados: () => aprobadosLlamada.get(pedido.chat), vigente: () => llamadas.paraElTurno().actuar });
       sesion = herramientas.crearSesion(opcionesSesion);
       // ¿este modelo acepta imágenes? Lo usa la foto de browser_read
       sesion.run.ve = ve;
@@ -1263,4 +1344,4 @@ function wire(rad, { llave }) {
 }
 
 // (esperarTarjeta y reglaDeLlamada, sueltas para tools/test-blackcode-tools-loop.mjs)
-module.exports = { wire, esperarTarjeta, reglaDeLlamada, PLAZO_TARJETA_MS };
+module.exports = { wire, esperarTarjeta, contestarTarjeta, reglaDeLlamada, PLAZO_TARJETA_MS };

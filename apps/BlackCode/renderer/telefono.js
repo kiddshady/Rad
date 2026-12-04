@@ -9,15 +9,16 @@
 // manda por SSE para que ElevenLabs lo diga en voz alta. No cambia lo que hay en
 // pantalla.
 //
-// Un turno de la llamada corre con las tools de lectura y, si Fran prendió
-// alguno en Settings › Calls, con las de esos grupos («Let phone act»: lo
-// decide el proceso principal desde _telefono, nunca este lado; ver
+// Un turno de la llamada corre con las tools de lectura y, si Fran dejó alguno
+// en «Ask» o «Allow» en Settings › Calls, con las de esos grupos («Let phone
+// act»: lo decide el proceso principal desde _telefono, nunca este lado; ver
 // main/tools/llamada-politica.cjs). Lo dicho en voz alta no aprueba nada: lo
 // que pide permiso sale como la tarjeta de siempre, que se abre acá encima de
 // la vista que sea (aunque ese chat no se esté viendo), trae la ventana al
-// frente y se anuncia por la llamada. Si nadie contesta en 20 s, el proceso
-// principal la da por rechazada y la cierra. Si la llamada viene del celu, ni
-// se abre: se rechaza allá.
+// frente y, la primera del turno, se anuncia por la llamada. La tarjeta puede
+// ofrecer «Allow for this call» (ver abrirPermiso en tools.js). Si nadie
+// contesta en 20 s, el proceso principal la da por rechazada y la cierra. Si
+// la llamada viene del celu, ni se abre: se rechaza allá.
 //
 // Si del otro lado dejan de escuchar (le hablaron encima): con una tarjeta
 // esperando, o si en el turno corrió o corre una tool que actúa, se frena
@@ -30,16 +31,9 @@ import { abrirPermiso } from './tools.js';
 
 const cola = [];            // turnos que esperan (el chat todavía contestaba el anterior)
 let mandando = false;
-const enCurso = new Map();  // chat → { turno, enviado: Map(mensaje → largo), ultimo, dijo, final, relleno, hablo }
+const enCurso = new Map();  // chat → { turno, enviado: Map(mensaje → largo), ultimo, dijo, final, hablo, avisoPermiso }
 const porTurno = new Map(); // turno → chat
 const NO_PUDE = 'No pude contestarte eso.';
-// Lo que se dice cuando el agente arranca una tool sin haber dicho nada. Sin
-// esto la llamada queda muda: ElevenLabs espera la primera palabra 4 s, lo
-// vuelve a pedir y al tercer intento vacío corta la llamada («custom_llm
-// generation failed»). Pasó con Sonnet 5.5 el 30/11/2026: llamó a HomeDeck sin
-// decir nada, las luces cambiaron y la llamada se cayó. Va por código porque
-// la nota de la llamada ya se lo pide al modelo y no siempre lo hace.
-const UN_SEGUNDO = 'Dale, un segundo.';
 // Los emojis no se dicen: la voz los lee como puede (con GLM-5.3 Flash, «🔮»
 // salió como «Deep», 30/11/2026) y pegados a una oración demoran que
 // ElevenLabs la diga. La nota de la llamada ya le pide al modelo que no los
@@ -59,11 +53,15 @@ const SEGUIS_AHI = '¿Seguís ahí?';
 // Lo que se dice cuando aparece una tarjeta de permiso: quien habla no está
 // mirando la pantalla, y sin esto la llamada quedaba en «Ya casi.» hasta que
 // la tarjeta venciera. Mientras espera, el proceso principal cambia sus
-// frases de relleno por las del permiso (telefono:esperando).
+// frases de relleno por las del permiso (telefono:esperando). Se dice con la
+// PRIMERA tarjeta del turno nomás: con varias seguidas (mandar un WhatsApp
+// eran once) la frase se repetía en cada una, y quien habla ya sabe dónde
+// mirar (Fran, 04/12/2026). Las siguientes aparecen calladas; si tardan, el
+// relleno del permiso de los 6 s sigue igual.
 const TE_DEJE_EL_PERMISO = 'Te dejé el permiso en la pantalla.';
 
-// Las tools que actúan (las de los cuatro grupos de Settings › Calls, estén
-// prendidos o no): con una de estas en el turno, hablarle encima frena todo.
+// Las tools que actúan (las de los cuatro grupos de Settings › Calls, en el
+// nivel que sea): con una de estas en el turno, hablarle encima frena todo.
 // Llegan en la vista de telefono:estado; hasta que lleguen, ninguna cuenta y
 // queda lo de antes (en el arranque no hay ningún turno de llamada en curso).
 let actuarTools = new Set();
@@ -74,7 +72,8 @@ const tomarVista = (v) => { if (v && Array.isArray(v.actuarTools)) actuarTools =
 const tarjetas = new Map();
 /** El callId de la tarjeta de llamada abierta en ese chat, o null (para el humo). */
 export const tarjetaDeLlamada = (chatId) => tarjetas.get(chatId)?.callId ?? null;
-const FINES = new Set(['allow', 'deny', 'timeout']);
+// (cómo terminó, para llamadas-tiempos.jsonl: 'call' es «Allow for this call»)
+const FINES = new Set(['allow', 'call', 'deny', 'timeout']);
 
 const elAgente = (id) => datos.agente(id) ?? datos.listaAgentes()[0];
 const tramo = (turno, texto) => window.rad.invoke('telefono:tramo', { turno, texto }).catch(() => {});
@@ -104,7 +103,8 @@ function abrirTarjeta(chatId, pide) {
   window.rad.invoke('telefono:al-frente', {}).catch(() => {});
   if (!t.turno) return;
   marca(t.turno, 'permiso');
-  decir(e, TE_DEJE_EL_PERMISO);
+  // (solo la primera del turno: ver TE_DEJE_EL_PERMISO)
+  if (!e.avisoPermiso) { e.avisoPermiso = true; decir(e, TE_DEJE_EL_PERMISO); }
   esperando(t.turno, true);
 }
 
@@ -134,11 +134,19 @@ async function atender() {
   mandando = true;
   let mando = false;
   try {
-    enCurso.set(c.id, { turno: t.id, enviado: new Map(), ultimo: null, dijo: false, final: '', relleno: false, hablo: false });
+    enCurso.set(c.id, { turno: t.id, enviado: new Map(), ultimo: null, dijo: false, final: '', hablo: false, avisoPermiso: false });
     porTurno.set(t.id, c.id);
     marca(t.id, 'enviar');
     // (con el modelo de las llamadas, si se eligió uno: el mismo agente, otro motor)
-    mando = await datos.enviar(c.id, t.texto, null, { modo: 'auto', telefono: true, modelo: t.modelo ? { proveedor: t.proveedor || 'anthropic', modelo: t.modelo } : null });
+    const otro = t.modelo ? { proveedor: t.proveedor || 'anthropic', modelo: t.modelo } : null;
+    // El modelo con el que sale de verdad, para su línea de
+    // llamadas-tiempos.jsonl: el de «Model during calls» si hay uno (y su
+    // proveedor lo tiene), si no el del agente. Hasta la 1.43.0 main anotaba
+    // solo el primero, y Fran, que usa el del agente, tuvo todas las líneas
+    // vacías (04/12/2026). Sale antes que el turno: main los recibe en orden.
+    const sale = datos.modeloDelTurno(c.id, otro);
+    if (sale) window.rad.invoke('telefono:modelo', { turno: t.id, proveedor: sale.proveedor, modelo: sale.modelo }).catch(() => {});
+    mando = await datos.enviar(c.id, t.texto, null, { modo: 'auto', telefono: true, modelo: otro });
   } catch { mando = false; } finally { mandando = false; }
   if (!mando) { enCurso.delete(c.id); porTurno.delete(t.id); fin(t.id, { texto: NO_PUDE }); }
   if (cola.length) atender();
@@ -216,12 +224,18 @@ export function montarTelefono() {
     if (!e.hablo) { e.hablo = true; marca(e.turno, 'texto'); }
     tramo(e.turno, nuevo);
   });
-  // El agente arrancó una tool: la llamada no puede quedar callada mientras corre.
-  // Si ya dijo algo, esa frase se cierra con un espacio: ElevenLabs no dice una
-  // oración hasta ver qué viene después del punto, y lo que dijo antes de la
-  // tool («Dale, apago todas.») salía recién con el resultado. Si no dijo nada,
-  // se dice UN_SEGUNDO (una sola vez por turno). Colgar no cuenta: ahí lo que
-  // queda es la despedida, y el fin del turno ya la cierra.
+  // El agente arrancó una tool. Si ya dijo algo, esa frase se cierra con un
+  // espacio: ElevenLabs no dice una oración hasta ver qué viene después del
+  // punto, y lo que dijo antes de la tool («Dale, apago todas.») salía recién
+  // con el resultado. Colgar no cuenta: ahí lo que queda es la despedida, y el
+  // fin del turno ya la cierra.
+  // Si no dijo nada, acá no se dice nada. Hasta la 1.43.0 salía «Dale, un
+  // segundo.» en el mismo instante en que arrancaba la tool, aunque tardara
+  // menos de medio segundo: Fran pidió apagar las luces y oyó la muletilla con
+  // las luces ya apagadas («a veces es mejor un buen silencio», 04/12/2026).
+  // Que la llamada no quede muda lo asegura el vigía del proceso principal
+  // (main/telefono.cjs): a los 6 s sin texto nuevo dice algo, antes de que
+  // ElevenLabs dé el intento por fallado a los 8.
   datos.on('tool-pedida', ({ chat, tool }) => {
     const e = enCurso.get(chat);
     if (!e) return;
@@ -232,13 +246,7 @@ export function montarTelefono() {
     // colgar, así que no hace falta nada más», que se oyó antes del corte
     // (03/12/2026). Si colgó sin decir nada, la despedida de después sí va.
     if (tool === 'hang_up') { if (e.dijo && e.ultimo) e.colgoTras = e.ultimo; return; }
-    if (!e.dijo) {
-      if (e.relleno) return;
-      e.relleno = true;
-      e.final = `${UN_SEGUNDO} `;
-      marca(e.turno, 'relleno');
-      tramo(e.turno, e.final);
-    } else if (!/\s$/.test(e.final)) {
+    if (e.dijo && !/\s$/.test(e.final)) {
       const cierre = /[.!?…:;]$/.test(e.final) ? ' ' : '. ';
       e.final += cierre;
       tramo(e.turno, cierre);

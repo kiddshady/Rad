@@ -85,12 +85,15 @@ function activeToolNames(run) {
   //     preguntar: las de uno con «preguntar» las saca chat.cjs al armar la
   //     sesión, como en una tarea.
   //   - Las que actúan, por grupo (notas, archivos, comandos, escritorio):
-  //     solo las de los grupos que Fran prendió en Settings › Calls
-  //     (`run.telefono.actuar`, que chat.cjs lee de `_telefono` en el proceso
-  //     principal, nunca del pedido de la interfaz). De fábrica, todos
-  //     apagados, y con todo apagado la lista es EXACTAMENTE la de antes de la
-  //     etapa 3. Si corren solas o con tarjeta lo decide chat.cjs con
-  //     pideTarjeta, de la misma tabla.
+  //     solo las de los grupos que Fran NO dejó en 'off' en Settings › Calls
+  //     (`run.telefono.actuar`, los niveles 'off' | 'ask' | 'allow', que
+  //     chat.cjs lee de `_telefono` en el proceso principal, nunca del pedido
+  //     de la interfaz). 'ask' y 'allow' ofrecen lo mismo: el nivel decide la
+  //     tarjeta, no la lista, y así la lista no cambia en medio de una llamada
+  //     por un «Allow for this call». De fábrica, todos en 'off', y con todo
+  //     en 'off' la lista es EXACTAMENTE la de antes de la etapa 3. Si corren
+  //     solas o con tarjeta lo decide chat.cjs con pideTarjeta, de la misma
+  //     tabla.
   //   - Nunca: schedule, delegate, generate_image, canvas y screen_capture.
   //   - Lo que nadie clasificó NO se ofrece: una tool nueva queda afuera de las
   //     llamadas hasta que alguien la ponga en la tabla (y el test de la

@@ -163,25 +163,43 @@ const AGENTE_EL = 'agent_prueba0123456789';
   base.setReservada(datosApp);
   const w = telefono.wire(x.rad, { cifrar, descifrar, taller: true, electron: x.electron });
   await pausa(50);
-  const TODO_APAGADO = { notas: false, archivos: false, comandos: false, escritorio: false };
+  // (1.44.0: niveles 'off' | 'ask' | 'allow' por grupo; notas, 'off' | 'allow')
+  const TODO_APAGADO = { notas: 'off', archivos: 'off', comandos: 'off', escritorio: 'off' };
   const deFabrica = path.join(x.dir, 'Documentos', 'blackcode-space');
   const v0 = x.invocar('telefono:estado');
-  ok('vista: de fábrica, todo apagado', JSON.stringify(v0.actuar) === JSON.stringify(TODO_APAGADO), JSON.stringify(v0.actuar));
+  ok('vista: de fábrica, todo en off', JSON.stringify(v0.actuar) === JSON.stringify(TODO_APAGADO), JSON.stringify(v0.actuar));
   ok('vista: la carpeta efectiva de fábrica es Documentos\\blackcode-space', v0.carpeta === deFabrica, v0.carpeta);
   ok('vista: trae todas las tools que actúan, prendidas o no', JSON.stringify(v0.actuarTools) === JSON.stringify(politica.todas()) && v0.actuarTools.includes('fs_write') && v0.actuarTools.includes('shell_exec') && v0.actuarTools.length === 20, JSON.stringify(v0.actuarTools));
-  // un documento viejo, con el booleano de antes: no prende nada
+  ok('vista: trae las que preguntan siempre (una copia, no la lista congelada)', JSON.stringify(v0.siemprePide) === JSON.stringify(['fs_delete', 'browser_upload']) && !Object.isFrozen(v0.siemprePide), JSON.stringify(v0.siemprePide));
+  // un documento viejo, con el booleano suelto de antes de la 1.43.0: no prende nada
   x.docs.set('_telefono', { ...x.docs.get('_telefono'), actuar: true });
-  ok('vista: un `actuar: true` viejo no prende nada', JSON.stringify(x.invocar('telefono:estado').actuar) === JSON.stringify(TODO_APAGADO));
+  ok('vista: un `actuar: true` suelto no prende nada', JSON.stringify(x.invocar('telefono:estado').actuar) === JSON.stringify(TODO_APAGADO));
+  // lo guardado por la 1.43.0 (booleanos por grupo): true se lee 'ask' ('allow' en notas), false 'off'
+  x.docs.set('_telefono', { ...x.docs.get('_telefono'), actuar: { notas: true, archivos: true, comandos: false } });
+  const migrado = { notas: 'allow', archivos: 'ask', comandos: 'off', escritorio: 'off' };
+  ok('vista: los booleanos de la 1.43.0 se leen como niveles', JSON.stringify(x.invocar('telefono:estado').actuar) === JSON.stringify(migrado), JSON.stringify(x.invocar('telefono:estado').actuar));
+  ok('paraElTurno: los booleanos de la 1.43.0 llegan como niveles', JSON.stringify(w.paraElTurno().actuar) === JSON.stringify(migrado), JSON.stringify(w.paraElTurno().actuar));
+  // …y al guardar cualquier cosa quedan escritos como niveles
+  await x.invocar('telefono:guardar', { actuar: {} });
+  ok('guardar: lo de la 1.43.0 queda escrito con niveles', JSON.stringify(x.docs.get('_telefono').actuar) === JSON.stringify(migrado), JSON.stringify(x.docs.get('_telefono').actuar));
+  x.docs.set('_telefono', { ...x.docs.get('_telefono'), actuar: { ...TODO_APAGADO } });
   // de a un grupo
-  const g1 = await x.invocar('telefono:guardar', { actuar: { archivos: true } });
-  ok('guardar: un grupo', g1.ok === true && g1.actuar.archivos === true && !g1.actuar.notas && !g1.actuar.comandos && !g1.actuar.escritorio, JSON.stringify(g1.actuar));
-  ok('guardar: queda en _telefono como los cuatro booleanos', JSON.stringify(x.docs.get('_telefono').actuar) === JSON.stringify({ ...TODO_APAGADO, archivos: true }), JSON.stringify(x.docs.get('_telefono').actuar));
-  const g2 = await x.invocar('telefono:guardar', { actuar: { comandos: true } });
-  ok('guardar: parcial, los demás grupos quedan como estaban', g2.actuar.archivos === true && g2.actuar.comandos === true, JSON.stringify(g2.actuar));
-  const g3 = await x.invocar('telefono:guardar', { actuar: { archivos: 'false', notas: 'true', escritorio: 1, otro: true } });
-  ok('guardar: solo cuentan booleanos de verdad y los cuatro grupos', JSON.stringify(g3.actuar) === JSON.stringify({ ...TODO_APAGADO, archivos: true, comandos: true }) && !('otro' in x.docs.get('_telefono').actuar), JSON.stringify(x.docs.get('_telefono').actuar));
-  await x.invocar('telefono:guardar', { actuar: { comandos: false } });
-  ok('guardar: avisa a la interfaz con los grupos', x.enviados.filter(([c]) => c === 'telefono:estado').at(-1)?.[1]?.actuar?.comandos === false && x.enviados.filter(([c]) => c === 'telefono:estado').at(-1)?.[1]?.actuar?.archivos === true);
+  const g1 = await x.invocar('telefono:guardar', { actuar: { archivos: 'ask' } });
+  ok('guardar: un grupo', g1.ok === true && JSON.stringify(g1.actuar) === JSON.stringify({ ...TODO_APAGADO, archivos: 'ask' }), JSON.stringify(g1.actuar));
+  ok('guardar: queda en _telefono con los cuatro niveles', JSON.stringify(x.docs.get('_telefono').actuar) === JSON.stringify({ ...TODO_APAGADO, archivos: 'ask' }), JSON.stringify(x.docs.get('_telefono').actuar));
+  const g2 = await x.invocar('telefono:guardar', { actuar: { comandos: 'allow' } });
+  ok('guardar: parcial, los demás grupos quedan como estaban', JSON.stringify(g2.actuar) === JSON.stringify({ ...TODO_APAGADO, archivos: 'ask', comandos: 'allow' }), JSON.stringify(g2.actuar));
+  const g3 = await x.invocar('telefono:guardar', { actuar: { notas: 'ask' } });
+  ok('guardar: ask en notas se guarda como allow', g3.actuar.notas === 'allow' && x.docs.get('_telefono').actuar.notas === 'allow', JSON.stringify(x.docs.get('_telefono').actuar));
+  const g4 = await x.invocar('telefono:guardar', { actuar: { archivos: true, comandos: false, notas: 'false', escritorio: 1, otro: 'allow' } });
+  ok('guardar: un booleano, un texto que no es un nivel o un grupo que no existe se ignoran', JSON.stringify(g4.actuar) === JSON.stringify({ notas: 'allow', archivos: 'ask', comandos: 'allow', escritorio: 'off' }) && !('otro' in x.docs.get('_telefono').actuar), JSON.stringify(x.docs.get('_telefono').actuar));
+  const g5 = await x.invocar('telefono:guardar', { actuar: { archivos: 'ALLOW', escritorio: ' ask', comandos: null } });
+  ok('guardar: los niveles van exactos (ni mayúsculas ni espacios), y null no cambia nada', JSON.stringify(g5.actuar) === JSON.stringify({ notas: 'allow', archivos: 'ask', comandos: 'allow', escritorio: 'off' }), JSON.stringify(g5.actuar));
+  const heredado = Object.create({ escritorio: 'allow' });
+  const g6 = await x.invocar('telefono:guardar', { actuar: heredado });
+  ok('guardar: un nivel heredado de un prototipo no cuenta', g6.actuar.escritorio === 'off', JSON.stringify(g6.actuar));
+  await x.invocar('telefono:guardar', { actuar: { comandos: 'off', notas: 'off' } });
+  ok('guardar: avisa a la interfaz con los niveles', x.enviados.filter(([c]) => c === 'telefono:estado').at(-1)?.[1]?.actuar?.comandos === 'off' && x.enviados.filter(([c]) => c === 'telefono:estado').at(-1)?.[1]?.actuar?.archivos === 'ask');
   // la carpeta
   const otra = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-telwire-llamadas-'));
   const elegida = path.join(otra, 'llamadas');
@@ -209,10 +227,10 @@ const AGENTE_EL = 'agent_prueba0123456789';
   fs.writeFileSync(path.join(x.dir, 'un-archivo.txt'), 'x');
   for (const [nombre, c] of malas) {
     if (nombre === 'raíz de la unidad actual' && process.platform !== 'win32') continue;
-    const r = await x.invocar('telefono:guardar', { carpeta: c, actuar: { notas: true } });
-    ok(`carpeta ${nombre}: se rechaza con un texto en inglés, y no se guarda nada del cambio`, r.ok === false && /^[A-Z][\x20-\x7E’]+$/.test(r.error ?? '') && r.carpeta === elegida && x.docs.get('_telefono').carpeta === elegida && x.docs.get('_telefono').actuar.notas === false, JSON.stringify([r.ok, r.error, r.carpeta]));
+    const r = await x.invocar('telefono:guardar', { carpeta: c, actuar: { notas: 'allow' } });
+    ok(`carpeta ${nombre}: se rechaza con un texto en inglés, y no se guarda nada del cambio`, r.ok === false && /^[A-Z][\x20-\x7E’]+$/.test(r.error ?? '') && r.carpeta === elegida && x.docs.get('_telefono').carpeta === elegida && x.docs.get('_telefono').actuar.notas === 'off', JSON.stringify([r.ok, r.error, r.carpeta]));
   }
-  ok('paraElTurno: los grupos y la carpeta efectiva, leídos del main', JSON.stringify(w.paraElTurno()) === JSON.stringify({ actuar: { ...TODO_APAGADO, archivos: true }, carpeta: elegida, remota: false }), JSON.stringify(w.paraElTurno()));
+  ok('paraElTurno: los grupos y la carpeta efectiva, leídos del main', JSON.stringify(w.paraElTurno()) === JSON.stringify({ actuar: { ...TODO_APAGADO, archivos: 'ask' }, carpeta: elegida, remota: false }), JSON.stringify(w.paraElTurno()));
   // una carpeta guardada que dejó de valer (el documento tocado a mano) vuelve a la de fábrica
   x.docs.set('_telefono', { ...x.docs.get('_telefono'), carpeta: path.join(datosApp, 'x') });
   ok('carpeta: una guardada que no vale cuenta como la de fábrica', x.invocar('telefono:estado').carpeta === deFabrica && w.paraElTurno().carpeta === deFabrica);
@@ -235,6 +253,91 @@ const AGENTE_EL = 'agent_prueba0123456789';
   base.setReservada(null);
   await w.tel.parar();
   fs.rmSync(otra, { recursive: true, force: true });
+  fs.rmSync(x.dir, { recursive: true, force: true });
+}
+// ---------- 1.44.0: el modelo de cada turno y el fin de una llamada ----------
+// `telefono:modelo`: la interfaz dice con qué modelo sale el turno de verdad,
+// y es el que queda en llamadas-tiempos.jsonl (con el del agente quedaba
+// vacío). alCerrarLlamada: chat.cjs olvida ahí lo aprobado con «Allow for this
+// call», así que tiene que sonar por TODOS los caminos en que una llamada
+// termina, y un oyente que tira no puede callar a los demás.
+{
+  const x = armar();
+  const w = telefono.wire(x.rad, { cifrar, descifrar, taller: true, voz: { enLlamada() {} }, electron: x.electron });
+  await pausa(50);
+  const { llave } = await x.invocar('telefono:simular', { que: 'prender' });
+
+  // el modelo del turno
+  const ses = await x.invocar('telefono:simular', { que: 'abrir', conversacion: 'conv_modelo', agente: 'zac' });
+  const pedido = x.invocar('telefono:simular', { que: 'pedir', llave, conversacion: ses.conversacion, clave: ses.clave, charla: ['hola'] });
+  const turnoDe = () => x.enviados.filter(([c]) => c === 'telefono:turno').at(-1)?.[1];
+  const t0 = Date.now();
+  while (!turnoDe() && Date.now() - t0 < 3000) await pausa(10);
+  const turno = turnoDe();
+  ok('modelo: llegó un turno', typeof turno?.id === 'string', JSON.stringify(turno));
+  ok('modelo: sin «Model during calls», el turno nace sin modelo', turno?.modelo === '' && turno?.proveedor === '', JSON.stringify(turno));
+  ok('modelo: un salto de línea se ignora', x.invocar('telefono:modelo', { turno: turno?.id, modelo: 'deepseek\nv3', proveedor: 'venice' }) === false);
+  ok('modelo: sin proveedor se ignora', x.invocar('telefono:modelo', { turno: turno?.id, modelo: 'deepseek-v3.2' }) === false);
+  ok('modelo: sin nada no tira', x.invocar('telefono:modelo', null) === false && x.invocar('telefono:modelo') === false);
+  ok('modelo: un turno que no existe no hace nada', x.invocar('telefono:modelo', { turno: 't0-nada', modelo: 'a', proveedor: 'b' }) === false);
+  ok('modelo: el que sale de verdad se anota', x.invocar('telefono:modelo', { turno: turno?.id, modelo: 'deepseek-v3.2', proveedor: 'venice' }) === true);
+  x.invocar('telefono:fin', { turno: turno?.id, texto: 'Hola.' });
+  await pedido;
+  const archivo = path.join(x.dir, 'llamadas-tiempos.jsonl');
+  const t1 = Date.now();
+  while (!fs.existsSync(archivo) && Date.now() - t1 < 3000) await pausa(10);
+  await pausa(30);
+  const linea = JSON.parse(fs.readFileSync(archivo, 'utf8').trim().split('\n').at(-1));
+  ok('modelo: la línea de llamadas-tiempos.jsonl lleva el modelo con que salió', linea.modelo === 'deepseek-v3.2' && linea.proveedor === 'venice', JSON.stringify(linea));
+
+  // alCerrarLlamada, por cada camino
+  const avisoAntes = console.warn;
+  console.warn = () => {};
+  let cierres = 0;
+  w.alCerrarLlamada(() => { throw new Error('oyente roto'); });
+  const soltar = w.alCerrarLlamada(() => { cierres++; });
+  ok('alCerrarLlamada: algo que no es una función no se registra (y no tira)', typeof w.alCerrarLlamada('no') === 'function');
+  const contar = async (nombre, hacer) => {
+    const antes = cierres;
+    await hacer();
+    await pausa(20);
+    ok(`alCerrarLlamada: ${nombre}`, cierres > antes, `${cierres - antes} avisos`);
+  };
+  // (la sesión del modelo, que sigue abierta, se cierra acá)
+  await contar('al cerrarse una sesión', () => x.invocar('telefono:simular', { que: 'cerrar', conversacion: 'conv_modelo' }));
+  await contar('al colgar una llamada de la PC', async () => {
+    const r = await x.invocar('llamada:empezar', { agente: 'zac', agenteEl: AGENTE_EL });
+    ok('alCerrarLlamada: la llamada de la PC arrancó', r.ok === true, JSON.stringify(r));
+    x.invocar('llamada:colgar');
+  });
+  await contar('al cortar la del celu', async () => {
+    const r = await x.invocar('llamada:remota', { agente: 'zac', agenteEl: AGENTE_EL });
+    x.invocar('llamada:remota-fin', r.conversacion);
+  });
+  await contar('al apagar la línea', async () => {
+    await x.invocar('telefono:simular', { que: 'abrir', conversacion: 'conv_apagar' });
+    await x.invocar('telefono:guardar', { activo: false });
+  });
+  await x.invocar('telefono:guardar', { activo: true });
+  // una que se reemplaza: el celu que quedó quieto, al llegar otra
+  await contar('al reemplazar una llamada del celu que quedó quieta', async () => {
+    await x.invocar('llamada:remota', { agente: 'zac', agenteEl: AGENTE_EL });
+    const ahoraReal = Date.now;
+    Date.now = () => ahoraReal() + 120e3;
+    try { await x.invocar('llamada:remota', { agente: 'zac', agenteEl: AGENTE_EL }); } finally { Date.now = ahoraReal; }
+  });
+  await contar('al salir de la app', async () => {
+    await x.invocar('telefono:simular', { que: 'abrir', conversacion: 'conv_salir' });
+    x.emitir('before-quit');
+  });
+  soltar();
+  const antes = cierres;
+  await x.invocar('telefono:guardar', { activo: true });
+  await x.invocar('telefono:simular', { que: 'abrir', conversacion: 'conv_suelto' });
+  await x.invocar('telefono:simular', { que: 'cerrar', conversacion: 'conv_suelto' });
+  ok('alCerrarLlamada: lo que devuelve deja de escuchar', cierres === antes, `${cierres - antes} avisos`);
+  console.warn = avisoAntes;
+  await w.tel.parar();
   fs.rmSync(x.dir, { recursive: true, force: true });
 }
 // al frente, de verdad: escondida en la bandeja, minimizada o detrás de otra
@@ -277,5 +380,5 @@ if (failures.length) {
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log(`test-blackcode-telefono-wire: ok (${hechas} comprobaciones: dos celus, Funnel según Calls y al salir, el atajo, la llave en el portapapeles, qué puede la llamada y su carpeta, y traer la ventana al frente)`);
+console.log(`test-blackcode-telefono-wire: ok (${hechas} comprobaciones: dos celus, Funnel según Calls y al salir, el atajo, la llave en el portapapeles, qué puede la llamada con sus niveles y su carpeta, el modelo de cada turno, el aviso del fin de una llamada, y traer la ventana al frente)`);
 process.exit(0);

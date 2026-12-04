@@ -35,6 +35,13 @@ const PATHS = {
   drive: "M22 12H2M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11zM6.5 16h.01",
   exchange: "M3 8h14M14 5l3 3-3 3M21 16H7M10 13l-3 3 3 3",
   delegate: "M12 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M12 8v3M12 11c-4 0-6 1.5-6 5M12 11c4 0 6 1.5 6 5M6 16a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M18 16a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5",
+  // hang_up: el tubo colgado. Es el MISMO dibujo que `colgar` de piezas.js (el
+  // del botón rojo de la llamada): su tubo girado 135° y bajado 0,81, pasado a
+  // esta grilla (×1,5) con cada punto ya calculado. No va el de piezas.js tal
+  // cual porque aquel es relleno, para leerse sobre el rojo, y en una fila de
+  // íconos de trazo quedaba una mancha. Antes la fila llevaba la llave
+  // genérica (Fran, 04/12/2026: pidió un teléfono).
+  colgar: "M20.38 16.5L22.18 14.7A2.1 2.1 0 0 0 22.08 11.62A14.4 14.4 0 0 0 1.92 11.62A2.1 2.1 0 0 0 1.82 14.7L3.62 16.5L7.55 14.91V12.15A10.73 10.73 0 0 1 16.45 12.15V14.91Z",
 };
 
 // El ícono AGRUPA: las tools de una misma familia comparten el suyo (los jobs
@@ -57,6 +64,7 @@ const DE_TOOL = {
   mcp: 'enchufe', delegate: 'delegate',
   remember: 'memoria', recall: 'memoria',
   generate_image: 'varita',
+  hang_up: 'colgar',
 };
 
 /** El nombre del ícono de una tool, o null si no tiene uno propio. */

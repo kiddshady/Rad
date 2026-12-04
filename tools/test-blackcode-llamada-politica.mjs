@@ -2,8 +2,11 @@
 // (apps/BlackCode/main/tools/llamada-politica.cjs) y de cómo la usa el motor
 // (activeToolNames y los rechazos de runTool en main/tools/motor.cjs): qué
 // tools se ofrecen con cada grupo, cuáles nunca, que ninguna quede sin
-// clasificar, y cuándo un fs_write corre sin tarjeta, sobre carpetas de
-// verdad en el temporal (con una junction que lleva afuera). Con node pelado:
+// clasificar, los niveles de cada grupo (off, ask, allow; y la lectura de los
+// booleanos de la 1.43.0), quién pide tarjeta en cada nivel y con el grupo
+// aprobado para la llamada, las dos que preguntan siempre, y cuándo un
+// fs_write corre sin tarjeta, sobre carpetas de verdad en el temporal (con
+// una junction que lleva afuera). Con node pelado:
 // no abre la app, no sale a la red ni llama a un modelo.
 // Uso: node tools/test-blackcode-llamada-politica.mjs
 
@@ -53,16 +56,44 @@ const LECTURA = motor.READ_ROUND_TOOLS;
   ok('todas() son las 20 de los cuatro grupos, y es una copia', P.todas().length === 20 && (P.todas().push('x'), P.todas().length === 20));
 }
 
-// ---------- 2. los interruptores: por defecto, negar ----------
+// ---------- 2. los niveles: por defecto, negar ----------
 {
-  const apagado = 'notas:false,archivos:false,comandos:false,escritorio:false';
+  const apagado = 'notas:off,archivos:off,comandos:off,escritorio:off';
   const ver = (a) => Object.entries(P.normalizar(a)).map(([k, v]) => `${k}:${v}`).join();
-  ok('false, null, undefined: todo apagado', ver(false) === apagado && ver(null) === apagado && ver(undefined) === apagado);
-  ok('un true suelto (la forma vieja) no prende nada', ver(true) === apagado);
-  ok('ni un texto, ni una lista, ni un 1', ver('true') === apagado && ver(['notas']) === apagado && ver({ notas: 1, archivos: 'true', comandos: 'yes' }) === apagado);
-  ok('solo un true explícito prende su grupo', ver({ comandos: true }) === 'notas:false,archivos:false,comandos:true,escritorio:false');
-  ok('lo que no es un grupo se ignora', !('otro' in P.normalizar({ otro: true })) && P.permitidas({ otro: true }).length === 0);
-  ok('permitidas, de los grupos prendidos', P.permitidas({ notas: true, escritorio: true }).join() === [...P.GRUPOS.notas, ...P.GRUPOS.escritorio].join() && P.permitidas(true).length === 0 && P.permitidas().length === 0);
+  ok('las constantes', P.NIVELES.join() === 'off,ask,allow' && P.SIEMPRE_PIDE.join() === 'fs_delete,browser_upload'
+    && Object.isFrozen(P.NIVELES) && Object.isFrozen(P.SIEMPRE_PIDE) && Object.isFrozen(P.ETIQUETAS) && Object.isFrozen(P.NIVELES_POR_GRUPO)
+    && P.NIVELES_POR_GRUPO.notas.join() === 'off,allow' && ['archivos', 'comandos', 'escritorio'].every((g) => P.NIVELES_POR_GRUPO[g].join() === 'off,ask,allow'));
+  ok('las etiquetas de la interfaz', JSON.stringify(P.ETIQUETAS) === JSON.stringify({ notas: 'Notes and memory', archivos: 'Files', comandos: 'Commands and code', escritorio: 'Browser and desktop' }));
+  ok('las dos que preguntan siempre son de un grupo de verdad', P.SIEMPRE_PIDE.every((n) => P.grupoDe(n) !== null));
+  ok('false, null, undefined: todo en off', ver(false) === apagado && ver(null) === apagado && ver(undefined) === apagado && ver({}) === apagado);
+  ok('un true suelto (la forma de antes de la 1.43.0) no prende nada', ver(true) === apagado);
+  ok('ni un texto, ni una lista, ni un 1', ver('true') === apagado && ver('allow') === apagado && ver(['notas']) === apagado && ver({ notas: 1, archivos: 'true', comandos: 'yes' }) === apagado);
+  ok('nivelDe, de a un grupo', P.nivelDe('comandos', 'allow') === 'allow' && P.nivelDe('comandos', 'ask') === 'ask' && P.nivelDe('notas', 'ask') === 'allow'
+    && P.nivelDe('archivos', true) === 'ask' && P.nivelDe('notas', true) === 'allow' && P.nivelDe('archivos', false) === 'off' && P.nivelDe('archivos', 'nope') === 'off' && P.nivelDe('archivos') === 'off');
+  // Lo guardado por la 1.43.0: un booleano por grupo.
+  ok('1.43.0: un true por grupo se lee ask (allow en notas)', ver({ notas: true, archivos: true, comandos: true, escritorio: true }) === 'notas:allow,archivos:ask,comandos:ask,escritorio:ask');
+  ok('1.43.0: un false por grupo se lee off', ver({ notas: false, archivos: false, comandos: true, escritorio: false }) === 'notas:off,archivos:off,comandos:ask,escritorio:off');
+  ok('los tres textos pasan tal cual', ver({ notas: 'off', archivos: 'ask', comandos: 'allow', escritorio: 'off' }) === 'notas:off,archivos:ask,comandos:allow,escritorio:off');
+  ok('ask en notas se lee allow (nunca preguntó)', P.normalizar({ notas: 'ask' }).notas === 'allow' && P.normalizar({ notas: 'allow' }).notas === 'allow');
+  ok('basura por grupo: off (mayúsculas, espacios, otro nivel, objetos, null)',
+    ver({ notas: 'ALLOW', archivos: ' ask', comandos: 'always', escritorio: { nivel: 'allow' } }) === apagado
+    && ver({ notas: null, archivos: 0, comandos: ['allow'], escritorio: 'on' }) === apagado);
+  ok('un grupo que falta: off', ver({ comandos: 'allow' }) === 'notas:off,archivos:off,comandos:allow,escritorio:off');
+  ok('normalizar dos veces da lo mismo', ['off', 'ask', 'allow'].every((n) => ver(P.normalizar({ notas: n, archivos: n, comandos: n, escritorio: n })) === ver({ notas: n, archivos: n, comandos: n, escritorio: n })));
+  ok('masCauto: el nivel más bajo de cada grupo, y lo que no se entiende es off', ver(P.masCauto({ notas: 'allow', archivos: 'allow', comandos: 'ask', escritorio: 'allow' }, { notas: 'allow', archivos: 'ask', comandos: 'allow', escritorio: 'off' })) === 'notas:allow,archivos:ask,comandos:ask,escritorio:off' && ver(P.masCauto({ archivos: 'allow' }, null)) === ver(null) && ver(P.masCauto(undefined, { archivos: 'allow' })) === ver(null) && ver(P.masCauto({ comandos: 'allow' }, { comandos: 'allow' })) === ver({ comandos: 'allow' }));
+  ok('lo que no es un grupo se ignora', !('otro' in P.normalizar({ otro: 'allow' })) && P.permitidas({ otro: true }).length === 0 && P.permitidas({ otro: 'allow' }).length === 0);
+  ok('permitidas, de los grupos que no están en off (ask y allow por igual)',
+    P.permitidas({ notas: 'allow', escritorio: 'ask' }).join() === [...P.GRUPOS.notas, ...P.GRUPOS.escritorio].join()
+    && P.permitidas({ notas: true, escritorio: true }).join() === [...P.GRUPOS.notas, ...P.GRUPOS.escritorio].join()
+    && P.permitidas({ archivos: 'off', comandos: 'allow' }).join() === P.GRUPOS.comandos.join()
+    && P.permitidas(true).length === 0 && P.permitidas().length === 0);
+  // El tropiezo de los niveles: 'off' es un texto no vacío, y un
+  // `if (actuar.comandos)` daría verdadero. prendido() es la pregunta bien hecha.
+  ok('prendido: off no, ask y allow sí', P.prendido({ comandos: 'off' }, 'comandos') === false && P.prendido({ comandos: 'ask' }, 'comandos') === true
+    && P.prendido({ comandos: 'allow' }, 'comandos') === true && P.prendido({ comandos: true }, 'comandos') === true && P.prendido({ comandos: false }, 'comandos') === false);
+  ok('un nivel heredado de un prototipo no cuenta', ver(Object.create({ comandos: 'allow', archivos: true })) === apagado);
+  ok('prendido: basura, un grupo que no existe o nada: no', P.prendido({ comandos: 'yes' }, 'comandos') === false && P.prendido({ otro: 'allow' }, 'otro') === false
+    && P.prendido(undefined, 'comandos') === false && P.prendido({ comandos: 'allow' }) === false && P.prendido({ toString: 'allow' }, 'toString') === false);
 }
 
 // ---------- 3. qué se ofrece en un turno de llamada (activeToolNames) ----------
@@ -89,7 +120,25 @@ const LECTURA = motor.READ_ROUND_TOOLS;
   ok('con todo prendido, las de «nunca» siguen afuera', !P.NUNCA.some((n) => prendido.includes(n)), P.NUNCA.filter((n) => prendido.includes(n)).join());
   ok('…y lo que nadie clasificó no se ofrece', !prendido.includes('tool_nueva') && !apagado.includes('tool_nueva'));
   ok('…y son lo de siempre más las veinte', ordenado(prendido) === ordenado([...deAntes, ...P.todas()]));
-  ok('solo las que el agente tiene prendidas', ordenado(motor.activeToolNames({ tools: ['fs_read', 'fs_write'], telefono: { actuar: { archivos: true, comandos: true } } })) === 'fs_read,fs_write');
+  // Con los niveles: 'ask' y 'allow' ofrecen lo mismo; 'off', nada.
+  for (const g of P.NOMBRES_GRUPOS) {
+    for (const nivel of P.NIVELES_POR_GRUPO[g]) {
+      const r = conActuar({ [g]: nivel });
+      const esperado = nivel === 'off' ? deAntes : [...deAntes, ...P.GRUPOS[g]];
+      ok(`activeToolNames con «${g}» en ${nivel}`, ordenado(r) === ordenado(esperado), ordenado(r));
+      ok(`seOfrece con «${g}» en ${nivel}`, P.GRUPOS[g].every((n) => P.seOfrece(n, { [g]: nivel }, LECTURA) === (nivel !== 'off')));
+    }
+  }
+  ok('ask en notas ofrece lo mismo que allow', ordenado(conActuar({ notas: 'ask' })) === ordenado(conActuar({ notas: 'allow' })));
+  ok('basura en un grupo no ofrece nada', ordenado(conActuar({ notas: 'yes', archivos: 'ALLOW', comandos: 1, escritorio: 'on' })) === ordenado(deAntes));
+  ok('seOfrece: las de lectura, colgar y MCP con todo en off; las de «nunca» y las sin clasificar, nunca',
+    P.seOfrece('fs_read', {}, LECTURA) && P.seOfrece('hang_up', {}, LECTURA) && P.seOfrece('mcp_casa_luz', {}, LECTURA)
+    && !P.NUNCA.some((n) => P.seOfrece(n, { notas: 'allow', archivos: 'allow', comandos: 'allow', escritorio: 'allow' }, LECTURA))
+    && !P.seOfrece('tool_nueva', { notas: 'allow', archivos: 'allow', comandos: 'allow', escritorio: 'allow' }, LECTURA));
+  const todoAllow = conActuar({ notas: 'allow', archivos: 'allow', comandos: 'allow', escritorio: 'allow' });
+  ok('con todo en allow, lo mismo que con todo prendido a la vieja', ordenado(todoAllow) === ordenado([...deAntes, ...P.todas()]));
+  ok('solo las que el agente tiene prendidas', ordenado(motor.activeToolNames({ tools: ['fs_read', 'fs_write'], telefono: { actuar: { archivos: true, comandos: true } } })) === 'fs_read,fs_write'
+    && ordenado(motor.activeToolNames({ tools: ['fs_read', 'fs_write', 'shell_exec'], telefono: { actuar: { archivos: 'allow', comandos: 'off' } } })) === 'fs_read,fs_write');
   ok('fuera de una llamada, colgar no está y el resto sí', !motor.activeToolNames({ tools: todas }).includes('hang_up') && motor.activeToolNames({ tools: todas }).includes('shell_exec'));
 }
 
@@ -158,6 +207,47 @@ try {
   ok('escritorio: siempre tarjeta', P.GRUPOS.escritorio.every((n) => P.pideTarjeta(n, { target: nuevo, url: 'https://example.com' }, { carpeta }) === true));
   ok('notas: nunca tarjeta', P.GRUPOS.notas.every((n) => P.pideTarjeta(n, { text: 'x' }, { carpeta }) === false && P.pideTarjeta(n, {}) === false));
   ok('una que no es de ningún grupo: tarjeta (por defecto, negar)', P.pideTarjeta('fs_read', { paths: [nuevo] }, { carpeta }) === true && P.pideTarjeta('tool_nueva', {}, { carpeta }) === true && P.pideTarjeta(undefined) === true);
+
+  // ---- los niveles y «Allow for this call» ----
+  // Argumentos de cada tool para probarla: un archivo nuevo adentro (donde 'ask'
+  // no pregunta en fs_write) y otro que ya existe (donde sí).
+  const existe = path.join(carpeta, 'existe.txt');
+  const argsDe = (p = existe) => ({ path: p, content: 'x', command: 'dir', target: p, url: 'https://example.com', paths: [p] });
+  const pide = (n, opciones, p) => P.pideTarjeta(n, argsDe(p), { carpeta, ...opciones });
+  const ACTUAN = [...P.GRUPOS.archivos, ...P.GRUPOS.comandos, ...P.GRUPOS.escritorio];
+  const COMUNES = ACTUAN.filter((n) => !P.SIEMPRE_PIDE.includes(n));
+  const nivel = (n) => ({ notas: n, archivos: n, comandos: n, escritorio: n });
+  const conjuntos = [new Set(['archivos', 'comandos', 'escritorio']), ['archivos', 'comandos', 'escritorio'], new Map([['archivos', 1], ['comandos', 1], ['escritorio', 1]])];
+
+  ok('ask: todo lo que actúa pide tarjeta (salvo crear adentro)', ACTUAN.every((n) => pide(n, { actuar: nivel('ask') }) === true), ACTUAN.filter((n) => pide(n, { actuar: nivel('ask') }) !== true).join());
+  ok('ask: crear adentro sigue sin tarjeta', pide('fs_write', { actuar: nivel('ask') }, path.join(carpeta, 'nuevo-ask.txt')) === false);
+  ok('ask: crear afuera pide', pide('fs_write', { actuar: nivel('ask') }, path.join(afuera, 'nuevo-ask.txt')) === true);
+  ok('sin actuar es ask (lo de la 1.43.0)', ACTUAN.every((n) => pide(n, {}) === pide(n, { actuar: nivel('ask') })) && pide('fs_write', { actuar: undefined }, path.join(carpeta, 'n-sin.txt')) === false);
+  ok('allow: corre sin tarjeta, adentro o afuera, pisando o editando', COMUNES.every((n) => pide(n, { actuar: nivel('allow') }) === false && pide(n, { actuar: nivel('allow') }, path.join(afuera, 'x.txt')) === false),
+    COMUNES.filter((n) => pide(n, { actuar: nivel('allow') }) !== false).join());
+  ok('allow es por grupo: comandos en allow no suelta a archivos en ask', pide('shell_exec', { actuar: { archivos: 'ask', comandos: 'allow' } }) === false && pide('fs_edit', { actuar: { archivos: 'ask', comandos: 'allow' } }) === true);
+  ok('un true de la 1.43.0 es ask, no allow', pide('shell_exec', { actuar: { comandos: true } }) === true && pide('fs_edit', { actuar: { archivos: true } }) === true);
+  ok('off: pide siempre, aunque cree adentro y aunque el grupo esté aprobado para la llamada (ni se ofrece: por defecto, negar)',
+    ACTUAN.every((n) => pide(n, { actuar: nivel('off') }) === true) && pide('fs_write', { actuar: nivel('off') }, path.join(carpeta, 'n-off.txt')) === true
+    && ACTUAN.every((n) => pide(n, { actuar: nivel('off'), confiados: conjuntos[0] }) === true));
+  ok('basura en el nivel es off: pide', pide('shell_exec', { actuar: { comandos: 'ALLOW' } }) === true && pide('shell_exec', { actuar: { comandos: 'yes' } }) === true);
+  for (const [i, confiados] of conjuntos.entries()) {
+    ok(`aprobado para la llamada (${['Set', 'lista', 'Map'][i]}): en ask corre sin tarjeta`, COMUNES.every((n) => pide(n, { actuar: nivel('ask'), confiados }) === false), COMUNES.filter((n) => pide(n, { actuar: nivel('ask'), confiados }) !== false).join());
+    ok(`…y sin actuar también (${['Set', 'lista', 'Map'][i]})`, COMUNES.every((n) => pide(n, { confiados }) === false));
+  }
+  ok('aprobado para la llamada es por grupo', pide('shell_exec', { actuar: nivel('ask'), confiados: new Set(['archivos']) }) === true && pide('fs_edit', { actuar: nivel('ask'), confiados: new Set(['archivos']) }) === false
+    && pide('browser_click', { actuar: nivel('ask'), confiados: ['comandos'] }) === true);
+  ok('confiados raros no aprueban nada', [new Set(), [], 'archivos', 'comandos', { archivos: true }, { has: () => 1 }, 7, null, { [Symbol.iterator]() { throw new Error('x'); } }, { has() { throw new Error('x'); } }]
+    .every((confiados) => pide('fs_edit', { actuar: nivel('ask'), confiados }) === true && pide('shell_exec', { actuar: nivel('ask'), confiados }) === true));
+  ok('SIEMPRE_PIDE pide en cualquier nivel', P.SIEMPRE_PIDE.every((n) => ['off', 'ask', 'allow'].every((v) => pide(n, { actuar: nivel(v) }) === true)));
+  ok('…y aunque el grupo esté aprobado para la llamada', P.SIEMPRE_PIDE.every((n) => conjuntos.every((confiados) => pide(n, { actuar: nivel('allow'), confiados }) === true && pide(n, { confiados }) === true)));
+  ok('…y fs_delete aunque sea de un archivo nuevo adentro', pide('fs_delete', { actuar: nivel('allow'), confiados: conjuntos[0] }, path.join(carpeta, 'n-borrar.txt')) === true);
+  ok('notas: nunca tarjeta, en cualquier nivel', P.GRUPOS.notas.every((n) => ['off', 'ask', 'allow'].every((v) => pide(n, { actuar: nivel(v) }) === false)));
+  ok('una sin grupo pide aunque todo esté en allow y aprobado', P.pideTarjeta('tool_nueva', {}, { carpeta, actuar: nivel('allow'), confiados: conjuntos[0] }) === true && P.pideTarjeta('fs_read', {}, { actuar: nivel('allow'), confiados: ['lectura'] }) === true);
+
+  // ---- ofreceLlamada ----
+  ok('ofreceLlamada: las de archivos, comandos y escritorio, menos las dos que preguntan siempre', COMUNES.every((n) => P.ofreceLlamada(n) === true) && P.SIEMPRE_PIDE.every((n) => P.ofreceLlamada(n) === false));
+  ok('ofreceLlamada: notas, lectura, colgar, MCP, nunca y sin clasificar, no', [...P.GRUPOS.notas, 'fs_read', 'hang_up', 'mcp_casa_luz', ...P.NUNCA, 'tool_nueva', '', undefined, null].every((n) => P.ofreceLlamada(n) === false));
   ok('pideTarjeta no crea nada en el disco', !fs.existsSync(nuevo) && !fs.existsSync(path.join(carpeta, 'a')));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -205,5 +295,5 @@ if (failures.length) {
   for (const f of failures) console.error('  ' + f);
   process.exit(1);
 }
-console.log(`test-blackcode-llamada-politica: ok (${hechas} comprobaciones: toda tool clasificada, los interruptores, qué se ofrece en una llamada, cuándo un archivo corre sin tarjeta y los rechazos de una llamada)`);
+console.log(`test-blackcode-llamada-politica: ok (${hechas} comprobaciones: toda tool clasificada, los niveles, qué se ofrece en una llamada, quién pide tarjeta en cada nivel y con el grupo aprobado para la llamada, cuándo un archivo corre sin tarjeta y los rechazos de una llamada)`);
 process.exit(0);

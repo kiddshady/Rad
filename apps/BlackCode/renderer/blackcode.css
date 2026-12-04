@@ -976,21 +976,77 @@
   .dm-carpeta-inicio-fila { display: flex; align-items: center; gap: var(--rad-space-3); min-width: 0; }
 
   /* Lo que el agente puede hacer en una llamada (Settings › Calls): cada
-     interruptor con su renglón debajo, que dice qué abre y cuándo pregunta.
-     El renglón arranca donde arranca el rótulo, no debajo de la pista: el
-     corrimiento es el ancho de la pista del núcleo (icon-size × 1,25 × 1,8)
-     más su gap. Prendido, el renglón se lee más fuerte: es lo que está
+     grupo con su rótulo, su control de niveles a la derecha (Off, Ask,
+     Allow; las notas, Off y Allow) y debajo un renglón que dice qué hace el
+     nivel elegido. Fuera de Off, el renglón se lee más fuerte: es lo que está
      abierto ahora. */
-  .dm-actua { display: grid; gap: var(--rad-space-3); }
-  .dm-actua-fila { display: grid; gap: var(--rad-space-1); justify-items: start; min-width: 0; }
+  .dm-actua { display: grid; gap: var(--rad-space-4); }
+  .dm-actua-fila {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--rad-space-3);
+    row-gap: var(--rad-space-1);
+    min-width: 0;
+  }
+  .dm-actua-rotulo { color: var(--rad-text-1); min-width: 0; }
   .dm-actua-pista {
+    grid-column: 1 / -1;
     margin: 0;
-    padding-inline-start: calc(var(--rad-icon-size) * 2.25 + var(--rad-space-2));
     font-size: var(--rad-text-s);
     color: var(--rad-text-3);
     transition: color var(--rad-dur-base) var(--rad-ease-in-out);
   }
-  .dm-actua-fila:has(> .rad-switch > input:checked) .dm-actua-pista { color: var(--rad-text-2); }
+  .dm-actua-fila:has(> .dm-actua-niveles:not([data-nivel='off'])) .dm-actua-pista { color: var(--rad-text-2); }
+  /* El control de niveles. El núcleo no trae uno; es el riel de los segmentos
+     del selector de modelos (.dm-selmod-orden), con una marca que se desliza
+     debajo del nivel elegido en vez de prender el fondo de cada botón: así se
+     ve el paso de un nivel al otro. Columnas iguales (1fr de un inline-grid =
+     el ancho del más largo), y la marca mide una: su translateX en % es su
+     propio ancho, así que --i la lleva al nivel i. */
+  .dm-actua-niveles {
+    position: relative;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 0;
+    padding: var(--rad-line-width);
+    border-radius: var(--rad-radius-m);
+    background: var(--rad-surface-0);
+    box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line);
+  }
+  .dm-actua-marca {
+    position: absolute;
+    inset-block: var(--rad-line-width);
+    inset-inline-start: var(--rad-line-width);
+    width: calc((100% - var(--rad-line-width) * 2) / var(--n, 3));
+    border-radius: calc(var(--rad-radius-m) - var(--rad-line-width));
+    background: var(--rad-tint-press);
+    box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong);
+    transform: translateX(calc(100% * var(--i, 0)));
+    transition: transform var(--rad-dur-base) var(--rad-ease-out);
+    pointer-events: none;
+  }
+  .dm-actua-nivel {
+    position: relative;
+    height: calc(var(--rad-control-height) - var(--rad-space-2) - var(--rad-line-width) * 2);
+    padding-inline: var(--rad-space-3);
+    border: 0;
+    border-radius: calc(var(--rad-radius-m) - var(--rad-line-width));
+    background: transparent;
+    color: var(--rad-text-3);
+    font: inherit;
+    font-size: var(--rad-text-s);
+    transition: color var(--rad-dur-fast) var(--rad-ease-out);
+  }
+  .dm-actua-nivel:hover { color: var(--rad-text-1); }
+  /* (sin negrita: cambiaría el ancho de las columnas y la marca saltaría) */
+  .dm-actua-nivel[aria-pressed='true'] { color: var(--rad-text-1); }
+  /* el foco propio, adentro del botón: el anillo del núcleo va afuera, y en
+     un riel de 1 px pisaría al vecino */
+  .dm-actua-nivel:focus-visible { outline: none; box-shadow: inset 0 0 0 calc(var(--rad-line-width) * 2) var(--rad-focus); }
+  /* (la primera vez que llega lo guardado, sin deslizar: ver ajustes.js) */
+  [data-quieto] .dm-actua-marca, [data-quieto] .dm-actua-nivel, [data-quieto] .dm-actua-pista { transition: none; }
 
   /* ---------- La voz ---------- */
   /* En Settings: el agente y el idioma van lado a lado; el estado de Whisper,
@@ -2450,6 +2506,8 @@
   .dm-permiso-ruta { font-size: var(--rad-text-xs); color: var(--rad-text-3); overflow-wrap: anywhere; user-select: text; }
   .dm-permiso-frase { color: var(--rad-text-2); }
   .dm-permiso-frase[data-tono='warning'] { color: var(--rad-warning); }
+  /* (en una llamada: a qué grupo alcanza «Allow for this call», justo encima de los botones) */
+  .dm-permiso-llamada { font-size: var(--rad-text-s); color: var(--rad-text-3); }
   .dm-permiso-args {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);

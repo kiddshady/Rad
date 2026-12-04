@@ -48,9 +48,17 @@
 //
 // Lo que guarda: `_telefono`, un documento reservado (la interfaz no lo lee):
 // { activo, llave (cifrada) }. Apagado de fábrica. Desde la etapa 3 (1.43.0)
-// también qué puede HACER el agente en una llamada: `actuar` (los cuatro
-// grupos de main/tools/llamada-politica.cjs, todos apagados de fábrica) y
-// `carpeta` (la de las llamadas; '' = <Documentos>\blackcode-space). Ver wire.
+// también qué puede HACER el agente en una llamada: `actuar` (el nivel de cada
+// uno de los cuatro grupos de main/tools/llamada-politica.cjs: 'off', 'ask' o
+// 'allow' desde la 1.44.0; todos 'off' de fábrica, y los booleanos de la
+// 1.43.0 se leen como 'ask' y 'off') y `carpeta` (la de las llamadas; '' =
+// <Documentos>\blackcode-space). Ver wire.
+//
+// Lo que la llamada dice sola, sin el modelo (1.44.0, después de las primeras
+// llamadas de verdad de Fran: «a veces es mejor un buen silencio»): NADA al
+// arrancar una tool (la frase de antes salía cuando la tool ya había
+// terminado), y el relleno del vigía solo cuando el turno lleva ESPERA_MS
+// callado, que es obligatorio (ver ESPERAS).
 //
 // `crear` es el servidor, sin Electron (tools/test-blackcode-telefono.mjs lo
 // prueba con node pelado contra main/telefono-simulado.cjs). `wire` lo une con
@@ -77,13 +85,29 @@ const TURNO_TOPE_MS = 10 * 60e3; // un turno que nunca terminó se cierra solo
 // habla en castellano: por eso no va en inglés como la interfaz.
 const NO_ATIENDE = 'Esta línea no atiende.';
 const NO_PUDE = 'No pude contestarte eso.';
-// Un turno que lleva ESPERA_MS sin decir nada dice una de estas (hasta tres por
-// turno). ElevenLabs da un intento por fallado si no le llega nada nuevo en su
+// Un turno que lleva ESPERA_MS sin decir nada dice una de estas, en orden, y
+// cuando se acaban sigue con las de ESPERAS_LARGAS. ElevenLabs da un intento por fallado si no le llega nada nuevo en su
 // plazo (`cascade_timeout_seconds`, 8 s desde el 30/11/2026), y al tercero corta
 // la llamada: con GLM-5.3 Flash pasó a mitad de una respuesta, 20 s pensando
-// después de leer una skill. Con esto nunca pasan 8 s callado.
+// después de leer una skill. Con esto nunca pasan 8 s callado. Es el ÚNICO
+// relleno de la llamada desde la 1.44.0: el de «Dale, un segundo.» al arrancar
+// cada tool (la interfaz) se fue, porque salía en el mismo milisegundo que la
+// tool y la tool tardaba 0–450 ms (Fran pidió apagar las luces y oyó «un
+// segundo» con las luces ya apagadas). Este solo habla tras 6 s de silencio.
 const ESPERA_MS = 6000;
 const ESPERAS = ['Sigo con esto.', 'Ya casi.', 'Un toque más.'];
+// Un turno que sigue callado después de esas tres no se queda mudo: alterna
+// estas dos cada ESPERA_MS hasta que el modelo hable o el turno termine. Hasta
+// la 1.43.0 el vigía se callaba tras la tercera y no se notaba, porque la
+// tarjeta de cada paso lo frenaba todo; con un grupo en «Allow» una cadena
+// larga de tools (abrir una página, leerla, escribir, apretar) corre de un
+// tirón sin que el modelo diga nada, y 8 s sin texto nuevo son un intento
+// fallado para ElevenLabs. Sin promesas («ya casi»): solo que sigue.
+const ESPERAS_LARGAS = ['Todavía estoy con esto.', 'Sigo con esto.'];
+// …salvo la primera de un turno que todavía no dijo NADA (ni el modelo ni un
+// relleno): arrancar con «Sigo con esto.» no tiene sentido si no se dijo con
+// qué. Después siguen las de ESPERAS desde el principio (ver vigilar).
+const ESPERA_PRIMERA = 'Dame un segundo.';
 // Mientras una tarjeta de permiso espera en la pantalla de la PC (la interfaz
 // lo avisa con `telefono:esperando`), el relleno es este y no «Ya casi.»: el
 // turno no está pensando, está esperando un clic, y decir «ya casi» a alguien
@@ -95,37 +119,62 @@ const ESPERAS_PERMISO = ['Cuando puedas, está en la pantalla.', 'Sigo esperando
 // pedazos porque el del medio cambia con lo que Fran prendió en Settings ›
 // Calls (ver notaLlamada); con todo apagado es EXACTAMENTE la nota de antes de
 // la etapa 3, y PHONE_NOTE la sigue exportando así (el humo y los tests la usan).
+// Desde la 1.44.0 la nota ya no le pide decir algo antes de una tool: le pide
+// lo contrario, que no anuncie («un momento», «a ver», «ya lo hago»), que
+// llame a la tool de una y hable después, con el resultado. Lo que decía antes
+// de la tool salía cuando la tool ya había corrido (las luces apagadas
+// mientras decía «un momento»), y los silencios largos los llena el vigía.
 const NOTA_ANTES = '[Voice call] The user is talking to you out loud in a live voice call: what they said was transcribed automatically (it may have small mistakes), and everything you write is read aloud by a text-to-speech voice as it arrives. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it: no markdown, no lists, no code, no URLs, no emoji; write numbers, units and abbreviations the way they are said. The tools of connected services (MCP servers, like the home controls) work as usual: use them when asked.';
 const NOTA_SOLO_LEE = 'Your other tools can only read in a call: you cannot change files or run commands on the PC. Do not bring that up on your own; only if the user asks for one of those, tell them it has to be done from BlackCode on the PC.';
-const NOTA_DESPUES = 'Before a tool that may take a while, say a few words, so the call is not silent. What you said in earlier turns of this call was based on the results you saw then: the record of earlier tools shows only the start of each result, and a detail missing from it is not a reason to doubt what you said. Do not take back or "correct" something you said earlier unless a new result in this turn contradicts it. When the user says goodbye or the conversation is over, call hang_up and say one short goodbye: only once, before or after calling it, not both.';
+const NOTA_DESPUES = 'Do not announce a tool (no "one moment", "let me see" or "I will do it now"): call it right away and speak after it, with the result in one short sentence. The call fills long silences on its own. What you said in earlier turns of this call was based on the results you saw then: the record of earlier tools shows only the start of each result, and a detail missing from it is not a reason to doubt what you said. Do not take back or "correct" something you said earlier unless a new result in this turn contradicts it. When the user says goodbye or the conversation is over, call hang_up and say one short goodbye: only once, before or after calling it, not both.';
 const PHONE_NOTE = [NOTA_ANTES, NOTA_SOLO_LEE, NOTA_DESPUES].join(' ');
 // Qué se le dice que puede cada grupo (en el orden de la política).
 const PUEDE = { notas: 'write notes and memories', archivos: 'create and change files', comandos: 'run commands and code', escritorio: 'open files and links, and use the browser' };
+// Las dos que muestran la tarjeta en cualquier nivel (SIEMPRE_PIDE), con el
+// grupo del que dependen: solo se nombran si ese grupo se ofrece y, cuando se
+// sabe qué tools tiene el agente, si tiene esa (nombrarle una tarjeta para algo
+// que no puede hacer lo invita a ofrecerlo).
+const SIEMPRE = [['archivos', 'fs_delete', 'moving a file to the Recycle Bin'], ['escritorio', 'browser_upload', 'uploading a file to a page']];
 /**
- * La nota de un turno de llamada, según los grupos que el agente puede usar de
- * verdad (`actuar`, los de llamada-politica.cjs) y la carpeta de las llamadas.
- * Corta a propósito: viaja entera en cada turno de la llamada. Lo que agrega
- * con algún grupo prendido son las reglas del plan del 04/12/2026, porque la
- * voz es un canal que se equivoca:
- *   - decir el nombre exacto antes de actuar (así Fran oye si entendió mal);
+ * La nota de un turno de llamada, según el nivel de cada grupo que el agente
+ * puede usar de verdad (`actuar`: los niveles de llamada-politica.cjs, 'off'
+ * para los que no tiene; un booleano viejo se lee como en normalizar) y la
+ * carpeta de las llamadas. Corta a propósito: viaja entera en cada turno de la
+ * llamada. Lo que agrega con algún grupo prendido son las reglas del plan del
+ * 04/12/2026, porque la voz es un canal que se equivoca:
  *   - no adivinar una ruta que se oyó (la transcripción cambia nombres):
  *     buscarla primero, leyendo la carpeta;
+ *   - decir el nombre exacto de lo que tocó (así Fran oye si entendió mal).
+ *     Hasta la 1.43.0 era ANTES de actuar; desde la 1.44.0 va con el
+ *     resultado, porque anunciar antes salía con la tool ya corrida;
  *   - lo nuevo va a la carpeta de las llamadas (ahí crear no pide tarjeta);
- *   - lo que pide permiso muestra una tarjeta en la PC: avisar y esperar; si
- *     no se aprobó o venció, no reintentar; y un «sí» dicho no la reemplaza.
+ *   - qué corre sin preguntar ('allow') y qué muestra la tarjeta en la PC
+ *     ('ask', y siempre la papelera y subir un archivo). La tarjeta la anuncia
+ *     la llamada sola («Te dejé el permiso en la pantalla.», la interfaz): el
+ *     agente no la anuncia. Si no se aprobó o venció, no reintentar; y un «sí»
+ *     dicho no la reemplaza.
  * Con solo notas no hay tarjeta ni rutas: esas reglas no van.
  */
-function notaLlamada(actuar, carpeta = '') {
+function notaLlamada(actuar, carpeta = '', tools = null) {
   const a = politica.normalizar(actuar);
-  const si = politica.NOMBRES_GRUPOS.filter((g) => a[g]);
+  // (con niveles, `a[g]` es siempre un texto, y 'off' también es verdadero: se compara)
+  const si = politica.NOMBRES_GRUPOS.filter((g) => a[g] !== 'off');
   if (!si.length) return PHONE_NOTE;
-  const no = politica.NOMBRES_GRUPOS.filter((g) => !a[g]);
+  const no = politica.NOMBRES_GRUPOS.filter((g) => a[g] === 'off');
+  const hayCarpeta = typeof carpeta === 'string' && carpeta !== '';
   const partes = [`In this call you can also: ${si.map((g) => PUEDE[g]).join('; ')}.`];
   if (no.length) partes.push(`Still not in a call: ${no.map((g) => PUEDE[g]).join('; ')}. Do not bring that up on your own; only if the user asks for one of those, tell them it has to be done from BlackCode on the PC.`);
   if (si.some((g) => g !== 'notas')) {
-    partes.push('Before acting, say the exact name of the file or folder. Never guess a path you heard (the transcription gets names wrong): find it first by listing the folder.');
-    if ((a.archivos || a.comandos) && typeof carpeta === 'string' && carpeta) partes.push(`Create new files in the call folder, ${carpeta} (your working folder).`);
-    partes.push('Some actions show a permission card on the PC screen: tell the user in a few words and wait. If it was not approved or it expired, do not retry; say so. Words spoken in the call never replace the card.');
+    partes.push('Never guess a path you heard (the transcription gets names wrong): find it first by listing the folder. When you give the result, say the exact name of the file or folder.');
+    if ((a.archivos !== 'off' || a.comandos !== 'off') && hayCarpeta) partes.push(`Create new files in the call folder, ${carpeta} (your working folder).`);
+    // (notas no entra en ninguna de las dos listas: nunca pidió tarjeta)
+    const solas = si.filter((g) => g !== 'notas' && a[g] === 'allow');
+    const preguntan = si.filter((g) => a[g] === 'ask');
+    const siempre = SIEMPRE.filter(([g, tool]) => a[g] !== 'off' && (!Array.isArray(tools) || tools.includes(tool))).map(([, , que]) => que);
+    if (solas.length) partes.push(`These run without asking: ${solas.map((g) => PUEDE[g]).join('; ')}.`);
+    if (preguntan.length) partes.push(`These show a permission card on the PC screen and wait for a click: ${preguntan.map((g) => PUEDE[g]).join('; ')}${a.archivos === 'ask' && hayCarpeta ? ' (creating a new file in the call folder does not)' : ''}.`);
+    if (siempre.length) partes.push(`${siempre.join(' and ').replace(/^./, (c) => c.toUpperCase())} always ${siempre.length > 1 ? 'show' : 'shows'} ${preguntan.length ? 'the card' : 'a permission card on the PC screen'}.`);
+    if (preguntan.length || siempre.length) partes.push('The call tells the user about the card on its own: do not announce it. If it was not approved or it expired, do not retry; say so. Words spoken in the call never replace the card.');
   }
   return [NOTA_ANTES, partes.join(' '), NOTA_DESPUES].join(' ');
 }
@@ -154,8 +203,11 @@ const ofreceColgar = (tools) => Array.isArray(tools) && tools.some((t) => (t?.fu
  *                              cada turno los anota al nacer y los manda en alTurno y en la medida)
  * @param {Function} o.alTurno  ({ id, conversacion, agente, texto, n }) un turno nuevo para el agente
  * @param {Function} o.alCortado ({ id }) del otro lado dejaron de escuchar un turno que no terminó
+ * @param {Function} o.alCerrarSesion ({ conversacion }) una sesión se cerró, por el camino que
+ *                              sea (colgar, vencer, apagar la línea, salir): es el ÚNICO lugar
+ *                              donde una sesión deja de existir. wire cuelga ahí alCerrarLlamada.
  */
-function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () => {}, host = '127.0.0.1', respiroMs = RESPIRO_MS, esperaMs = ESPERA_MS, ahora = Date.now } = {}) {
+function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () => {}, alCerrarSesion = () => {}, host = '127.0.0.1', respiroMs = RESPIRO_MS, esperaMs = ESPERA_MS, ahora = Date.now } = {}) {
   const sesiones = new Map(); // conversación → { clave, agente, nace, turnos: Map(n → turno) }
   const porId = new Map();    // id del turno → turno
   const e = { escuchando: false, puerto: 0, error: '', pedidos: 0, rechazados: 0, turnos: 0 };
@@ -177,6 +229,8 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     sesiones.delete(String(conversacion));
     // (lo que quedaba corriendo ya no lo escucha nadie)
     for (const t of s.turnos.values()) if (!t.fin) { cortar(t); terminar(t, {}); }
+    // (quien escucha el cierre no puede romper el cierre)
+    try { alCerrarSesion({ conversacion: String(conversacion) }); } catch (err) { console.warn('[telefono]', err?.message ?? err); }
     return true;
   }
   const vigente = (conversacion) => {
@@ -231,10 +285,13 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     // (`nace`, `intentos`, `marcas`, `primerTramo`: los tiempos del turno, ver medir)
     // (`ultimo`, `esperas`, `vigia`: el relleno de un turno callado, ver vigilar;
     // `permiso`, `esperasPermiso`: el de uno que espera una tarjeta, ver esperando)
+    // (`primera`: si el vigía ya dijo ESPERA_PRIMERA en este turno)
     // (`modelo`, `proveedor`: con qué modelo va el turno, para comparar modelos en
-    // la medida; se anotan al nacer, así la medida y la interfaz dicen lo mismo)
+    // la medida. Al nacer, el de «Model during calls» (o '' si no hay uno); la
+    // interfaz, al mandar el turno al chat, dice con cuál sale de verdad
+    // (anotarModelo): hasta la 1.43.0 quedaban vacíos con el modelo del agente)
     const c = config() ?? {};
-    const t = { id: `t${++serie}-${nuevaClave().slice(0, 6)}`, conversacion, n, texto, tramos: [], fin: null, oyentes: new Set(), cortado: false, reloj: null, respiro: null, nace: ahora(), intentos: 1, marcas: [], primerTramo: null, ultimo: ahora(), esperas: 0, vigia: null, permiso: false, esperasPermiso: 0, modelo: typeof c.modelo === 'string' ? c.modelo : '', proveedor: typeof c.proveedor === 'string' ? c.proveedor : '' };
+    const t = { id: `t${++serie}-${nuevaClave().slice(0, 6)}`, conversacion, n, texto, tramos: [], fin: null, oyentes: new Set(), cortado: false, reloj: null, respiro: null, nace: ahora(), intentos: 1, marcas: [], primerTramo: null, ultimo: ahora(), esperas: 0, primera: false, vigia: null, permiso: false, esperasPermiso: 0, modelo: typeof c.modelo === 'string' ? c.modelo : '', proveedor: typeof c.proveedor === 'string' ? c.proveedor : '' };
     s.turnos.set(n, t);
     porId.set(t.id, t);
     t.reloj = setTimeout(() => { if (!t.fin) { decir1(t, NO_PUDE); terminar(t, {}); } }, TURNO_TOPE_MS);
@@ -255,23 +312,37 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
   // puntos suspensivos antes, para que no se pegue. Uno cortado no rellena.
   // Mientras espera una tarjeta de permiso, las frases son las del permiso, con
   // su propio contador: no gastan las de ESPERAS, que siguen después.
+  // Si el turno todavía no dijo NADA, la primera es ESPERA_PRIMERA, y después
+  // siguen las de ESPERAS desde la primera (el índice es lo dicho menos esa).
+  // Las del permiso son tres y se terminan: la tarjeta vence a los 20 s y ahí
+  // vuelven las comunes. Las comunes NO se terminan: pasadas las de ESPERAS
+  // alterna las de ESPERAS_LARGAS mientras el turno siga vivo y callado, para
+  // que nunca pasen los 8 s de ElevenLabs sin texto nuevo.
   function vigilar(t) {
     if (t.fin || t.cortado) { clearInterval(t.vigia); return; }
-    const lista = t.permiso ? ESPERAS_PERMISO : ESPERAS;
-    const cuenta = t.permiso ? 'esperasPermiso' : 'esperas';
-    if (ahora() - t.ultimo < esperaMs || t[cuenta] >= lista.length) return;
+    if (ahora() - t.ultimo < esperaMs) return;
+    if (t.permiso && t.esperasPermiso >= ESPERAS_PERMISO.length) return;
     const antes = t.tramos.join('');
     const pegado = antes && !/[.!?…:;]\s*$/.test(antes);
-    const frase = lista[t[cuenta]++];
+    let frase;
+    if (!t.permiso && !antes.trim()) { frase = ESPERA_PRIMERA; t.primera = true; t.esperas++; }
+    else if (t.permiso) frase = ESPERAS_PERMISO[t.esperasPermiso++];
+    else {
+      const i = t.esperas++ - (t.primera ? 1 : 0);
+      frase = i < ESPERAS.length ? ESPERAS[i] : ESPERAS_LARGAS[(i - ESPERAS.length) % ESPERAS_LARGAS.length];
+    }
     marcar(t, 'espera');
     decir1(t, `${pegado ? '… ' : antes && !/\s$/.test(antes) ? ' ' : ''}${frase} `);
   }
   // Los tiempos de un turno, en ms desde que llegó el primer pedido de ElevenLabs:
   // sus reintentos, lo que marca la interfaz (cuándo salió al modelo, su primer
-  // texto, cada tool y su fin, el relleno) y el primer pedazo que se le mandó.
-  // Sin el texto de nadie: solo tiempos y nombres de tools. Con el modelo y el
-  // proveedor del turno ('' = el del agente), para comparar modelos con datos
-  // de llamadas reales (etapa 3: DeepSeek contra GLM 5.4 usando tools).
+  // texto, cada tool y su fin, cada tarjeta y cómo terminó: 'permiso-fin:call'
+  // es «Allow for this call»), los rellenos del vigía ('espera') y el primer
+  // pedazo que se le mandó. Desde la 1.44.0 no hay marca 'relleno': la frase al
+  // arrancar una tool se fue. Sin el texto de nadie: solo tiempos y nombres de
+  // tools. Con el modelo y el proveedor con que salió el turno (anotarModelo),
+  // para comparar modelos con datos de llamadas reales (etapa 3: DeepSeek
+  // contra GLM 5.4 usando tools).
   const marcar = (t, que) => { if (t.marcas.length < 200) t.marcas.push([String(que).slice(0, 80), ahora() - t.nace]); };
   function medir(t) {
     try {
@@ -407,6 +478,20 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     t.permiso = si;
     return true;
   }
+  /** Con qué modelo salió el turno de verdad (lo dice la interfaz justo antes
+   *  de mandarlo al chat: el de «Model during calls», o el del agente). Solo
+   *  para su línea de la medida; nada más lo usa. Solo textos de 1 a 120
+   *  caracteres sin saltos de línea ni otros caracteres de control (van a una
+   *  línea de un .jsonl); si no, no se toca nada. */
+  const textoCorto = (x) => typeof x === 'string' && x.length > 0 && x.length <= 120 && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(x);
+  function anotarModelo(id, datos) {
+    const { modelo, proveedor } = datos && typeof datos === 'object' ? datos : {};
+    const t = porId.get(String(id ?? ''));
+    if (!t || t.fin || !textoCorto(modelo) || !textoCorto(proveedor)) return false;
+    t.modelo = modelo;
+    t.proveedor = proveedor;
+    return true;
+  }
   /** El turno terminó (`colgar`: que ElevenLabs corte la llamada). */
   function fin(id, { colgar = false, texto = '' } = {}) {
     const t = porId.get(String(id ?? ''));
@@ -455,7 +540,7 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     return ultima;
   }
 
-  return { escuchar, parar, abrirSesion, cerrarSesion, actividad, tramo, marca, esperando, fin, estado: () => ({ ...e, sesiones: sesiones.size }) };
+  return { escuchar, parar, abrirSesion, cerrarSesion, actividad, tramo, marca, esperando, anotarModelo, fin, estado: () => ({ ...e, sesiones: sesiones.size }) };
 }
 
 // ---------- La app ----------
@@ -492,10 +577,14 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   const proveedorLlamada = () => { const p = leer().proveedorLlamada; return modeloLlamada() ? (typeof p === 'string' && PROVEEDOR.test(p) ? p : 'anthropic') : ''; };
 
   // ---------- Qué puede hacer el agente en una llamada (etapa 3) ----------
-  // Los cuatro grupos de Settings › Calls, todos apagados de fábrica: un
-  // documento viejo (sin `actuar`, o con el booleano de antes) no prende nada
-  // (ver normalizar en llamada-politica.cjs). chat.cjs los lee de ACÁ, en el
-  // proceso principal, para cada turno: nunca del pedido que manda la interfaz.
+  // El nivel de cada uno de los cuatro grupos de Settings › Calls ('off',
+  // 'ask' o 'allow'; notas, 'off' o 'allow'), todos 'off' de fábrica. Lo de la
+  // 1.43.0 eran booleanos: true se lee 'ask' ('allow' en notas) y false, 'off';
+  // un documento viejo sin `actuar`, con el `actuar: true` suelto de antes o con
+  // basura no prende nada (ver normalizar en llamada-politica.cjs). Se guarda
+  // ya con niveles la próxima vez que Settings cambia algo. chat.cjs los lee de
+  // ACÁ, en el proceso principal, para cada turno: nunca del pedido que manda
+  // la interfaz.
   const actuarLlamada = () => politica.normalizar(leer().actuar);
   // La carpeta de las llamadas: donde el agente crea lo nuevo sin tarjeta, y el
   // cwd de cada turno de llamada. De fábrica <Documentos>\blackcode-space (en
@@ -540,12 +629,28 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   // (una guardada que ya no vale, por un documento tocado a mano, vuelve a la de fábrica)
   const carpetaLlamadas = () => { const c = leer().carpeta; return typeof c === 'string' && c && !carpetaInvalida(c) ? path.resolve(c) : carpetaDeFabrica(); };
 
+  // Quien quiere enterarse de que una llamada terminó (alCerrarLlamada, abajo):
+  // chat.cjs olvida ahí lo aprobado con «Allow for this call». Se avisa desde
+  // el cierre de la sesión del endpoint, que es por donde pasan TODOS los
+  // finales: colgar desde la PC o desde el agente (terminarLlamada), el celu
+  // (terminarRemota: su «end», su tope o una que la reemplaza), una sesión
+  // vencida, apagar la línea (aplicar → parar) y salir de la app (parar). Un
+  // oyente que tira no corta a los demás.
+  const alCerrar = new Set();
+  const avisarCierre = () => {
+    for (const fn of [...alCerrar]) {
+      try { fn(); } catch (err) { console.warn('[telefono]', err?.message ?? err); }
+    }
+  };
+
   const tel = crear({
     // (con el modelo de las llamadas, si se eligió uno: Settings › Calls. El
-    // turno lo anota al nacer y lo manda en alTurno y en su medida)
+    // turno lo anota al nacer y lo manda en alTurno; el que sale de verdad lo
+    // dice la interfaz por `telefono:modelo`, para la medida)
     config: () => ({ llave: laLlave(), puerto: taller ? 0 : PUERTO, modelo: modeloLlamada(), proveedor: proveedorLlamada() }),
     alTurno: (t) => rad.send('telefono:turno', t),
     alCortado: (t) => rad.send('telefono:cortado', t),
+    alCerrarSesion: avisarCierre,
     // Los tiempos de cada turno, una línea JSON por turno, al lado de los datos
     // (solo tiempos y nombres de tools, sin nada de lo dicho). Pasado 1 MB, el
     // archivo viejo queda como .1 y se empieza otro.
@@ -618,11 +723,13 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
       hayLlaveEl: Boolean(taller ? LLAVE_EL_FALSA : llaveElevenlabs()),
       llamada: vistaLlamada(),
       atajo: taller ? (d.activo === true ? 'ok' : 'off') : atajoTomado ? 'ok' : atajoOcupado ? 'ocupado' : 'off',
-      // (lo que el agente puede hacer en una llamada: los grupos, la carpeta
-      // EFECTIVA y todas las tools que actúan, prendidas o no, para Settings)
+      // (lo que el agente puede hacer en una llamada: el nivel de cada grupo,
+      // ya normalizado, la carpeta EFECTIVA, todas las tools que actúan,
+      // prendidas o no, y las que preguntan siempre, para Settings)
       actuar: actuarLlamada(),
       carpeta: carpetaLlamadas(),
       actuarTools: politica.todas(),
+      siemprePide: [...politica.SIEMPRE_PIDE],
     };
   };
   const avisar = () => rad.send('telefono:estado', vista());
@@ -666,6 +773,9 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   rad.handle('telefono:fin', (x) => tel.fin(x?.turno, { colgar: x?.colgar === true, texto: typeof x?.texto === 'string' ? x.texto : '' }));
   // (la interfaz avisa cuando una tarjeta de permiso de ese turno se abre y se cierra: cambia el relleno)
   rad.handle('telefono:esperando', (x) => tel.esperando(x?.turno, x?.permiso === true));
+  // (la interfaz dice con qué modelo sale el turno de verdad: solo para su línea
+  // de llamadas-tiempos.jsonl, ver anotarModelo; no decide nada más)
+  rad.handle('telefono:modelo', (x) => tel.anotarModelo(x?.turno, { modelo: x?.modelo, proveedor: x?.proveedor }));
   // Una tarjeta de permiso apareció en medio de una llamada: la ventana viene
   // al frente para que Fran la vea, esté escondida en la bandeja (show),
   // minimizada (restore) o detrás de otra (moveTop). En el humo no se toca la
@@ -701,11 +811,18 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
       d.modeloLlamada = c.modeloLlamada;
       d.proveedorLlamada = c.modeloLlamada ? prov : '';
     }
-    // Los grupos, de a uno: solo cambian los que vienen, y solo con un booleano
-    // de verdad (un 'true' de texto no prende nada).
+    // Los grupos, de a uno: solo cambian los que vienen, y solo con uno de los
+    // tres niveles en texto ('off', 'ask', 'allow'). Un booleano ya no cuenta
+    // (la interfaz nueva manda textos, y un true no dice si es 'ask' o
+    // 'allow'), ni un texto que no es un nivel. 'ask' en notas se guarda
+    // 'allow' (nivelDe). Lo que ya estaba guardado con booleanos pasa a
+    // niveles al guardar cualquier cambio.
     if (c.actuar && typeof c.actuar === 'object' && !Array.isArray(c.actuar)) {
       const a = politica.normalizar(d.actuar);
-      for (const g of politica.NOMBRES_GRUPOS) if (typeof c.actuar[g] === 'boolean') a[g] = c.actuar[g];
+      for (const g of politica.NOMBRES_GRUPOS) {
+        const v = Object.hasOwn(c.actuar, g) ? c.actuar[g] : undefined;
+        if (typeof v === 'string' && politica.NIVELES.includes(v)) a[g] = politica.nivelDe(g, v);
+      }
       d.actuar = a;
     }
     // La carpeta de las llamadas ('' vuelve a la de fábrica). Una que no vale
@@ -921,13 +1038,22 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
     for (const ms of [5000, 20000]) setTimeout(() => { asegurarFunnel().catch(() => {}); }, ms).unref?.();
   });
   // Lo que chat.cjs lee al armar cada turno de llamada (en el proceso
-  // principal, de `_telefono`): los grupos prendidos, la carpeta efectiva, y si
-  // la llamada en curso es la del celu (ahí no hay pantalla para la tarjeta:
-  // se rechaza de entrada). PC y celu no pueden estar en llamada a la vez (ver
-  // llamada:empezar y llamada:remota), así que «hay una del celu» alcanza.
+  // principal, de `_telefono`): el nivel de cada grupo, la carpeta efectiva, y
+  // si la llamada en curso es la del celu (ahí no hay pantalla para la
+  // tarjeta: lo que la pide se rechaza de entrada; lo que está en 'allow'
+  // corre). PC y celu no pueden estar en llamada a la vez (ver llamada:empezar
+  // y llamada:remota), así que «hay una del celu» alcanza.
   const hayRemota = () => Boolean(remota);
   const paraElTurno = () => ({ actuar: actuarLlamada(), carpeta: carpetaLlamadas(), remota: hayRemota() });
-  return { tel, vista, agenteDeVoz, paraElTurno, hayRemota };
+  // alCerrarLlamada(fn): fn (sin argumentos) se llama cada vez que una llamada
+  // termina o su sesión se cierra, por el camino que sea (ver avisarCierre).
+  // Devuelve con qué dejar de escuchar.
+  const alCerrarLlamada = (fn) => {
+    if (typeof fn !== 'function') return () => {};
+    alCerrar.add(fn);
+    return () => alCerrar.delete(fn);
+  };
+  return { tel, vista, agenteDeVoz, paraElTurno, hayRemota, alCerrarLlamada };
 }
 
-module.exports = { crear, wire, igual, notaLlamada, PHONE_NOTE, ESPERAS, ESPERAS_PERMISO, NO_ATIENDE, NO_PUDE, DOC, PUERTO, RESPIRO_MS };
+module.exports = { crear, wire, igual, notaLlamada, PHONE_NOTE, ESPERAS, ESPERAS_LARGAS, ESPERA_PRIMERA, ESPERAS_PERMISO, NO_ATIENDE, NO_PUDE, DOC, PUERTO, RESPIRO_MS };

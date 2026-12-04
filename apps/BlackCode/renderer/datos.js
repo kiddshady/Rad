@@ -71,8 +71,8 @@ const porPedido = new Map();  // id del pedido -> id del chat
 // proveedor), 'mensajes' { chat }, 'texto' { chat, mensaje } (llegó un pedazo),
 // 'respuesta' { chat } (empezó, piensa o terminó), 'confirmar' { chat, callId?,
 // fin? } (una tool pide permiso, o dejó de pedirlo; `fin` dice cómo dejó de
-// pedirlo: 'allow', 'deny', 'timeout' o 'turno', si el turno terminó con la
-// tarjeta abierta), 'tool-pedida' { chat, tool }, 'tool-hecha' { chat, tool,
+// pedirlo: 'allow', 'call' («Allow for this call», en una llamada), 'deny',
+// 'timeout' o 'turno', si el turno terminó con la tarjeta abierta), 'tool-pedida' { chat, tool }, 'tool-hecha' { chat, tool,
 // estado } y 'ajustes'.
 const oyentes = new Map();
 export function on(tipo, fn) {
@@ -706,14 +706,18 @@ export function hilo(chatId) {
 export const respondiendo = (chatId) => respuestas.has(chatId);
 /** La tool que está pidiendo permiso en ese chat, o null: { callId, name, label, args, vista }. */
 export const confirmacion = (chatId) => respuestas.get(chatId)?.confirmacion ?? null;
-/** La respuesta a la tarjeta. `confiar`: no preguntar más por ESA tool en este chat. */
-export function confirmar(chatId, permitir, confiar = false) {
+/** La respuesta a la tarjeta. `confiar`: no preguntar más por ESA tool en este
+ *  chat. `porLlamada`: «Allow for this call», que aprueba y deja de preguntar
+ *  por todo el grupo de la tool hasta que la llamada termina; solo cuenta con
+ *  una tarjeta que lo ofrecía, y el proceso principal lo vuelve a comprobar. */
+export function confirmar(chatId, permitir, confiar = false, porLlamada = false) {
   const r = respuestas.get(chatId);
   if (!r?.confirmacion) return;
   const { callId } = r.confirmacion;
+  const llamada = permitir === true && porLlamada === true && Boolean(r.confirmacion.porLlamada);
   r.confirmacion = null;
-  window.rad.invoke('chat:confirmar', { callId, permitir: permitir === true, confiar: confiar === true, chat: chatId });
-  avisar('confirmar', { chat: chatId, callId, fin: permitir === true ? 'allow' : 'deny' });
+  window.rad.invoke('chat:confirmar', { callId, permitir: permitir === true, confiar: confiar === true, porLlamada: llamada, chat: chatId });
+  avisar('confirmar', { chat: chatId, callId, fin: llamada ? 'call' : permitir === true ? 'allow' : 'deny' });
 }
 export const pensando = (chatId) => respuestas.get(chatId)?.pensando ?? false;
 export const algunoRespondiendo = () => respuestas.size > 0;
@@ -762,6 +766,20 @@ export const historialDe = (mensajes) => mensajes.filter(viaja).map(alViaje);
  *  si Venice lo declara. */
 export const modeloVe = (prov, id) => prov === 'anthropic' || modelosDe(prov).find((m) => m.id === id)?.vision === true;
 
+/** Con qué modelo sale de verdad un turno de ese chat: { proveedor, modelo }.
+ *  `otro` es el de «Model during calls» ({ proveedor, modelo } o null): va si
+ *  su proveedor lo tiene en la lista; si no, el del agente del chat. null si
+ *  el chat o su agente ya no existen. Es la regla de enviar(), y la usa
+ *  telefono.js para anotar el modelo de cada turno en llamadas-tiempos.jsonl
+ *  (hasta la 1.43.0 se anotaba solo el de «Model during calls», y con el del
+ *  agente la línea quedaba vacía). */
+export function modeloDelTurno(chatId, otro = null) {
+  const suyo = agente(chat(chatId)?.agente);
+  if (!suyo) return null;
+  if (otro?.modelo && modelosDe(otro.proveedor).some((m) => m.id === otro.modelo)) return { proveedor: otro.proveedor, modelo: otro.modelo };
+  return { proveedor: suyo.proveedor, modelo: suyo.modelo };
+}
+
 /** Manda un mensaje y abre la respuesta. Devuelve si lo mandó. `adjuntos`
  *  es { imagenes: [dataUrl], archivos: [{ name, size, content }] }: con
  *  adjuntos, el texto puede faltar. */
@@ -773,7 +791,8 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
   if (!c || (!limpio && !imagenes.length && !archivos.length) || respuestas.has(chatId)) return false;
   const suyoA = agente(c.agente);
   // (una llamada puede ir con otro modelo, el de Settings › Calls: el mismo agente, otro motor)
-  const a = otroModelo?.modelo && modelosDe(otroModelo.proveedor).some((m) => m.id === otroModelo.modelo) ? { ...suyoA, proveedor: otroModelo.proveedor, modelo: otroModelo.modelo } : suyoA;
+  const elegido = modeloDelTurno(chatId, otroModelo);
+  const a = elegido && (elegido.proveedor !== suyoA.proveedor || elegido.modelo !== suyoA.modelo) ? { ...suyoA, ...elegido } : suyoA;
   // (mientras se abre su documento, un borrador que está mandando su primer mensaje ya no se descarta)
   // (hasta que el turno queda anotado en `respuestas`, más abajo)
   enviando.add(chatId);
@@ -911,7 +930,10 @@ function alLlegar(ev) {
     // (`plazoMs`: la de un turno de llamada vence sola, y `desde` dice cuándo
     // llegó, por si la tarjeta quiere mostrar cuánto le queda)
     const plazoMs = Number.isFinite(ev.plazoMs) && ev.plazoMs > 0 ? ev.plazoMs : null;
-    r.confirmacion = { callId: ev.callId, name: ev.name, label: ev.label, args: ev.args ?? {}, vista: ev.vista ?? null, sub: ev.sub ?? null, sinConfiar: ev.sinConfiar === true, ...(plazoMs ? { plazoMs, desde: Date.now() } : {}) };
+    // (`porLlamada` { grupo, etiqueta }: la tarjeta de una llamada ofrece
+    // «Allow for this call» para ese grupo; si no vino, no lo ofrece)
+    const porLlamada = ev.porLlamada && typeof ev.porLlamada.grupo === 'string' && typeof ev.porLlamada.etiqueta === 'string' ? { grupo: ev.porLlamada.grupo, etiqueta: ev.porLlamada.etiqueta } : null;
+    r.confirmacion = { callId: ev.callId, name: ev.name, label: ev.label, args: ev.args ?? {}, vista: ev.vista ?? null, sub: ev.sub ?? null, sinConfiar: ev.sinConfiar === true, ...(plazoMs ? { plazoMs, desde: Date.now() } : {}), ...(porLlamada ? { porLlamada } : {}) };
     avisar('confirmar', { chat: chatId, callId: ev.callId });
   } else if (ev.tipo === 'confirmar-fin') {
     // El proceso principal dejó de esperar esa tarjeta (en una llamada, a los

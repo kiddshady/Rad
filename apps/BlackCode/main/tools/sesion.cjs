@@ -76,7 +76,8 @@ function entorno(run) {
  *   tarea            { actuar }: corre sin nadie mirando (ver motor.cjs)
  *
  * Y la de un turno de una LLAMADA de voz (chat.cjs, main/telefono.cjs):
- *   telefono         { actuar }: los cuatro grupos que Fran prendió en
+ *   telefono         { actuar }: el nivel de cada uno de los cuatro grupos
+ *                    ('off' | 'ask' | 'allow'), el que Fran dejó en
  *                    Settings › Calls (ver llamada-politica.cjs y motor.cjs)
  */
 function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confirm, subagente = null, callPrefix = null, cwd = null, tarea = null, telefono = null }) {
@@ -86,8 +87,9 @@ function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confir
     ac,
     ...(subagente ? { subagent: subagente } : {}),
     ...(tarea ? { tarea: { actuar: tarea.actuar === true } } : {}),
-    // (el objeto de los grupos, ya normalizado: un `=== true` acá lo aplastaba
-    // a false y ningún grupo se prendía nunca; un true suelto de antes = todo apagado)
+    // (el objeto de los niveles, ya normalizado: un `=== true` acá lo aplastaba
+    // a false y ningún grupo se prendía nunca; un true suelto de antes = todo en
+    // 'off', y los booleanos por grupo de la 1.43.0 se leen 'ask' / 'off')
     ...(telefono ? { telefono: { actuar: politica.normalizar(telefono.actuar) } } : {}),
     ...(callPrefix ? { callPrefix } : {}),
     ...(typeof cwd === 'string' ? { cwd } : {}),

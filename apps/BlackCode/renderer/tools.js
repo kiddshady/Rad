@@ -236,15 +236,26 @@ export function abrirPermiso(chatId, pide) {
     args.append(h('dt', '', {}, k), h('dd', 'rad-mono', {}, typeof v === 'string' ? v : JSON.stringify(v)));
   }
   const vista = vistaDe(pide.vista);
+  // En una llamada, «Allow for this call»: aprueba esta tool y deja de
+  // preguntar por TODO su grupo hasta que la llamada termina (Fran,
+  // 04/12/2026: en una llamada aprobó 15 tarjetas de 15, y 11 eran clics y
+  // tipeos del navegador para mandar un solo WhatsApp). Va solo si el proceso
+  // principal la ofrece (`porLlamada`): mandar a la papelera y subir un
+  // archivo preguntan siempre, y las notas nunca preguntan. Lo aprobado vive
+  // en la memoria del proceso principal y se olvida al cortar.
+  const porLlamada = pide.porLlamada && typeof pide.porLlamada.etiqueta === 'string' ? pide.porLlamada : null;
   const cuerpo = h('div', 'dm-permiso', {},
     h('p', 'dm-permiso-que', pide.sub ? { 'data-sub': String(pide.sub) } : {}, pide.sub ? (pide.sub === true ? 'A subagent wants to run ' : `Subagent ${pide.sub} wants to run `) : 'The agent wants to run ', h('strong', 'rad-mono', {}, pide.name), pide.label ? ' on ' : '.', pide.label ? h('strong', '', {}, pide.label) : null, pide.label ? '.' : null),
     vista,
     // con un diff a la vista, los argumentos crudos repiten lo mismo en feo
     pide.vista?.mode === 'diff' || pide.vista?.mode === 'new' || pide.vista?.mode === 'tarea' ? null : (args.childElementCount ? args : null),
-    // (sin la casilla cuando no vale: un turno de voz sin «Let voice act» y
-    // un servidor MCP que pregunta siempre preguntan igual, ver chat.cjs)
+    // (sin la casilla cuando no vale: un turno de voz sin «Let voice act», un
+    // servidor MCP que pregunta siempre y un turno de llamada, que tiene su
+    // «Allow for this call», preguntan igual; ver chat.cjs)
     // (vale para ESTA tool, no para el chat entero: 1.40.0)
-    pide.sinConfiar ? null : h('label', 'rad-check dm-permiso-confiar', {}, confiar, h('span', 'rad-check-box'), h('span', '', {}, 'Don’t ask again for ', h('span', 'rad-mono', {}, pide.name), ' in this chat')));
+    pide.sinConfiar ? null : h('label', 'rad-check dm-permiso-confiar', {}, confiar, h('span', 'rad-check-box'), h('span', '', {}, 'Don’t ask again for ', h('span', 'rad-mono', {}, pide.name), ' in this chat')),
+    // (justo encima de los botones: a qué alcanza «Allow for this call»)
+    porLlamada ? h('p', 'dm-permiso-llamada', { 'data-estado': 'permiso-llamada', 'data-grupo': String(porLlamada.grupo ?? '') }, `Stops asking for ${porLlamada.etiqueta} until this call ends.`) : null);
   wireControls(cuerpo);
 
   let porLaApp = false;
@@ -253,10 +264,14 @@ export function abrirPermiso(chatId, pide) {
     body: cuerpo,
     actions: [
       { id: 'no', label: 'Decline' },
+      // (entre los dos: el primario, con el foco, sigue siendo «Allow», que aprueba solo esta)
+      ...(porLlamada ? [{ id: 'llamada', label: 'Allow for this call' }] : []),
       { id: 'si', label: 'Allow', variant: 'primary' },
     ],
   });
   modal.el.dataset.permiso = pide.callId;
-  modal.closed.then((r) => { if (!porLaApp) datos.confirmar(chatId, r === 'si', r === 'si' && confiar.checked); });
+  // (el núcleo no marca los botones de un modal: este se busca por su lugar, el del medio)
+  if (porLlamada) modal.el.querySelectorAll('.rad-modal-actions > .rad-button')[1]?.setAttribute('data-accion', 'permiso-llamada');
+  modal.closed.then((r) => { if (!porLaApp) datos.confirmar(chatId, r === 'si' || r === 'llamada', r === 'si' && confiar.checked, r === 'llamada'); });
   return { callId: pide.callId, cerrar() { porLaApp = true; modal.close(); } };
 }

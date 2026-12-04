@@ -189,11 +189,15 @@ const dormir = (ms, signal) => new Promise((resolve) => {
 // ronda por cada grupo separado por «;;») a través de la sesión de verdad, o
 // sea por el mismo despachador, la misma tarjeta y los mismos chips que un
 // modelo real. Después cuenta lo que pasó. Sin ese renglón, conversa.
+// «TOOLS-QUIET:» es lo mismo sin el «Round N: …» de antes de cada ronda: un
+// modelo que llama a la tool sin decir nada primero (lo que la nota de una
+// llamada le pide desde la 1.44.0). Sirve para ver qué hace la app cuando la
+// tool arranca con el turno todavía callado.
 function guion(pedido) {
   const ultimo = pedido.mensajes.at(-1)?.texto ?? '';
-  const m = ultimo.match(/^TOOLS:\s*(.+)$/m);
+  const m = ultimo.match(/^TOOLS(-QUIET)?:\s*(.+)$/m);
   if (!m) return null;
-  try { return m[1].split(';;').map((r) => JSON.parse(r)); } catch { return null; }
+  try { return Object.assign(m[2].split(';;').map((r) => JSON.parse(r)), { callado: Boolean(m[1]) }); } catch { return null; }
 }
 
 async function conTools(pedido, { signal, onTexto, onPensando, sesion }) {
@@ -207,7 +211,7 @@ async function conTools(pedido, { signal, onTexto, onPensando, sesion }) {
   let ultimoJob = '';
   for (const [n, llamadas] of rondas.entries()) {
     if (signal.aborted || sesion.esFinal()) break;
-    await escribir(`Round ${n + 1}: running ${llamadas.length} call${llamadas.length === 1 ? '' : 's'}.`);
+    if (!rondas.callado) await escribir(`Round ${n + 1}: running ${llamadas.length} call${llamadas.length === 1 ? '' : 's'}.`);
     for (const c of llamadas) {
       // «$JOB» en un argumento es el id del último job que arrancó: un modelo
       // de verdad lo leería del resultado de job_start

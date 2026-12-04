@@ -328,9 +328,11 @@ preguntar más en este chat» vale también para ellas.
 Y `schedule` cuando crea o borra una tarea: pregunta **siempre**, y ahí «no
 preguntar más en este chat» no cuenta (ver «Las tareas programadas»).
 
-En una llamada de voz la regla es otra, y más estricta: lo que actúa lo decide
-`main/tools/llamada-politica.cjs`, la tarjeta va sin «no preguntar más» y vence
-a los 20 s, y una llamada del celu no muestra ninguna (ver «La llamada de voz»).
+En una llamada de voz la regla es otra: lo que actúa lo decide
+`main/tools/llamada-politica.cjs` con el nivel de cada grupo (Off, Ask o
+Allow), la tarjeta va sin «no preguntar más» pero con «Allow for this call»
+(que vale para todo el grupo hasta que la llamada termina), vence a los 20 s,
+y una llamada del celu no muestra ninguna (ver «La llamada de voz»).
 
 **No hay más rejas que esa.** No hay límite de carpetas ni filtro de comandos:
 una tool puede leer o escribir cualquier ruta que pueda el usuario de Windows y
@@ -966,25 +968,53 @@ está en `Documents\BlackCode-mockups\zac-telefono.md`. Desde la 1.29.0 están
 las etapas 1 y 2: el endpoint, la llamada por WebSocket desde el proceso
 principal (`main/llamada.cjs`), Funnel (`main/funnel.cjs`), la tarjeta «Voice
 call» y el botón de la cabecera del chat. Desde la 1.43.0, la etapa 3: «Let
-phone act», que el agente HAGA cosas en una llamada.
+phone act», que el agente HAGA cosas en una llamada. La 1.44.0 la ajustó con
+lo que Fran vio en sus dos primeras llamadas de verdad: niveles por grupo,
+«Allow for this call» y menos muletillas.
 
 **El principio: lo dicho en voz alta nunca autoriza nada** (decidido por Fran
 el 04/12/2026). El oído se equivoca, un video también habla, y no hay jaula de
-carpetas ni lista de comandos. Autoriza lo que Fran dejó prendido en Settings ›
-Calls, o un clic suyo en la tarjeta de permiso. Por eso qué puede la llamada lo
-lee el proceso principal (`laLlamada` en `chat.cjs`, de `_telefono`), nunca el
-pedido que manda la interfaz: la interfaz es la que recibe lo dicho.
+carpetas ni lista de comandos. Autoriza el nivel que Fran dejó para cada grupo
+en Settings › Calls, o un clic suyo en la tarjeta de permiso («Allow» o
+«Allow for this call»). Por eso qué puede la llamada lo lee el proceso
+principal (`laLlamada` en `chat.cjs`, de `_telefono`), nunca el pedido que
+manda la interfaz: la interfaz es la que recibe lo dicho.
 
 **La política es UNA tabla** (`main/tools/llamada-politica.cjs`, sin Electron
-ni estado). Cuatro grupos, cada uno con su interruptor en la tarjeta «During a
-call, the agent can», todos apagados de fábrica:
+ni estado). Cuatro grupos, cada uno con su control de niveles en la tarjeta
+«During a call, the agent can», todos en `off` de fábrica. Desde la 1.44.0
+cada grupo tiene tres niveles en vez de un interruptor (`NIVELES`):
 
-| Grupo (interruptor) | Tools | ¿Tarjeta? |
-|---|---|---|
-| `notas` «Notes and memory» | `notepad_write`, `remember`, `create_skill` | No |
-| `archivos` «Files» | `fs_write`, `fs_edit`, `fs_delete` | `fs_write` de un archivo que no existe, adentro de la carpeta de las llamadas: no. Todo lo demás: sí |
-| `comandos` «Commands and code» | `shell_exec`, `cmd_exec`, `job_start`, `job_kill`, `run_code`, `db_query`, `sqlite_query`, `http_request` | Siempre |
-| `escritorio` «Browser and desktop» | `os_open`, `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_upload` | Siempre |
+- `off`: sus tools no se ofrecen.
+- `ask`: preguntan con la tarjeta, como en la 1.43.0.
+- `allow`: corren sin tarjeta.
+
+Las notas tienen solo `off` y `allow` (`NIVELES_POR_GRUPO`): nunca
+preguntaron. Por qué los niveles: en una llamada de 9 minutos Fran aprobó 15
+tarjetas de 15, y 11 eran clics, tipeos y teclas del navegador para UNA tarea
+(mandarse un WhatsApp). Se le hizo tedioso, y una tarjeta que se aprueba
+siempre no protege nada.
+
+| Grupo (`ETIQUETAS`) | Tools | En `ask` | En `allow` |
+|---|---|---|---|
+| `notas` «Notes and memory» | `notepad_write`, `remember`, `create_skill` | (no hay `ask`: se lee `allow`) | Sin tarjeta |
+| `archivos` «Files» | `fs_write`, `fs_edit`, `fs_delete` | `fs_write` de un archivo que no existe, adentro de la carpeta de las llamadas: sin tarjeta. Todo lo demás: tarjeta | Sin tarjeta, salvo `fs_delete` |
+| `comandos` «Commands and code» | `shell_exec`, `cmd_exec`, `job_start`, `job_kill`, `run_code`, `db_query`, `sqlite_query`, `http_request` | Tarjeta | Sin tarjeta |
+| `escritorio` «Browser and desktop» | `os_open`, `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_upload` | Tarjeta | Sin tarjeta, salvo `browser_upload` |
+
+**Dos preguntan SIEMPRE** (`SIEMPRE_PIDE`): `fs_delete` (mandar a la papelera)
+y `browser_upload` (subir un archivo a una página). En cualquier nivel, y
+aunque su grupo esté aprobado para la llamada; su tarjeta no ofrece «Allow for
+this call». Son las dos cuyo error no se ve en el momento: lo que se fue a la
+papelera o lo que se subió a otro sitio.
+
+`pideTarjeta(name, args, { carpeta, actuar, confiados })` decide, en orden:
+una de `SIEMPRE_PIDE`, tarjeta; una que no es de ningún grupo, tarjeta; una
+de `notas`, sin tarjeta; un grupo en `off`, tarjeta (no pasa: no se ofrece, y
+el motor rechaza lo que no ofreció); un grupo en `allow` o aprobado para la
+llamada (`confiados`), sin tarjeta; si no (`ask`), solo `fs_write` de un
+archivo nuevo adentro de la carpeta va sin tarjeta. Si `actuar` falta, toma
+`ask` para todo: lo más cauto de lo ofrecido.
 
 Nunca en una llamada: `schedule`, `delegate`, `generate_image`, `canvas` y
 `screen_capture` (`NUNCA`). Siempre: las de lectura (`READ_ROUND_TOOLS`, sin la
@@ -992,9 +1022,14 @@ pantalla), `hang_up` y las `mcp_*` de un servidor que no pregunta. **Lo que nadi
 clasificó no se ofrece**: una tool nueva queda afuera de las llamadas hasta
 que alguien la ponga en la tabla, y `tools/test-blackcode-llamada-politica.mjs`
 falla mientras tanto. `activeToolNames` (`motor.cjs`) filtra con
-`politica.seOfrece`; `run.telefono.actuar` son los cuatro grupos, normalizados
-(`normalizar`: solo cuenta un `true` de verdad, y el `actuar: true` suelto de
-antes da todo apagado). Con todo apagado la lista es la de siempre: lectura,
+`politica.seOfrece`, que cuenta como prendido todo nivel distinto de `off`
+(`prendido`; con niveles, `if (actuar[g])` es siempre verdadero, porque `'off'`
+también es un texto). `run.telefono.actuar` son los cuatro niveles,
+normalizados (`normalizar`): lo guardado por la 1.43.0 eran booleanos, y
+`true` se lee `ask` (`allow` en notas) y `false`, `off`; cualquier otra cosa,
+un grupo que falta o el `actuar: true` suelto de antes dan `off` (por defecto,
+negar), y `ask` en notas se lee `allow`. Queda escrito con niveles la próxima
+vez que se guarda algo. Con todo en `off` la lista es la de siempre: lectura,
 `hang_up` y MCP. Las de MCP van desde la 1.32.2 (Fran: «no puede controlarme
 las luces de la casa porque no tiene las tools de homedeck»); las de un
 servidor con «preguntar» se sacan al armar la sesión, como en una tarea.
@@ -1007,7 +1042,7 @@ alternativo (`:`), un nombre de dispositivo (`CON`, `NUL`, `COM1`…) o un punto
 o espacio final de Windows piden tarjeta. Cualquier error, también: por defecto,
 negar. Queda una carrera chica (otro proceso que crea el archivo entre la
 pregunta y la escritura): cerrarla pide que `fs_write` abra con `wx` en una
-llamada.
+llamada. Esto vale para `ask`: en `allow`, `archivos` escribe donde sea.
 
 **La carpeta de las llamadas** es donde el agente crea lo nuevo sin tarjeta, y
 el `cwd` del turno (ahí caen las rutas relativas). De fábrica
@@ -1018,36 +1053,87 @@ demasiado ancha, donde «crear sin tarjeta» valdría de más: la raíz de una
 unidad, la carpeta del usuario o una que la contenga, una que contenga los
 datos de la app, ni el menú Inicio (ahí está la carpeta de arranque) o una que
 lo contenga. El error vuelve en inglés y no se guarda nada de ese cambio. Se crea en el primer turno
-que puede actuar; con todo apagado, el turno sigue en la carpeta del chat,
-como antes, y Documentos no se toca. Si no se pudo crear, todo lo de archivos
-pide tarjeta.
+que puede actuar (algún grupo fuera de `off`); con todo en `off`, el turno
+sigue en la carpeta del chat, como antes, y Documentos no se toca. Si no se
+pudo crear, lo de archivos en `ask` pide tarjeta también para crear.
+
+**Settings › Calls** (`tarjetaLlamadaActua` en `renderer/ajustes.js`): por
+grupo, un control de niveles propio (el núcleo no trae uno), en
+`[data-campo="llamada-actua-<grupo>"]` con `data-nivel` al día: un botón por
+nivel con `aria-pressed`, y una marca que se desliza debajo del elegido con su
+transición (la primera vez que llegan los guardados va directo, con
+`data-quieto`). Las flechas pasan el foco al botón de al lado; Enter o Espacio
+eligen. Debajo de cada grupo, una línea dice qué hace el nivel elegido (se
+releva con `swapText`), para que nadie suba uno creyendo que la voz aprueba.
+`data-actua` de la tarjeta lista los grupos que no están en `off`, como
+`archivos:ask comandos:allow`. Dos líneas fijas: qué hacen Ask y Allow (y que
+la papelera y subir un archivo preguntan siempre), y que nada dicho aprueba,
+la tarjeta espera 20 s y desde el celu solo corre lo que está en Allow.
+`telefono:guardar` acepta `{ actuar: { <grupo>: 'off'|'ask'|'allow' } }`,
+parcial y solo con esos textos: un booleano, otro texto o un nivel heredado de
+un prototipo se ignoran, y `ask` en notas se guarda `allow`. La vista de
+`telefono:estado` trae `actuar` (los cuatro niveles, normalizados),
+`actuarTools` (todas las tools que actúan, en el nivel que sea) y
+`siemprePide`.
 
 **La tarjeta de una llamada** (`esperarTarjeta` en `chat.cjs`) es la de
-siempre, con tres diferencias. Va SIN «Don't ask again» (`sinConfiar`), y un
+siempre, con cuatro diferencias. Va SIN «Don't ask again» (`sinConfiar`), y un
 `confiar` que igual llegue para una tarjeta sin casilla no cuenta. Ni el modo
 automático (la interfaz manda `auto` en una llamada) ni «no preguntar más»
-saltean a las que actúan: las decide solo la política (`reglaDeLlamada`).
-Y **vence a los 20 s** (`plazoMs` en el evento `confirmar`): sin respuesta,
-main la da por rechazada, la saca de pendientes y manda `confirmar-fin {
-callId, motivo: 'timeout' }`, y la interfaz la cierra sin contestar. En el
-humo el plazo se acorta con `BLACKCODE_PLAZO_TARJETA_MS`, que fuera del taller
-no tiene efecto. **Si la llamada viene del celu**, no hay pantalla donde
-mostrarla: se rechaza de entrada y no sale ningún `confirmar` (la tarjeta en
-el celu es otra etapa). El modelo lee un texto distinto para cada caso
-(`runTool` en `motor.cjs`: `'timeout'` y `'remote'` quedan `declined`, con la
-orden de no reintentar).
+saltean a las que actúan: las decide solo la política (`reglaDeLlamada`, con
+los niveles y lo aprobado para la llamada, que consulta en cada tool). Los
+niveles son los del principio del turno (con ellos se armó la lista de tools)
+cruzados con los vigentes: en cada tool vale **el más cauto de los dos**
+(`masCauto`), así que bajar un grupo a «Ask» o a «Off» en Settings a mitad de
+un turno largo lo frena desde la tool siguiente (en `off` la tool ya está
+ofrecida y pide la tarjeta siempre); subirlo no afloja nada hasta el turno que
+viene, y si lo vigente no se puede leer, nada corre solo por estar en
+«Allow». Ofrece
+**«Allow for this call»** (ver abajo). Y **vence a los 20 s** (`plazoMs` en el
+evento `confirmar`): sin respuesta, main la da por rechazada, la saca de
+pendientes y manda `confirmar-fin { callId, motivo: 'timeout' }`, y la
+interfaz la cierra sin contestar. En el humo el plazo se acorta con
+`BLACKCODE_PLAZO_TARJETA_MS`, que fuera del taller no tiene efecto. **Si la
+llamada viene del celu**, no hay pantalla donde mostrarla: lo que pide tarjeta
+se rechaza de entrada y no sale ningún `confirmar` (la tarjeta en el celu es
+otra etapa); lo que está en `allow` corre. El modelo lee un texto distinto
+para cada caso (`runTool` en `motor.cjs`: `'timeout'` y `'remote'` quedan
+`declined`, con la orden de no reintentar).
+
+**«Allow for this call»** (1.44.0): un tercer botón en la tarjeta, entre
+«Decline» y «Allow» (que sigue siendo el primario, con el foco), con una línea
+encima que dice a qué alcanza («Stops asking for Files until this call
+ends.»). Un clic aprueba esa tool Y deja de preguntar por TODO su grupo hasta
+que la llamada termina: en los turnos siguientes y en lo que quede de este
+(`reglaDeLlamada` consulta lo aprobado en cada tool, no al principio del
+turno). Solo lo ofrecen `archivos`, `comandos` y `escritorio`, y nunca
+`SIEMPRE_PIDE` (`ofreceLlamada`): el evento `confirmar` suma `porLlamada {
+grupo, etiqueta }` y solo ahí lo muestra la interfaz. La respuesta viaja como
+`chat:confirmar { callId, permitir: true, confiar: false, porLlamada: true }`
+y `contestarTarjeta` le hace caso solo si es `true` de verdad, aprueba, y ESA
+tarjeta pendiente lo ofrecía; el grupo es el de la tarjeta, nunca uno que
+diga la respuesta. **Vive en memoria y nunca se escribe**: un `Map` chat de la
+llamada → grupos. Se vacía entero cada vez que una llamada termina o una
+sesión se cierra, por el camino que sea (`alCerrarLlamada` de
+`telefono.cjs`, colgado del cierre de la sesión del endpoint: colgar desde la
+PC o el agente, el celu, una sesión vencida, apagar la línea, salir), y una
+«época» que avanza en cada cierre hace que un clic sobre una tarjeta que quedó
+de una llamada ya terminada no apruebe nada para la siguiente.
 
 **La tarjeta, a la vista y sin dejar muda la llamada.** `renderer/telefono.js`
 la abre encima de la vista que sea (aunque ese chat no se esté viendo), le
 pone `data-llamada` y pide `telefono:al-frente`: el proceso principal muestra
 la ventana si estaba en la bandeja, la restaura si estaba minimizada y la
-sube (en el humo solo lo cuenta, y no le roba el foco a nadie). Por la llamada
-dice «Te dejé el permiso en la pantalla.» y avisa `telefono:esperando { turno,
-permiso: true }`: mientras espera, el relleno de los 6 s es el del permiso
-(«Cuando puedas, está en la pantalla.», «Sigo esperando el permiso.», «Lo dejo
-unos segundos más.»), con su propio contador, y no «Ya casi.». `chat.js` no abre
-una segunda tarjeta para el mismo `callId` (`datos.turnoDeLlamada`). Tampoco
-va a BlackCode Mobile, ni se acepta su respuesta desde ahí (`movil.js`).
+sube (en el humo solo lo cuenta, y no le roba el foco a nadie). Con la
+PRIMERA tarjeta de cada turno la llamada dice «Te dejé el permiso en la
+pantalla.»; las siguientes del mismo turno aparecen calladas (1.44.0: con
+once tarjetas seguidas la frase se repetía once veces, y quien habla ya sabe
+dónde mirar). Cada una avisa `telefono:esperando { turno, permiso: true }`:
+mientras espera, el relleno de los 6 s es el del permiso («Cuando puedas, está
+en la pantalla.», «Sigo esperando el permiso.», «Lo dejo unos segundos más.»),
+con su propio contador, y no «Ya casi.». `chat.js` no abre una segunda tarjeta
+para el mismo `callId` (`datos.turnoDeLlamada`). Tampoco va a BlackCode
+Mobile, ni se acepta su respuesta desde ahí (`movil.js`).
 
 **Hablarle encima frena** (`telefono:cortado`). Si hay una tarjeta esperando, o
 si en el turno corrió o corre una tool de los grupos (`actuarTools`, de la
@@ -1063,30 +1149,77 @@ de lo que dijo el usuario (`anthropic.cjs`, 1.32.2): el pensamiento no se apaga,
 y cada segundo antes de la primera palabra es silencio. El relleno «A ver…» lo
 pone ElevenLabs (soft timeout del agente: 3,5 s, uno por respuesta), no Zac.
 
+**Lo que la llamada dice sola, sin el modelo** (1.44.0, después de las dos
+primeras llamadas de verdad de Fran: «a veces es mejor un buen silencio»).
+Hasta la 1.43.0, al arrancar una tool sin haber dicho nada, la interfaz decía
+«Dale, un segundo.» (marca `relleno`). Medido en sus llamadas, salía en el
+mismo milisegundo en que arrancaba la tool, y la tool tardaba 0–450 ms: pidió
+apagar las luces y oyó la muletilla con las luces ya apagadas. Se fue: al
+arrancar una tool no se dice nada (si el agente ya había dicho algo, esa
+frase solo se cierra con un espacio, para que ElevenLabs la diga ya). El
+**único** relleno que queda es el del vigía del proceso principal (`vigilar`
+en `telefono.cjs`), y ese es obligatorio: ElevenLabs da el intento por fallado
+si pasan 8 s sin texto nuevo (`cascade_timeout_seconds`) y al tercero corta la
+llamada, así que a los 6 s de silencio (`ESPERA_MS`) hay que decir algo. Si
+el turno todavía no dijo NADA, la primera es «Dame un segundo.»
+(`ESPERA_PRIMERA`: arrancar con «Sigo con esto.» no tiene sentido); después
+van las de `ESPERAS` desde el principio («Sigo con esto.», «Ya casi.», «Un
+toque más.»), y si el turno sigue callado **no se queda mudo**: alterna
+«Todavía estoy con esto.» y «Sigo con esto.» (`ESPERAS_LARGAS`) cada 6 s hasta
+que el modelo hable o el turno termine (el tope del turno es `TURNO_TOPE_MS`).
+Hasta la 1.43.0 se callaba tras la tercera y no se notaba, porque la tarjeta
+de cada paso lo frenaba todo; con un grupo en `allow`, una cadena larga de
+tools corre de un tirón sin que el modelo diga nada. Si lo último quedó a
+mitad de una oración, primero la corta con puntos suspensivos. Con una tarjeta
+esperando, las del permiso (arriba), que sí son tres y se terminan: la tarjeta
+vence a los 20 s.
+
 **El turno lleva su nota** (`notaLlamada` en `telefono.cjs`): lo que escriba se
-dice mientras llega, en pocas frases y sin markdown. Con todo apagado es
-`PHONE_NOTE` tal cual (sus tools solo leen). Con algún grupo, dice qué puede y
-qué no, y suma las reglas de la voz: decir el nombre exacto antes de actuar, no
-adivinar una ruta que se oyó (buscarla primero), crear lo nuevo en la carpeta
-de las llamadas, avisar que el permiso está en la pantalla y esperar, no
-reintentar lo que no se aprobó, y que lo dicho nunca reemplaza la tarjeta. Solo
-nombra los grupos que el agente puede usar de verdad (alguna de sus tools está
-prendida en el agente).
+dice mientras llega, en pocas frases y sin markdown, y **que no anuncie una
+tool** («un momento», «a ver», «ya lo hago»): que la llame de una y hable
+después, con el resultado en una oración corta; los silencios largos los
+llena la llamada sola. (Hasta la 1.43.0 le pedía decir algo antes de una tool
+que pudiera tardar: es lo que salía con la tool ya corrida.) Con todo en `off`
+es `PHONE_NOTE` tal cual (sus tools solo leen). Con algún grupo, dice qué puede
+y qué no según el nivel de cada uno: qué corre sin preguntar, qué muestra la
+tarjeta, y que la papelera y subir un archivo la muestran siempre (cada una
+solo si el agente tiene esa tool: `fs_delete`, `browser_upload`). Y suma las
+reglas de la voz: no adivinar una ruta que se oyó (buscarla primero), decir el
+nombre exacto del archivo o la carpeta con el resultado (antes de la 1.44.0
+era ANTES de actuar), crear lo nuevo en la carpeta de las llamadas, no
+anunciar la tarjeta (la anuncia la llamada), no reintentar lo que no se
+aprobó, y que lo dicho nunca reemplaza la tarjeta. Solo nombra los grupos que
+el agente puede usar de verdad (alguna de sus tools está prendida en el
+agente).
 
 **Los tiempos de cada turno** (`llamadas-tiempos.jsonl`, al lado de los datos;
 solo tiempos y nombres, nunca lo dicho ni los argumentos). Cada línea lleva el
-`modelo` y el `proveedor` del turno ('' = el del agente), para comparar modelos
-con datos de llamadas reales. Las marcas suman `permiso`,
-`permiso-fin:allow|deny|timeout` (frenada o con el turno terminado cuenta como
-`deny`), y `tool-fin:<tool>` pasa a `tool-fin:<tool>:<estado>` cuando la tool no
-terminó bien.
+`modelo` y el `proveedor` con que el turno salió de verdad, para comparar
+modelos con datos de llamadas reales. Al nacer, el turno anota el de «Model
+during calls» (o '' si no hay uno); justo antes de mandar el turno al chat, la
+interfaz invoca `telefono:modelo { turno, proveedor, modelo }` con el que usa
+de verdad (`datos.modeloDelTurno`: el de «Model during calls» si su proveedor
+lo tiene, si no el del agente), y main lo anota (`anotarModelo`) solo si son
+textos de 1 a 120 caracteres sin caracteres de control y el turno sigue vivo;
+nada más de ese pedido se usa. Hasta la 1.43.0 solo se anotaba el de «Model
+during calls», y Fran, que usa el del agente, tuvo todas las líneas vacías.
+Un turno que no salió al modelo (el de solo puntos, que contesta «¿Seguís
+ahí?») no lleva la marca `enviar` y queda sin modelo. Las marcas suman
+`permiso`, `permiso-fin:allow|call|deny|timeout` (`call` es «Allow for this
+call»; frenada o con el turno terminado cuenta como `deny`), `espera` (cada
+relleno del vigía), y `tool-fin:<tool>` pasa a `tool-fin:<tool>:<estado>`
+cuando la tool no terminó bien. La marca `relleno` ya no existe.
 
 **Colgar lo decide el agente** (1.30.0, pedido de Fran: en una llamada no hay
 frase de cierre ni palabra clave). En un turno de una llamada, y SOLO ahí,
 `chat.cjs` le suma la tool `hang_up` (`main/tools/llamada.cjs`; no está en
 ningún grupo y `motor.cjs` la saca de cualquier otra corrida). Si el agente la
 usó, al terminar el turno `renderer/telefono.js` le pide a ElevenLabs su
-`end_call`, que es una tool de ElevenLabs y no de BlackCode.
+`end_call`, que es una tool de ElevenLabs y no de BlackCode. En el chat de la
+llamada su fila lleva el tubo colgado (`colgar` en `renderer/iconos-tools.js`,
+1.44.0: llevaba la llave genérica, y Fran pidió un teléfono); es el mismo
+dibujo que el botón rojo de cortar, pero de trazo, como los demás íconos de
+tools.
 
 **Llamada y voz nunca a la vez:** mientras dura una llamada, `voz.enLlamada`
 desconecta el Echo y cierra el micrófono de la PC y su palabra clave.
@@ -1304,17 +1437,23 @@ para arreglarlos de a uno, con su prueba:
 - `tools/test-blackcode-tools-loop.mjs`: los dos loops contra un servidor local que
   hace de las dos APIs. Mira qué pide cada ronda y qué vuelve, también las
   imágenes de una captura. Y el turno de una llamada que actúa: crear sin
-  tarjeta, la tarjeta sin casilla que se aprueba o vence, el celu que rechaza
-  de entrada y el Stop.
+  tarjeta, la tarjeta sin casilla que se aprueba o vence, los niveles `ask` y
+  `allow`, «Allow for this call» (`porLlamada`, `contestarTarjeta` y la época),
+  la papelera que pregunta siempre, el celu que rechaza de entrada y el Stop.
 - `tools/test-blackcode-llamada-politica.mjs`: la política de las llamadas.
-  Toda tool clasificada, los interruptores, qué se ofrece, cuándo un archivo
-  corre sin tarjeta (junctions, enlaces rotos, streams, `..`, pisar, `append`) y
-  los rechazos que lee el modelo. `tools/test-blackcode-telefono.mjs` y
-  `-telefono-wire.mjs` prueban la nota, el relleno del permiso, la medida,
-  la carpeta de las llamadas y `telefono:al-frente`. El humo (bloque
-  `<telefono>`) recorre Settings › Calls, la tarjeta encima de otra vista, el
-  plazo, el corte y un comando; `<llamada>`, la llamada del celu que no
-  muestra tarjeta.
+  Toda tool clasificada, los niveles y la migración de los booleanos, qué se
+  ofrece, `SIEMPRE_PIDE`, `ofreceLlamada`, cuándo un archivo corre sin tarjeta
+  (junctions, enlaces rotos, streams, `..`, pisar, `append`) y los rechazos
+  que lee el modelo. `tools/test-blackcode-telefono.mjs` y `-telefono-wire.mjs`
+  prueban la nota, el vigía («Dame un segundo.» en un turno callado), el
+  relleno del permiso, la medida y `telefono:modelo`, `alCerrarLlamada`, la
+  carpeta de las llamadas y `telefono:al-frente`. El humo (bloque
+  `<telefono>`) recorre los niveles en Settings › Calls, la tarjeta encima de
+  otra vista (y la frase del permiso una vez por turno), el plazo, el corte,
+  un comando en Allow, «Allow for this call» y la papelera que pregunta igual,
+  y el ícono de `hang_up`; `<llamada>`, la llamada del celu que no muestra
+  tarjeta y corre lo que está en Allow. `smoke-blackcode.mjs` mira el disco y
+  las marcas de `llamadas-tiempos.jsonl`.
 - El humo (`tools/smoke-blackcode.js`): con el proveedor de mentira, un mensaje que
   trae un renglón `TOOLS: [...]` hace que se pidan esas llamadas por el motor
   de verdad, sobre una carpeta descartable. Recorre el permiso, el rechazo,
@@ -1367,6 +1506,7 @@ verdad se probó a mano, fuera de la app.
    fila lleva la llave fija.
 7. Clasificarla para las llamadas de voz en `main/tools/llamada-politica.cjs`:
    en uno de los cuatro grupos (`GRUPOS`, y entonces decidir si pide tarjeta en
-   `pideTarjeta`), en `NUNCA`, o, si solo lee, en `READ_ROUND_TOOLS` (paso 4).
+   `pideTarjeta` y si tiene que preguntar en cualquier nivel, `SIEMPRE_PIDE`),
+   en `NUNCA`, o, si solo lee, en `READ_ROUND_TOOLS` (paso 4).
    Sin eso no se ofrece en una llamada y
    `tools/test-blackcode-llamada-politica.mjs` falla.

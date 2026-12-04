@@ -7233,9 +7233,10 @@ await go('ajustes', 'about');
 // Viene apagado; sin la llave o sin una sesión que abrió BlackCode no atiende;
 // lo dicho va al chat de esa llamada (uno por llamada, en Channels) sin sacar
 // al usuario de donde está, y la respuesta vuelve de a tramos, la misma que
-// queda en el chat. Con todo apagado en Settings › Calls las tools solo leen;
-// con un grupo prendido («Let phone act», 1.43.0) actúan, y lo que pide
-// permiso sale como tarjeta encima de lo que se vea. Un reintento no corre dos
+// queda en el chat. Con todo en Off en Settings › Calls las tools solo leen;
+// con un grupo en Ask o Allow («Let phone act», 1.43.0; niveles desde la
+// 1.44.0) actúan, y lo que pide permiso sale como tarjeta encima de lo que se
+// vea, con «Allow for this call». Un reintento no corre dos
 // veces, «gracias, Zac» cuelga sin llegarle al agente, y un corte frena el turno.
 {
   const datosF = await import('/datos.js');
@@ -7252,9 +7253,10 @@ await go('ajustes', 'about');
     if (e.activo !== false || e.hayLlave !== false || e.escuchando !== false || e.puerto !== 0) fail('telefono: no viene apagado de fábrica: ' + JSON.stringify(e));
     if (await window.rad.store.read('_telefono').then(() => true, () => false)) fail('telefono: la interfaz puede leer el documento de la llamada (ahí va la llave)');
     if ((await sim({ que: 'pedir', charla: ['hola'] })).error !== 'not listening') fail('telefono: apagado, igual atendió un pedido');
-    // (y lo que puede hacer el agente en una llamada: nada, la carpeta de las
-    // llamadas adentro del taller del humo, y la lista de las tools que actúan)
-    if (JSON.stringify(e.actuar) !== '{"notas":false,"archivos":false,"comandos":false,"escritorio":false}' || !/[\\/]workspace[\\/]blackcode-space$/.test(e.carpeta ?? '') || !['fs_write', 'shell_exec', 'notepad_write', 'browser_click'].every((n) => e.actuarTools?.includes(n)) || e.actuarTools.includes('fs_read')) fail('telefono: lo que puede la llamada no viene apagado de fábrica: ' + JSON.stringify({ actuar: e.actuar, carpeta: e.carpeta, actuarTools: e.actuarTools }));
+    // (y lo que puede hacer el agente en una llamada: nada, los cuatro grupos
+    // en 'off'; la carpeta de las llamadas adentro del taller del humo, la
+    // lista de las tools que actúan, y las dos que preguntan siempre)
+    if (JSON.stringify(e.actuar) !== '{"notas":"off","archivos":"off","comandos":"off","escritorio":"off"}' || !/[\\/]workspace[\\/]blackcode-space$/.test(e.carpeta ?? '') || !['fs_write', 'shell_exec', 'notepad_write', 'browser_click'].every((n) => e.actuarTools?.includes(n)) || e.actuarTools.includes('fs_read') || JSON.stringify(e.siemprePide) !== '["fs_delete","browser_upload"]') fail('telefono: lo que puede la llamada no viene apagado de fábrica: ' + JSON.stringify({ actuar: e.actuar, carpeta: e.carpeta, actuarTools: e.actuarTools, siemprePide: e.siemprePide }));
   }
   const prendido = await sim({ que: 'prender' });
   const LLAVE = prendido.llave;
@@ -7411,20 +7413,31 @@ await go('ajustes', 'about');
     await sim({ que: 'cerrar', conversacion: 'conv_smoke_3' });
   }
 
-  // «Let phone act» (1.43.0): lo que el agente puede HACER en una llamada lo
-  // prende Fran en Settings › Calls, de a grupo, y lo dicho en voz alta nunca
-  // aprueba nada (main/tools/llamada-politica.cjs). Con «Files», crear un
-  // archivo nuevo en la carpeta de las llamadas corre solo; pisarlo muestra la
-  // tarjeta ENCIMA de lo que se esté viendo (sin «Don't ask again», con la
-  // ventana al frente y la frase dicha por la llamada); la que nadie contesta
-  // vence sola y la tool queda rechazada; hablarle encima con una tarjeta
-  // esperando frena el turno. Con «Commands and code», un comando pide la
-  // tarjeta siempre. Todo en una carpeta de llamadas adentro del taller del
-  // humo (nunca la de Documentos); al final todo vuelve a apagado y a la
-  // carpeta de fábrica, como lo encontró. Lo que quedó en el disco y las
+  // «Let phone act» (1.43.0, con niveles desde la 1.44.0): lo que el agente
+  // puede HACER en una llamada lo deja Fran en Settings › Calls, de a grupo y
+  // con un nivel (Off, Ask, Allow; las notas, Off y Allow), y lo dicho en voz
+  // alta nunca aprueba nada (main/tools/llamada-politica.cjs). Con «Files» en
+  // Ask, crear un archivo nuevo en la carpeta de las llamadas corre solo;
+  // pisarlo muestra la tarjeta ENCIMA de lo que se esté viendo (sin «Don't ask
+  // again», con «Allow for this call», con la ventana al frente y la frase
+  // dicha por la llamada UNA vez por turno, aunque haya dos tarjetas); la que
+  // nadie contesta vence sola y la tool queda rechazada; hablarle encima con
+  // una tarjeta esperando frena el turno. Con «Commands and code» en Allow, un
+  // comando corre sin tarjeta; en Ask, la tarjeta ofrece «Allow for this
+  // call», y con ese clic el comando del turno siguiente ya no pregunta. Con
+  // «Files» en Allow, escribir fuera de la carpeta corre solo, pero mandar a
+  // la papelera pregunta siempre y su tarjeta no ofrece «Allow for this call».
+  // Todo en una carpeta de llamadas adentro del taller del humo (nunca la de
+  // Documentos); al final todo vuelve a Off, a la carpeta de fábrica y a las
+  // tools que tenía el agente, como lo encontró. Lo que quedó en el disco y las
   // marcas de llamadas-tiempos.jsonl los mira smoke-blackcode.mjs.
   {
     const GRUPOS_A = ['notas', 'archivos', 'comandos', 'escritorio'];
+    // (los niveles de cada grupo, en el orden de sus botones: las notas nunca preguntaron)
+    const NIVELES_A = { notas: ['off', 'allow'], archivos: ['off', 'ask', 'allow'], comandos: ['off', 'ask', 'allow'], escritorio: ['off', 'ask', 'allow'] };
+    const ROTULOS_A = { off: 'Off', ask: 'Ask', allow: 'Allow' };
+    const TE_DEJE_A = 'Te dejé el permiso en la pantalla.';
+    const vecesA = (texto, frase) => String(texto ?? '').split(frase).length - 1;
     const telA = await import('/telefono.js');
     // (el plazo de la tarjeta en el humo: smoke-blackcode.mjs lo acorta con
     // BLACKCODE_PLAZO_TARJETA_MS, para no esperar 20 s; con 9 s entra la
@@ -7442,23 +7455,45 @@ await go('ajustes', 'about');
     const soltarA = datosF.on('confirmar', (x) => { if (x?.callId && !x.fin && x.chat === chatA()?.id) pedidasA.push(x.callId); });
     const tarjetasA = () => alive(document.querySelectorAll('.rad-overlays .rad-modal[data-permiso]')).filter((m) => m.dataset.state === 'open');
     const deLlamadaA = () => tarjetasA().find((m) => m.hasAttribute('data-llamada')) ?? null;
+    // (los botones de una tarjeta, en su orden: el núcleo no les pone id)
+    const botonesA = (t) => [...(t?.querySelectorAll('.rad-modal-actions > .rad-button') ?? [])].map((b) => b.textContent.trim());
     // ¿se ve ENCIMA de todo? (el punto del medio del panel es de él)
     const encimaA = (m) => { const c = m?.getBoundingClientRect(); return Boolean(c) && m.contains(document.elementFromPoint((c.left + c.right) / 2, (c.top + c.bottom) / 2)); };
 
-    // Settings › Calls, de fábrica: los cuatro apagados, la línea fija y la carpeta efectiva.
+    // Settings › Calls, de fábrica: los cuatro en Off, las dos líneas fijas y la carpeta efectiva.
     await go('ajustes', 'calls');
     const tarjetaA = view('ajustes').querySelector('[data-tarjeta="llamada-actua"]');
-    const swA = (g) => tarjetaA?.querySelector('input[data-campo="llamada-actua-' + g + '"]');
+    // (el control de niveles de un grupo, y el botón de un nivel adentro)
+    const cajaA = (g) => tarjetaA?.querySelector('[data-campo="llamada-actua-' + g + '"]') ?? null;
+    const nivelBtnA = (g, n) => cajaA(g)?.querySelector('.dm-actua-nivel[data-nivel="' + n + '"]') ?? null;
     const rutaA = () => { const c = tarjetaA?.querySelector('[data-campo="llamada-carpeta"]'); return shown(c) || c?.textContent || ''; };
+    // Un nivel, con un clic en su botón: main lo guarda, y la tarjeta (su
+    // data-actua, "<grupo>:<nivel>" de los que no están en Off) y el control se ponen al día.
+    const ponerNivelA = async (g, n, actua) => {
+      nivelBtnA(g, n)?.click();
+      if (!await until(async () => (await estadoF()).actuar?.[g] === n && tarjetaA?.dataset.actua === actua && cajaA(g)?.dataset.nivel === n, 4000)) fail('telefono: «' + g + '» no quedó en ' + n + ': ' + JSON.stringify({ actuar: (await estadoF()).actuar, actua: tarjetaA?.dataset.actua ?? null, nivel: cajaA(g)?.dataset.nivel ?? null, boton: Boolean(nivelBtnA(g, n)) }));
+    };
     const DE_FABRICA = (await estadoF()).carpeta ?? '';
     if (!tarjetaA || tarjetaA.closest('[data-tab]')?.dataset.tab !== 'calls') fail('telefono: la tarjeta «During a call, the agent can» no está en la pestaña Calls');
     else {
       tarjetaA.scrollIntoView({ block: 'center' });
       await settle();
-      if (GRUPOS_A.some((g) => !swA(g) || swA(g).checked) || tarjetaA.dataset.actua !== '') fail('telefono: los interruptores de lo que puede la llamada no vienen los cuatro apagados: ' + JSON.stringify(GRUPOS_A.map((g) => swA(g)?.checked ?? null)));
+      // (un control propio por grupo, sin un input nativo adentro: un botón por
+      // nivel, con su rótulo y aria-pressed, y en Off de fábrica)
+      const malA = GRUPOS_A.filter((g) => {
+        const c = cajaA(g);
+        const bs = c ? [...c.querySelectorAll('.dm-actua-nivel')] : [];
+        return !c || c.dataset.nivel !== 'off' || c.querySelector('input') || bs.map((b) => b.dataset.nivel).join() !== NIVELES_A[g].join() || bs.map((b) => b.textContent.trim()).join() !== NIVELES_A[g].map((n) => ROTULOS_A[n]).join() || bs.some((b) => b.getAttribute('aria-pressed') !== String(b.dataset.nivel === 'off'));
+      });
+      if (malA.length || tarjetaA.dataset.actua !== '') fail('telefono: los controles de lo que puede la llamada no vienen los cuatro en Off, con sus niveles: ' + JSON.stringify({ mal: malA, actua: tarjetaA.dataset.actua ?? null, niveles: GRUPOS_A.map((g) => [g, cajaA(g)?.dataset.nivel ?? null, [...(cajaA(g)?.querySelectorAll('.dm-actua-nivel') ?? [])].map((b) => b.textContent.trim()).join('/')]) }));
+      // (los tres botones entran en la tarjeta)
+      const bordeA = tarjetaA.getBoundingClientRect().right;
+      if (GRUPOS_A.some((g) => !cajaA(g) || cajaA(g).getBoundingClientRect().right > bordeA + 0.5)) fail('telefono: un control de niveles se sale de la tarjeta: ' + JSON.stringify(GRUPOS_A.map((g) => Math.round(cajaA(g)?.getBoundingClientRect().right ?? -1))) + ' / borde ' + Math.round(bordeA));
       const nombreA = tarjetaA.querySelector('.dm-tarjeta-nombre');
       if (!nombreA || getComputedStyle(nombreA).display === 'none' || nombreA.textContent !== 'During a call, the agent can') fail('telefono: la tarjeta de lo que puede la llamada no muestra su nombre');
-      if (!tarjetaA.querySelector('[data-estado="llamada-actua-nota"]')?.textContent.startsWith('Nothing said out loud approves anything.')) fail('telefono: falta la línea fija de que lo dicho en voz alta no aprueba nada');
+      const notaA = tarjetaA.querySelector('[data-estado="llamada-actua-nota"]')?.textContent ?? '';
+      if (notaA !== 'Ask shows a card on this screen before each action. Allow runs it without asking. Moving a file to the Recycle Bin and uploading a file always ask.') fail('telefono: la línea fija de los niveles dice otra cosa: «' + notaA + '»');
+      if (!tarjetaA.querySelector('[data-estado="llamada-actua-voz"]')?.textContent.startsWith('Nothing said out loud approves anything.')) fail('telefono: falta la línea fija de que lo dicho en voz alta no aprueba nada');
       if (!DE_FABRICA || rutaA() !== DE_FABRICA) fail('telefono: Settings no muestra la carpeta de las llamadas: «' + rutaA() + '», la efectiva es ' + DE_FABRICA);
       enIngles('en Settings › Calls, con lo que puede la llamada');
     }
@@ -7467,6 +7502,8 @@ await go('ajustes', 'about');
     const sepA = DE_FABRICA.includes('\\') ? '\\' : '/';
     const tallerA = DE_FABRICA.replace(/[\\/]blackcode-space$/, '');
     const CARPETA_A = tallerA + sepA + 'smoke-calls';
+    // (un archivo del taller FUERA de la carpeta de las llamadas: escribirlo pide la tarjeta salvo en Allow)
+    const FUERA_A = tallerA + sepA + 'smoke-calls-out.txt';
     {
       const rel = await window.rad.invoke('telefono:guardar', { carpeta: 'calls' });
       const deLaApp = await window.rad.invoke('telefono:guardar', { carpeta: tallerA.replace(/[\\/]workspace$/, '') + sepA + 'data' + sepA + 'calls' });
@@ -7475,35 +7512,59 @@ await go('ajustes', 'about');
       if (bien.ok !== true || bien.carpeta !== CARPETA_A) fail('telefono: no se guardó la carpeta de las llamadas: ' + JSON.stringify({ ok: bien.ok, carpeta: bien.carpeta, error: bien.error }));
       if (!await until(() => rutaA() === CARPETA_A, 3000)) fail('telefono: Settings no se puso al día con la carpeta nueva: «' + rutaA() + '»');
     }
-    // «Files», con su interruptor.
-    swA('archivos')?.click();
-    if (!await until(async () => (await estadoF()).actuar?.archivos === true && tarjetaA?.dataset.actua === 'archivos', 4000)) fail('telefono: el interruptor «Files» no quedó prendido: ' + JSON.stringify((await estadoF()).actuar));
-
-    // Crear un archivo nuevo adentro de la carpeta (la ruta relativa cae ahí: es el cwd del turno): corre sin tarjeta.
+    // «Files» en Ask, con un clic en su botón: la marca se desliza (con su
+    // transición) hasta quedar debajo de «Ask», y la línea de abajo dice qué hace.
+    await ponerNivelA('archivos', 'ask', 'archivos:ask');
     {
-      const pide = toolsA([{ name: 'fs_write', args: { path: 'call-note.txt', content: 'one\n' } }, { name: 'fs_read', args: { paths: [CARPETA_A + sepA + 'call-note.txt'] } }]);
+      const marca = cajaA('archivos')?.querySelector('.dm-actua-marca');
+      const b = nivelBtnA('archivos', 'ask');
+      const debajo = () => { const m = marca?.getBoundingClientRect(); const r = b?.getBoundingClientRect(); return Boolean(m && r) && Math.abs(m.left - r.left) < 1.5 && Math.abs(m.width - r.width) < 1.5; };
+      if (!await until(debajo, 2000)) fail('telefono: la marca del nivel no quedó debajo de «Ask»: ' + JSON.stringify({ marca: marca ? [Math.round(marca.getBoundingClientRect().left), Math.round(marca.getBoundingClientRect().width)] : null, boton: b ? [Math.round(b.getBoundingClientRect().left), Math.round(b.getBoundingClientRect().width)] : null }));
+      const tr = marca ? getComputedStyle(marca) : null;
+      if (!tr || !/transform|all/.test(tr.transitionProperty) || !(parseFloat(tr.transitionDuration) > 0)) fail('telefono: la marca del nivel salta sin transición: ' + JSON.stringify({ propiedad: tr?.transitionProperty ?? null, duracion: tr?.transitionDuration ?? null }));
+      if (b?.getAttribute('aria-pressed') !== 'true' || nivelBtnA('archivos', 'off')?.getAttribute('aria-pressed') !== 'false') fail('telefono: en «Ask», los botones de «Files» no lo dicen con aria-pressed');
+      const pista = cajaA('archivos')?.closest('.dm-actua-fila')?.querySelector('.dm-actua-pista');
+      if (!await until(() => shown(pista).startsWith('Ask:'), 2000)) fail('telefono: la línea de «Files» no dice qué hace «Ask»: «' + shown(pista) + '»');
+    }
+
+    // Crear un archivo nuevo adentro de la carpeta (la ruta relativa cae ahí: es
+    // el cwd del turno): corre sin tarjeta. Y al arrancar la tool la llamada no
+    // dice ningún relleno (1.44.0: «Dale, un segundo.» salía cuando la tool ya
+    // había corrido; el único relleno es el del vigía, a los 6 s de silencio).
+    // Va con TOOLS-QUIET: el agente de mentira llama a la tool sin decir nada
+    // antes, que es justo el caso en que la 1.43.0 decía la muletilla (con el
+    // «Round 1: …» de TOOLS: el turno ya había hablado y no la decía nunca).
+    {
+      const pide = toolsA([{ name: 'fs_write', args: { path: 'call-note.txt', content: 'one\n' } }, { name: 'fs_read', args: { paths: [CARPETA_A + sepA + 'call-note.txt'] } }]).replace(/^TOOLS:/, 'TOOLS-QUIET:');
       const r = await pedirA(pide);
+      if (r.texto.includes('Round 1') || !r.texto.includes('Tool run')) fail('telefono: con TOOLS-QUIET el agente de mentira habló antes de la tool, o no contó lo que hizo: ' + r.texto.slice(0, 300));
       await quietoF(chatA()?.id);
       const f = await filasA();
       const escribio = f.find((x) => x.tool === 'fs_write');
       const leyo = f.find((x) => x.tool === 'fs_read');
-      if (escribio?.estado !== 'ok' || leyo?.estado !== 'ok' || !(leyo.salida ?? '').includes('one')) fail('telefono: con «Files» prendido, crear un archivo en la carpeta de las llamadas no corrió: ' + JSON.stringify(f.map((x) => [x.tool, x.estado, (x.salida ?? '').slice(0, 80)])));
+      if (escribio?.estado !== 'ok' || leyo?.estado !== 'ok' || !(leyo.salida ?? '').includes('one')) fail('telefono: con «Files» en Ask, crear un archivo en la carpeta de las llamadas no corrió: ' + JSON.stringify(f.map((x) => [x.tool, x.estado, (x.salida ?? '').slice(0, 80)])));
       if (pedidasA.length || deLlamadaA()) fail('telefono: crear un archivo nuevo en la carpeta de las llamadas pidió permiso');
+      if (/Dale, un segundo\.|Dame un segundo\./.test(r.texto)) fail('telefono: al arrancar una tool rápida la llamada dijo un relleno: ' + r.texto.slice(0, 300));
       charlaA.push(pide, r.texto);
     }
 
-    // Pisarlo, con OTRO chat a la vista: la tarjeta sale encima, una sola, sin
-    // la casilla, trae la ventana y se anuncia por la llamada. Aprobada, corre.
+    // Pisarlo dos veces en un turno, con OTRO chat a la vista: la primera
+    // tarjeta sale encima, una sola, sin la casilla, con «Allow for this call»
+    // para «Files», trae la ventana y se anuncia por la llamada. La segunda del
+    // mismo turno sale callada (1.44.0: con once tarjetas, la frase se repetía
+    // once veces). Aprobadas con «Allow» (solo esa), corren.
     await go('chat');
     {
       const otroChat = datosF.chatActual()?.id;
       if (!otroChat || otroChat === chatA()?.id) fail('telefono: para probar la tarjeta encima de otro chat hacía falta otro chat a la vista');
       const alFrente = (await sim({ que: 'al-frente' })).pedidos;
-      const pide = toolsA([{ name: 'fs_write', args: { path: 'call-note.txt', content: 'two\n' } }]);
+      const n0 = pedidasA.length;
+      const pide = toolsA([{ name: 'fs_write', args: { path: 'call-note.txt', content: 'two-draft\n' } }, { name: 'fs_write', args: { path: 'call-note.txt', content: 'two\n' } }]);
       const va = pedirA(pide);
       await until(() => deLlamadaA(), 6000);
       await settle();
       const t = deLlamadaA();
+      const primera = t?.dataset.permiso ?? null;
       if (!t) fail('telefono: pisar un archivo en una llamada no mostró la tarjeta de permiso encima del chat que se veía');
       else {
         if (tarjetasA().length !== 1) fail('telefono: aparecieron ' + tarjetasA().length + ' tarjetas para un mismo permiso');
@@ -7512,13 +7573,22 @@ await go('ajustes', 'about');
         if (telA.tarjetaDeLlamada(chatA()?.id) !== t.dataset.permiso) fail('telefono: la tarjeta abierta no es la de la llamada');
         if ((await sim({ que: 'al-frente' })).pedidos <= alFrente) fail('telefono: la tarjeta de la llamada no pidió traer la ventana al frente');
         if (datosF.chatActual()?.id !== otroChat) fail('telefono: la tarjeta de la llamada cambió el chat que se veía');
+        // («Allow for this call», entre «Decline» y «Allow», con el grupo al que alcanza)
+        const lineaL = t.querySelector('[data-estado="permiso-llamada"]');
+        if (botonesA(t).join('|') !== 'Decline|Allow for this call|Allow' || !t.querySelector('.rad-modal-actions > [data-accion="permiso-llamada"]') || lineaL?.textContent !== 'Stops asking for Files until this call ends.' || lineaL.dataset.grupo !== 'archivos') fail('telefono: la tarjeta de pisar un archivo no ofrece «Allow for this call» para «Files»: ' + JSON.stringify({ botones: botonesA(t), linea: lineaL?.textContent ?? null, grupo: lineaL?.dataset.grupo ?? null }));
         t.querySelector('.rad-button[data-variant="primary"]')?.click();
       }
+      // (la segunda: otra tarjeta, que se aprueba igual)
+      await until(() => { const x = deLlamadaA(); return Boolean(x) && x.dataset.permiso !== primera; }, 6000);
+      await settle();
+      const t2 = deLlamadaA();
+      if (!t2 || t2.dataset.permiso === primera) fail('telefono: la segunda escritura del turno no mostró su tarjeta: ' + JSON.stringify({ tarjetas: pedidasA.length - n0, filas: (await filasA()).slice(-2).map((x) => [x.tool, x.estado, (x.salida ?? '').slice(0, 80)]) }));
+      else t2.querySelector('.rad-button[data-variant="primary"]')?.click();
       const r = await va;
       await quietoF(chatA()?.id);
-      const f = (await filasA()).at(-1);
-      if (f?.tool !== 'fs_write' || f.estado !== 'ok') fail('telefono: con la tarjeta aprobada, la tool no corrió: ' + JSON.stringify([f?.tool, f?.estado, (f?.salida ?? '').slice(0, 120)]));
-      if (!r.texto.includes('Te dejé el permiso en la pantalla.')) fail('telefono: con la tarjeta abierta, la llamada no dijo que el permiso está en la pantalla: ' + r.texto.slice(0, 300));
+      const f = (await filasA()).slice(-2);
+      if (f.length !== 2 || f.some((x) => x.tool !== 'fs_write' || x.estado !== 'ok')) fail('telefono: con las tarjetas aprobadas, las tools no corrieron: ' + JSON.stringify(f.map((x) => [x.tool, x.estado, (x.salida ?? '').slice(0, 120)])));
+      if (pedidasA.length - n0 !== 2 || vecesA(r.texto, TE_DEJE_A) !== 1) fail('telefono: con dos tarjetas en un turno, «' + TE_DEJE_A + '» no se dijo una sola vez: ' + JSON.stringify({ tarjetas: pedidasA.length - n0, veces: vecesA(r.texto, TE_DEJE_A), texto: r.texto.slice(0, 400) }));
       if (deLlamadaA() || datosF.confirmacion(chatA()?.id)) fail('telefono: aprobada, la tarjeta siguió abierta');
       charlaA.push(pide, r.texto);
     }
@@ -7544,6 +7614,7 @@ await go('ajustes', 'about');
       if (!cerro || tardo < PLAZO_A - 1500) fail('telefono: la tarjeta sin respuesta no se cerró a su plazo (' + Math.round(tardo) + ' ms, plazo ' + PLAZO_A + ')');
       if (f?.tool !== 'fs_write' || f.estado !== 'declined' || !/expired/.test(f.salida ?? '')) fail('telefono: la tarjeta vencida no dejó la tool rechazada por el plazo: ' + JSON.stringify([f?.tool, f?.estado, (f?.salida ?? '').slice(0, 120)]));
       if (!r.texto.includes('Cuando puedas, está en la pantalla.') || r.texto.includes('Ya casi.')) fail('telefono: mientras la tarjeta esperaba, el relleno no fue el del permiso: ' + r.texto.slice(0, 400));
+      if (vecesA(r.texto, TE_DEJE_A) !== 1) fail('telefono: la primera tarjeta de un turno no se anunció por la llamada: ' + r.texto.slice(0, 400));
       if (datosF.confirmacion(chatA()?.id) || !ajustesAbierto()) fail('telefono: la tarjeta vencida dejó una confirmación pendiente, o cerró Settings');
       charlaA.push(pide, r.texto);
     }
@@ -7575,41 +7646,96 @@ await go('ajustes', 'about');
       await settle();
     }
 
-    // «Commands and code»: un comando muestra la tarjeta siempre (y sin la casilla). Se rechaza.
+    // «Commands and code» y la papelera.
     await go('ajustes', 'calls');
-    swA('comandos')?.click();
-    if (!await until(async () => (await estadoF()).actuar?.comandos === true && tarjetaA?.dataset.actua === 'archivos comandos', 4000)) fail('telefono: el interruptor «Commands and code» no quedó prendido: ' + JSON.stringify((await estadoF()).actuar));
     {
       // (el agente de la llamada llega hasta acá solo con las tools de archivos,
       // por la prueba de «cambiarle las tools a un agente»: sin shell_exec entre
-      // las suyas la llamada no se la ofrece, con el grupo prendido o no. Para
-      // este paso se le suma, y al terminar vuelve a como estaba)
+      // las suyas la llamada no se la ofrece, en el nivel que sea. Para estos
+      // pasos se le suma, y fs_delete si le faltara; al terminar vuelve a como estaba)
       const yoA = datosF.agente(agenteF.id);
       const toolsAntesA = [...(yoA?.tools ?? [])];
+      const faltanA = ['shell_exec', 'fs_delete'].filter((n) => !toolsAntesA.includes(n));
       const ponerToolsA = (tools) => datosF.editarAgente(yoA.id, { nombre: yoA.nombre, proveedor: yoA.proveedor, modelo: yoA.modelo, instrucciones: yoA.instrucciones ?? '', tools });
-      if (yoA && !toolsAntesA.includes('shell_exec')) { ponerToolsA([...toolsAntesA, 'shell_exec']); await settle(); }
-      const pide = toolsA([{ name: 'shell_exec', args: { command: 'Write-Output smoke-call' } }]);
-      const va = pedirA(pide);
-      await until(() => deLlamadaA(), 6000);
-      await settle();
-      const t = deLlamadaA();
-      if (!t || t.querySelector('.dm-permiso-confiar')) fail('telefono: con «Commands and code» prendido, un comando no mostró la tarjeta (o la mostró con «Don’t ask again»): ' + JSON.stringify({ tarjetas: tarjetasA().length, pedidas: pedidasA.length, pendiente: Boolean(datosF.confirmacion(chatA()?.id)), filas: (await filasA()).slice(-2).map((x) => [x.tool, x.estado, (x.salida ?? '').slice(0, 160)]) }));
-      else [...t.querySelectorAll('.rad-button')].find((b) => b.textContent.trim() === 'Decline')?.click();
-      const r = await va;
-      await quietoF(chatA()?.id);
-      const f = (await filasA()).at(-1);
-      if (f?.tool !== 'shell_exec' || f.estado !== 'declined') fail('telefono: el comando rechazado en la tarjeta no quedó rechazado: ' + JSON.stringify([f?.tool, f?.estado, (f?.salida ?? '').slice(0, 200)]));
-      charlaA.push(pide, r.texto);
-      if (yoA && !toolsAntesA.includes('shell_exec')) { ponerToolsA(toolsAntesA); await settle(); }
+      if (yoA && faltanA.length) { ponerToolsA([...toolsAntesA, ...faltanA]); await settle(); }
+
+      // En Allow, un comando corre sin tarjeta.
+      await ponerNivelA('comandos', 'allow', 'archivos:ask comandos:allow');
+      {
+        const n0 = pedidasA.length;
+        const pide = toolsA([{ name: 'shell_exec', args: { command: 'Write-Output smoke-call-allow' } }]);
+        const r = await pedirA(pide);
+        await quietoF(chatA()?.id);
+        const f = (await filasA()).at(-1);
+        if (f?.tool !== 'shell_exec' || f.estado !== 'ok' || !(f.salida ?? '').includes('smoke-call-allow') || pedidasA.length !== n0 || deLlamadaA()) fail('telefono: con «Commands and code» en Allow, el comando no corrió sin tarjeta: ' + JSON.stringify({ tool: [f?.tool, f?.estado, (f?.salida ?? '').slice(0, 160)], tarjetas: pedidasA.length - n0 }));
+        charlaA.push(pide, r.texto);
+      }
+
+      // En Ask, un comando muestra la tarjeta (sin la casilla), y ofrece «Allow
+      // for this call» para «Commands and code». Con ese clic, corre.
+      await ponerNivelA('comandos', 'ask', 'archivos:ask comandos:ask');
+      {
+        const n0 = pedidasA.length;
+        const pide = toolsA([{ name: 'shell_exec', args: { command: 'Write-Output smoke-call' } }]);
+        const va = pedirA(pide);
+        await until(() => deLlamadaA(), 6000);
+        await settle();
+        const t = deLlamadaA();
+        const boton = t?.querySelector('.rad-modal-actions > [data-accion="permiso-llamada"]') ?? null;
+        const lineaL = t?.querySelector('[data-estado="permiso-llamada"]');
+        const pend = datosF.confirmacion(chatA()?.id);
+        if (!t || t.querySelector('.dm-permiso-confiar')) fail('telefono: con «Commands and code» en Ask, un comando no mostró la tarjeta (o la mostró con «Don’t ask again»): ' + JSON.stringify({ tarjetas: tarjetasA().length, pedidas: pedidasA.length - n0, pendiente: Boolean(pend), filas: (await filasA()).slice(-2).map((x) => [x.tool, x.estado, (x.salida ?? '').slice(0, 160)]) }));
+        else if (!boton || botonesA(t).join('|') !== 'Decline|Allow for this call|Allow' || lineaL?.textContent !== 'Stops asking for Commands and code until this call ends.' || pend?.porLlamada?.grupo !== 'comandos') fail('telefono: la tarjeta de un comando no ofrece «Allow for this call» para «Commands and code»: ' + JSON.stringify({ botones: botonesA(t), linea: lineaL?.textContent ?? null, porLlamada: pend?.porLlamada ?? null }));
+        boton?.click();
+        const r = await va;
+        await quietoF(chatA()?.id);
+        const f = (await filasA()).at(-1);
+        if (f?.tool !== 'shell_exec' || f.estado !== 'ok' || !(f.salida ?? '').includes('smoke-call') || pedidasA.length !== n0 + 1) fail('telefono: aprobado con «Allow for this call», el comando no corrió: ' + JSON.stringify({ tool: [f?.tool, f?.estado, (f?.salida ?? '').slice(0, 200)], tarjetas: pedidasA.length - n0 }));
+        if (deLlamadaA() || datosF.confirmacion(chatA()?.id)) fail('telefono: aprobada con «Allow for this call», la tarjeta siguió abierta');
+        charlaA.push(pide, r.texto);
+      }
+
+      // «Files» en Allow, y el turno siguiente de la misma llamada: el comando
+      // corre sin tarjeta (su grupo quedó aprobado para la llamada, aunque
+      // siga en Ask), escribir FUERA de la carpeta también (Allow), y mandar a
+      // la papelera pregunta igual, sin «Allow for this call» (lo pregunta
+      // siempre). Se rechaza: el archivo queda, y lo mira smoke-blackcode.mjs.
+      await ponerNivelA('archivos', 'allow', 'archivos:allow comandos:ask');
+      {
+        const n0 = pedidasA.length;
+        const pide = toolsA([
+          { name: 'shell_exec', args: { command: 'Write-Output smoke-call-again' } },
+          { name: 'fs_write', args: { path: FUERA_A, content: 'allowed\n' } },
+          { name: 'fs_delete', args: { path: FUERA_A } },
+        ]);
+        const va = pedirA(pide);
+        await until(() => deLlamadaA(), 9000);
+        await settle();
+        const t = deLlamadaA();
+        const pend = datosF.confirmacion(chatA()?.id);
+        if (!t || pend?.name !== 'fs_delete') fail('telefono: mandar a la papelera con «Files» en Allow no mostró su tarjeta (o salió otra): ' + JSON.stringify({ pendiente: pend?.name ?? null, tarjetas: pedidasA.length - n0, filas: (await filasA()).slice(-3).map((x) => [x.tool, x.estado, (x.salida ?? '').slice(0, 120)]) }));
+        else {
+          if (t.querySelector('[data-accion="permiso-llamada"]') || t.querySelector('[data-estado="permiso-llamada"]') || pend.porLlamada || botonesA(t).join('|') !== 'Decline|Allow') fail('telefono: la tarjeta de mandar a la papelera ofrece «Allow for this call»: ' + JSON.stringify({ botones: botonesA(t), porLlamada: pend.porLlamada ?? null }));
+          [...t.querySelectorAll('.rad-button')].find((b) => b.textContent.trim() === 'Decline')?.click();
+        }
+        const r = await va;
+        await quietoF(chatA()?.id);
+        const f = (await filasA()).slice(-3);
+        const estados = f.map((x) => x.tool + ':' + x.estado).join(' ');
+        if (estados !== 'shell_exec:ok fs_write:ok fs_delete:declined' || pedidasA.length !== n0 + 1) fail('telefono: con «Commands and code» aprobado para la llamada y «Files» en Allow, no corrió sin tarjeta lo que tenía que correr, o la papelera no preguntó: ' + JSON.stringify({ estados, tarjetas: pedidasA.length - n0, salidas: f.map((x) => (x.salida ?? '').slice(0, 120)) }));
+        if (vecesA(r.texto, TE_DEJE_A) !== 1) fail('telefono: la tarjeta de la papelera, la única del turno, no se anunció una vez: ' + r.texto.slice(0, 400));
+        charlaA.push(pide, r.texto);
+      }
+      if (yoA && faltanA.length) { ponerToolsA(toolsAntesA); await settle(); }
     }
 
-    // Como lo encontró: los cuatro apagados (con sus interruptores) y la carpeta de fábrica.
-    for (const g of GRUPOS_A) if (swA(g)?.checked) swA(g).click();
-    await until(async () => { const a = (await estadoF()).actuar ?? {}; return GRUPOS_A.every((g) => a[g] === false); }, 4000);
+    // Como lo encontró: los cuatro en Off (con sus botones) y la carpeta de fábrica.
+    for (const g of GRUPOS_A) if (cajaA(g) && cajaA(g).dataset.nivel !== 'off') nivelBtnA(g, 'off')?.click();
+    await until(async () => { const a = (await estadoF()).actuar ?? {}; return GRUPOS_A.every((g) => a[g] === 'off') && tarjetaA?.dataset.actua === ''; }, 4000);
     const deVuelta = await window.rad.invoke('telefono:guardar', { carpeta: '' });
     await settle();
     const eA = await estadoF();
-    if (GRUPOS_A.some((g) => eA.actuar?.[g] !== false || swA(g)?.checked) || tarjetaA?.dataset.actua !== '' || deVuelta.ok !== true || eA.carpeta !== DE_FABRICA || rutaA() !== DE_FABRICA) fail('telefono: lo que puede la llamada no volvió a apagado y a la carpeta de fábrica: ' + JSON.stringify({ actuar: eA.actuar, carpeta: eA.carpeta, ruta: rutaA() }));
+    if (GRUPOS_A.some((g) => eA.actuar?.[g] !== 'off' || cajaA(g)?.dataset.nivel !== 'off') || tarjetaA?.dataset.actua !== '' || deVuelta.ok !== true || eA.carpeta !== DE_FABRICA || rutaA() !== DE_FABRICA) fail('telefono: lo que puede la llamada no volvió a Off y a la carpeta de fábrica: ' + JSON.stringify({ actuar: eA.actuar, niveles: GRUPOS_A.map((g) => cajaA(g)?.dataset.nivel ?? null), actua: tarjetaA?.dataset.actua ?? null, carpeta: eA.carpeta, ruta: rutaA() }));
     soltarA();
     await sim({ que: 'cerrar', conversacion: 'conv_smoke_actua' });
     await go('chat');
@@ -7636,6 +7762,25 @@ await go('ajustes', 'about');
     if (!meta.includes('Said on a call') || !chatView.querySelector('.dm-msg-voz svg')) fail('telefono: el mensaje no dice que se dijo en una llamada: ' + JSON.stringify(meta));
     datosF.fijarChat(chatF?.id, true);
     if (datosF.chat(chatF?.id)?.fijado) fail('telefono: un chat de llamada se pudo fijar');
+    // La fila de hang_up lleva su ícono, el tubo colgado (1.44.0: llevaba la
+    // llave genérica, y Fran pidió un teléfono), dibujado con el trazo de los
+    // demás íconos de tools: en px de pantalla, igual al del chevron de la app.
+    {
+      const filaColgar = alive(chatView.querySelectorAll('.dm-tool')).find((t) => t.dataset.tool === 'hang_up');
+      filaColgar?.scrollIntoView({ block: 'center' });
+      await settle();
+      const icono = filaColgar?.querySelector('.dm-tool-icono');
+      const trazoPx = (caja) => {
+        const svg = caja?.querySelector('svg');
+        if (!svg?.querySelector('path')) return null;
+        const escala = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+        return Math.round(parseFloat(getComputedStyle(svg.querySelector('path')).strokeWidth) * escala * 100) / 100;
+      };
+      const deColgar = trazoPx(icono);
+      const deApp = trazoPx(filaColgar?.querySelector('.dm-tool-chevron'));
+      if (!filaColgar || icono?.dataset.icono !== 'colgar' || !(icono.querySelector('svg path')?.getBoundingClientRect().width >= 6)) fail('telefono: la fila de hang_up no lleva el tubo colgado: ' + JSON.stringify({ fila: Boolean(filaColgar), icono: icono?.dataset.icono ?? '(genérico)' }));
+      else if (deColgar == null || deApp == null || Math.abs(deColgar - deApp) > 0.02) fail(`telefono: el ícono de hang_up tiene otro trazo: ${deColgar} px, el de la app ${deApp} px`);
+    }
     enIngles('en un chat de llamada');
   }
   // (los chats de las llamadas se van; el endpoint queda prendido para la pasada 2)
@@ -7645,7 +7790,7 @@ await go('ajustes', 'about');
   if (chatAntesF && datosF.chat(chatAntesF)) datosF.elegirChat(chatAntesF);
   await settle();
   if (llamadas().length) fail('telefono: los chats de las llamadas no se pudieron borrar');
-  data.telefono = 'apagado de fábrica, llave y sesión, respuesta de a tramos igual al chat, reintento sin duplicar, solo lectura con todo apagado, «Let phone act» (crear sin tarjeta, pisar con tarjeta encima de otra vista, el plazo, el corte con tarjeta, un comando), «gracias, Zac» cuelga, corte frena, Channels';
+  data.telefono = 'apagado de fábrica, llave y sesión, respuesta de a tramos igual al chat, reintento sin duplicar, solo lectura con todo apagado, «Let phone act» (niveles Off/Ask/Allow en Settings, crear sin tarjeta y sin relleno, pisar con tarjeta encima de otra vista y la frase del permiso una vez por turno, el plazo, el corte con tarjeta, un comando en Allow, «Allow for this call» para los comandos, la papelera que pregunta siempre), «gracias, Zac» cuelga, corte frena, Channels, el ícono de hang_up';
 }
 // </telefono>
 
@@ -7832,25 +7977,38 @@ await go('ajustes', 'about');
     const pedido = await simT({ que: 'pedir', llave: await simT({ que: 'llave' }), conversacion: d.conversacion, clave: d.clave, charla: ['Hola desde el celu'] });
     if (pedido.status !== 200 || pedido.texto === 'Esta línea no atiende.' || !pedido.done) fail('llamada: la sesión del celu no atendió el endpoint: ' + JSON.stringify(pedido).slice(0, 200));
     await until(() => !llamadasL().some((c) => datosL.respondiendo(c.id)), 20000);
-    // Con «Files» prendido, la llamada del celu crea lo nuevo en la carpeta de
+    // Con «Files» en Ask, la llamada del celu crea lo nuevo en la carpeta de
     // las llamadas, pero lo que pide permiso se rechaza de entrada: la tarjeta
-    // se aprueba en la PC, y quien llama desde el celu no la ve (1.43.0). En
-    // la PC no aparece ninguna tarjeta.
+    // se aprueba en la PC, y quien llama desde el celu no la ve (1.43.0). Con
+    // «Files» en Allow (1.44.0), pisar corre sin tarjeta también desde el celu,
+    // y mandar a la papelera, que pregunta siempre, se rechaza de entrada
+    // igual. En la PC no aparece ninguna tarjeta.
     {
-      await window.rad.invoke('telefono:guardar', { actuar: { archivos: true } });
+      await window.rad.invoke('telefono:guardar', { actuar: { archivos: 'ask' } });
+      if ((await estadoL()).actuar?.archivos !== 'ask') fail('llamada: «Files» no quedó en Ask para la llamada del celu: ' + JSON.stringify((await estadoL()).actuar));
       let tarjetas = 0;
       const soltar = datosL.on('confirmar', (x) => { if (x?.callId && !x.fin) tarjetas++; });
-      const pide = 'TOOLS: ' + JSON.stringify([{ name: 'fs_write', args: { path: 'phone-new.txt', content: 'from the phone\n' } }, { name: 'fs_write', args: { path: 'phone-new.txt', content: 'overwritten\n' } }]);
-      await simT({ que: 'pedir', llave: await simT({ que: 'llave' }), conversacion: d.conversacion, clave: d.clave, charla: ['Hola desde el celu', pedido.texto, pide] });
-      await sleep(150);
-      await until(() => !llamadasL().some((c) => datosL.respondiendo(c.id)), 20000);
-      const chatCelu = llamadasL().find((c) => c.conversacion === d.conversacion);
-      const filas = chatCelu ? (await datosL.hilo(chatCelu.id)).get().mensajes.filter((m) => m.rol === 'tool' && m.tool === 'fs_write') : [];
+      // (lo dicho y lo contestado: cada turno nuevo suma uno)
+      const charlaC = ['Hola desde el celu', pedido.texto];
+      const decirC = async (pide) => {
+        const rC = await simT({ que: 'pedir', llave: await simT({ que: 'llave' }), conversacion: d.conversacion, clave: d.clave, charla: [...charlaC, pide] });
+        await sleep(150);
+        await until(() => !llamadasL().some((c) => datosL.respondiendo(c.id)), 20000);
+        charlaC.push(pide, rC.texto ?? '');
+      };
+      const filasC = async () => { const chatCelu = llamadasL().find((c) => c.conversacion === d.conversacion); return chatCelu ? (await datosL.hilo(chatCelu.id)).get().mensajes.filter((m) => m.rol === 'tool' && (m.tool === 'fs_write' || m.tool === 'fs_delete')) : []; };
+      await decirC('TOOLS: ' + JSON.stringify([{ name: 'fs_write', args: { path: 'phone-new.txt', content: 'from the phone\n' } }, { name: 'fs_write', args: { path: 'phone-new.txt', content: 'overwritten\n' } }]));
+      const filas = await filasC();
+      if (filas.length !== 2 || filas[0].estado !== 'ok' || filas[1].estado !== 'declined' || !/from the phone/.test(filas[1].salida ?? '')) fail('llamada: con la llamada del celu, crear no corrió o pisar no se rechazó de entrada: ' + JSON.stringify(filas.map((f) => [f.tool, f.estado, (f.salida ?? '').slice(0, 100)])));
+      await window.rad.invoke('telefono:guardar', { actuar: { archivos: 'allow' } });
+      if ((await estadoL()).actuar?.archivos !== 'allow') fail('llamada: «Files» no quedó en Allow para la llamada del celu: ' + JSON.stringify((await estadoL()).actuar));
+      await decirC('TOOLS: ' + JSON.stringify([{ name: 'fs_write', args: { path: 'phone-new.txt', content: 'allowed from the phone\n' } }, { name: 'fs_delete', args: { path: 'phone-new.txt' } }]));
+      const filas2 = (await filasC()).slice(2);
+      if (filas2.map((f) => f.tool + ':' + f.estado).join(' ') !== 'fs_write:ok fs_delete:declined') fail('llamada: con «Files» en Allow, desde el celu pisar no corrió o la papelera no se rechazó de entrada: ' + JSON.stringify(filas2.map((f) => [f.tool, f.estado, (f.salida ?? '').slice(0, 100)])));
       soltar();
-      if (filas.length !== 2 || filas[0].estado !== 'ok' || filas[1].estado !== 'declined' || !/from the phone/.test(filas[1].salida ?? '')) fail('llamada: con la llamada del celu, crear no corrió o pisar no se rechazó de entrada: ' + JSON.stringify(filas.map((f) => [f.estado, (f.salida ?? '').slice(0, 100)])));
-      if (tarjetas || alive(document.querySelectorAll('.rad-overlays .rad-modal[data-permiso]')).length) fail('llamada: con la llamada del celu se mostró una tarjeta de permiso en la PC');
-      await window.rad.invoke('telefono:guardar', { actuar: { archivos: false } });
-      if ((await estadoL()).actuar?.archivos !== false) fail('llamada: «Files» no volvió a apagado después de la llamada del celu');
+      if (tarjetas || alive(document.querySelectorAll('.rad-overlays .rad-modal[data-permiso]')).length) fail('llamada: con la llamada del celu se mostró una tarjeta de permiso en la PC (' + tarjetas + ')');
+      await window.rad.invoke('telefono:guardar', { actuar: { archivos: 'off' } });
+      if ((await estadoL()).actuar?.archivos !== 'off') fail('llamada: «Files» no volvió a Off después de la llamada del celu');
     }
     const fin = await movilM.atender({ que: 'llamadaCortar' });
     if (fin.datos?.ok !== true || (await window.rad.invoke('voz:estado')).enLlamada !== false || (await estadoL()).sesiones !== 0) fail('llamada: al cortar la del celu no se cerró la sesión o no volvió la voz: ' + JSON.stringify(fin));

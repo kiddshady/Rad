@@ -1014,28 +1014,68 @@ function tarjetaLlamada() {
 }
 
 // Lo que el agente puede hacer durante una llamada («Let phone act», etapa 3).
-// Cuatro grupos, apagados de fábrica: la voz es un canal riesgoso (el oído se
-// equivoca, un video también habla), así que se abre de a uno. Los guarda el
-// proceso principal en _telefono y el turno los lee de ahí, nunca de lo que
-// mande la interfaz; qué tools son de cada grupo y cuáles piden la tarjeta lo
-// decide main/tools/llamada-politica.cjs. Cada fila dice qué abre y cuándo
-// pregunta, para que nadie prenda un grupo creyendo que la voz aprueba.
+// Cuatro grupos, en «Off» de fábrica: la voz es un canal riesgoso (el oído se
+// equivoca, un video también habla), así que se abre de a uno. Desde la
+// 1.44.0 cada grupo tiene tres niveles en vez de un interruptor: Off (no se
+// ofrece), Ask (pregunta con la tarjeta, como antes) y Allow (corre sin
+// tarjeta). Fran aprobó 15 tarjetas de 15 en una llamada y se le hizo
+// tedioso (04/12/2026). Las notas tienen dos: nunca preguntaron. Mandar a la
+// papelera y subir un archivo preguntan en cualquier nivel.
+// Los guarda el proceso principal en _telefono y el turno los lee de ahí,
+// nunca de lo que mande la interfaz; qué tools son de cada grupo y cuáles
+// piden la tarjeta lo decide main/tools/llamada-politica.cjs. Debajo de cada
+// grupo, una línea dice qué hace el nivel elegido, para que nadie suba uno
+// creyendo que la voz aprueba.
 // La carpeta de las llamadas es donde va lo que se crea sin preguntar; de
 // fábrica, <Documentos>/blackcode-space (la ruta que se ve es la efectiva).
+const NIVELES_LLAMADA = { off: 'Off', ask: 'Ask', allow: 'Allow' };
 const GRUPOS_LLAMADA = [
-  { id: 'notas', rotulo: 'Notes and memory', pista: 'Writes notes and remembers things, without asking.' },
-  { id: 'archivos', rotulo: 'Files', pista: 'Creates new files in the call folder without asking. Changing or deleting a file, or anything outside that folder, asks first.' },
-  { id: 'comandos', rotulo: 'Commands and code', pista: 'Runs commands and code, always asking first.' },
-  { id: 'escritorio', rotulo: 'Browser and desktop', pista: 'Opens programs and uses the browser, always asking first.' },
+  { id: 'notas', rotulo: 'Notes and memory', pistas: {
+    off: 'Off: it cannot write notes or remember things during a call.',
+    allow: 'Allow: writes notes and remembers things without asking.',
+  } },
+  { id: 'archivos', rotulo: 'Files', pistas: {
+    off: 'Off: it cannot create or change files during a call.',
+    ask: 'Ask: new files in the call folder are created without asking; everything else shows a card.',
+    allow: 'Allow: creates and changes files without asking. Moving one to the Recycle Bin still asks.',
+  } },
+  { id: 'comandos', rotulo: 'Commands and code', pistas: {
+    off: 'Off: it cannot run commands or code during a call.',
+    ask: 'Ask: each command or piece of code shows a card first.',
+    allow: 'Allow: runs commands and code without asking.',
+  } },
+  { id: 'escritorio', rotulo: 'Browser and desktop', pistas: {
+    off: 'Off: it cannot open programs, click or type during a call.',
+    ask: 'Ask: opening a program and each click or key in the browser show a card first.',
+    allow: 'Allow: opens programs and uses the browser without asking. Uploading a file still asks.',
+  } },
 ];
+// Lo que llega de main ya viene normalizado; esto es por si no: un nivel que
+// el grupo no tiene es 'off' (por defecto, negar), y el booleano de la 1.43.0
+// se lee como lo lee la política (true = Ask; en las notas, Allow).
+const nivelLlamada = (g, valor) => {
+  const v = valor === true ? (g.pistas.ask ? 'ask' : 'allow') : valor === 'ask' && !g.pistas.ask ? 'allow' : valor;
+  return typeof v === 'string' && v in g.pistas ? v : 'off';
+};
 function tarjetaLlamadaActua() {
-  const interruptores = new Map();
+  // Por grupo, un control de niveles propio (el núcleo no trae uno): los
+  // botones del nivel, con aria-pressed, y una marca que se desliza debajo
+  // del elegido. Con Tab se entra a cada botón; las flechas pasan al de al lado.
+  const controles = new Map(); // grupo → { caja, botones: Map(nivel → botón), pista, g }
   const filas = GRUPOS_LLAMADA.map((g) => {
-    const sw = h('input', '', { type: 'checkbox', role: 'switch', 'data-campo': `llamada-actua-${g.id}` });
-    interruptores.set(g.id, sw);
-    return h('div', 'dm-actua-fila', { 'data-grupo': g.id },
-      h('label', 'rad-switch', {}, sw, h('span', 'rad-switch-track'), g.rotulo),
-      h('p', 'dm-actua-pista', {}, g.pista));
+    const niveles = Object.keys(g.pistas);
+    const rotulo = h('span', 'dm-actua-rotulo', { id: `dm-actua-${g.id}` }, g.rotulo);
+    const botones = new Map(niveles.map((n) => [n, h('button', 'dm-actua-nivel', { type: 'button', 'data-nivel': n, 'aria-pressed': String(n === 'off') }, NIVELES_LLAMADA[n])]));
+    const caja = h('div', 'dm-actua-niveles', { role: 'group', 'aria-labelledby': rotulo.id, 'data-campo': `llamada-actua-${g.id}`, 'data-nivel': 'off' },
+      h('span', 'dm-actua-marca', { 'aria-hidden': 'true' }), ...botones.values());
+    // (por el CSSOM y no con un atributo style: la CSP de la app no deja estilos en línea)
+    caja.style.setProperty('--n', String(niveles.length));
+    caja.style.setProperty('--i', '0');
+    // (vacía: swapText pone el texto en su span, y releva ese span cuando cambia)
+    const pista = h('p', 'dm-actua-pista rad-swap');
+    swapText(pista, g.pistas.off);
+    controles.set(g.id, { caja, botones, pista, g });
+    return h('div', 'dm-actua-fila', { 'data-grupo': g.id }, rotulo, caja, pista);
   });
   const ruta = h('span', 'dm-carpeta-inicio rad-mono rad-swap', { 'data-campo': 'llamada-carpeta' });
   const cambiar = h('button', 'rad-button', { type: 'button', 'data-accion': 'llamada-carpeta' }, 'Change…');
@@ -1043,7 +1083,9 @@ function tarjetaLlamadaActua() {
   const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'llamada-actua' },
     h('h2', 'dm-tarjeta-nombre', {}, 'During a call, the agent can'),
     h('div', 'dm-actua', {}, ...filas),
-    h('p', 'dm-tarjeta-instr', { 'data-estado': 'llamada-actua-nota' }, 'Nothing said out loud approves anything. What needs approval shows a card on this screen for 20 seconds; without an answer, it does not run. In a call from your phone, it does not run at all.'),
+    h('p', 'dm-tarjeta-instr', { 'data-estado': 'llamada-actua-nota' }, 'Ask shows a card on this screen before each action. Allow runs it without asking. Moving a file to the Recycle Bin and uploading a file always ask.'),
+    // (lo de siempre, que sigue valiendo: la voz no aprueba, el plazo y el celu)
+    h('p', 'dm-tarjeta-instr', { 'data-estado': 'llamada-actua-voz' }, 'Nothing said out loud approves anything. A card waits 20 seconds; without an answer, it does not run. In a call from your phone no card can show, so only what is on Allow runs.'),
     h('h3', 'dm-subtarjeta-nombre', {}, 'Call folder'),
     h('p', 'dm-tarjeta-instr', {}, 'Where the agent puts the files it creates during a call.'),
     h('div', 'dm-carpeta-inicio-fila', {}, ruta, cambiar, deFabrica));
@@ -1052,26 +1094,58 @@ function tarjetaLlamadaActua() {
   let v = null;
   // (un grupo que se está guardando no lo pisa un aviso que salió antes del cambio)
   const guardando = new Set();
+  // Pone un control en ese nivel: el botón, la marca (que se desliza con su
+  // transición) y la línea de debajo (que se releva con swapText).
+  const mostrarNivel = (id, nivel) => {
+    const k = controles.get(id);
+    if (k.caja.dataset.nivel === nivel) return;
+    k.caja.dataset.nivel = nivel;
+    k.caja.style.setProperty('--i', String([...k.botones.keys()].indexOf(nivel)));
+    for (const [n, b] of k.botones) b.setAttribute('aria-pressed', String(n === nivel));
+    if (quieto) k.pista.replaceChildren(h('span', '', {}, k.g.pistas[nivel]));
+    else swapText(k.pista, k.g.pistas[nivel]);
+  };
+  // (la primera vez que llega lo guardado, todo va directo a su lugar: si la
+  // marca se deslizara desde Off y la línea se relevara, parecería que alguien
+  // lo acaba de cambiar)
+  let quieto = true;
   const poner = (nuevo) => {
     if (nuevo && typeof nuevo === 'object' && 'activo' in nuevo) v = nuevo;
     if (!v) return;
     const actuar = v.actuar && typeof v.actuar === 'object' ? v.actuar : {};
-    for (const [id, sw] of interruptores) if (!guardando.has(id)) sw.checked = actuar[id] === true;
-    tarjeta.dataset.actua = GRUPOS_LLAMADA.filter((g) => actuar[g.id] === true).map((g) => g.id).join(' ');
+    if (quieto) tarjeta.setAttribute('data-quieto', '');
+    for (const g of GRUPOS_LLAMADA) if (!guardando.has(g.id)) mostrarNivel(g.id, nivelLlamada(g, actuar[g.id]));
+    if (quieto) { quieto = false; requestAnimationFrame(() => requestAnimationFrame(() => tarjeta.removeAttribute('data-quieto'))); }
+    // («archivos:ask comandos:allow»: lo que no está en Off, en el orden de la tarjeta)
+    tarjeta.dataset.actua = GRUPOS_LLAMADA.map((g) => [g.id, nivelLlamada(g, actuar[g.id])]).filter(([, n]) => n !== 'off').map(([id, n]) => `${id}:${n}`).join(' ');
     swapText(ruta, typeof v.carpeta === 'string' ? v.carpeta : '');
   };
   // El error vuelve como en el resto de la pestaña: un aviso, y lo que se ve
-  // vuelve a lo guardado (el interruptor regresa solo, con su transición).
+  // vuelve a lo guardado (la marca regresa sola, con su transición).
   const guardar = async (cambio) => {
     const r = await window.rad.invoke('telefono:guardar', cambio).catch((err) => ({ ok: false, error: String(err?.message ?? err) }));
     poner(r);
     if (!r?.ok) toast({ text: r?.error || 'It could not be saved.', kind: 'danger' });
     return r;
   };
-  for (const [id, sw] of interruptores) {
-    sw.addEventListener('change', async () => {
-      guardando.add(id);
-      try { await guardar({ actuar: { [id]: sw.checked } }); } finally { guardando.delete(id); poner(); }
+  for (const [id, k] of controles) {
+    for (const [nivel, b] of k.botones) {
+      b.addEventListener('click', async () => {
+        if (k.caja.dataset.nivel === nivel) return;
+        // (se ve al instante; si main no lo guarda, poner() lo devuelve a lo guardado)
+        mostrarNivel(id, nivel);
+        guardando.add(id);
+        try { await guardar({ actuar: { [id]: nivel } }); } finally { guardando.delete(id); poner(); }
+      });
+    }
+    // las flechas pasan el foco al nivel de al lado (no lo eligen: eso es Enter o Espacio)
+    k.caja.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const lista = [...k.botones.values()];
+      const i = lista.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      lista[(i + (e.key === 'ArrowRight' ? 1 : -1) + lista.length) % lista.length].focus();
     });
   }
   cambiar.addEventListener('click', async () => {

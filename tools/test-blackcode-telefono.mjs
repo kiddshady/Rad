@@ -260,10 +260,25 @@ ok('parado no atiende', despues.status === 0 && Boolean(despues.error), JSON.str
   const { puerto: pc } = await c.escuchar();
   const sc = c.abrirSesion({ conversacion: 'conv_espera' });
   const pe = (charla) => pedir({ base: `http://127.0.0.1:${pc}`, llave: LLAVE, conversacion: 'conv_espera', clave: sc.clave, charla });
-  // callado del todo un buen rato: tres rellenos y no más, y después la respuesta
+  // callado del todo un buen rato (más de siete esperas): NUNCA se queda mudo.
+  // Sin nada dicho todavía, el primero es «Dame un segundo.» (1.44.0: arrancar
+  // con «Sigo con esto.» no tenía sentido), después las tres de siempre, y
+  // después alterna las de ESPERAS_LARGAS hasta que llega la respuesta. Hasta
+  // la 1.43.0 se callaba tras la tercera: con un grupo en «Allow» una cadena
+  // larga de tools pasaba los 8 s de ElevenLabs sin texto nuevo.
+  const L = telefono.ESPERAS_LARGAS;
+  const cola = (n) => Array.from({ length: n }, (_, i) => L[i % L.length]).join(' ');
+  // cuántas de la cola hay entre `antes` y `despues` (alternadas, desde la primera); -1 si el texto no es ese
+  const conCola = (antes, texto, despues) => { for (let n = 0; n < 60; n++) if (texto === `${antes}${n ? ` ${cola(n)}` : ''}${despues}`) return n; return -1; };
+  ok('espera: las largas son dos, distintas, y no prometen nada', L.length === 2 && L[0] !== L[1] && L.every((f) => !/casi|toque|segundo/i.test(f)), JSON.stringify(L));
+  ok('espera: la primera de un turno callado es «Dame un segundo.»', telefono.ESPERA_PRIMERA === 'Dame un segundo.' && !telefono.ESPERAS.includes(telefono.ESPERA_PRIMERA), JSON.stringify(telefono.ESPERA_PRIMERA));
   responde = async (t) => { await pausa(900); c.tramo(t.id, 'Listo.'); c.fin(t.id); };
   const r1 = await pe(['uno']);
-  ok('espera: tres rellenos y la respuesta', r1.texto === 'Sigo con esto. Ya casi. Un toque más. Listo.', JSON.stringify(r1.texto));
+  ok('espera: sin nada dicho, «Dame un segundo.», las tres de siempre y sigue con las largas hasta la respuesta', conCola('Dame un segundo. Sigo con esto. Ya casi. Un toque más.', r1.texto, ' Listo.') >= 1, JSON.stringify(r1.texto));
+  // con algo dicho antes de callarse (una oración entera): las de siempre, desde la primera
+  responde = async (t) => { c.tramo(t.id, 'Ahí me fijo.'); await pausa(900); c.tramo(t.id, ' Listo.'); c.fin(t.id); };
+  const r1b = await pe(['uno', 'x', 'dos', 'x', 'tres', 'x', 'cuatro']);
+  ok('espera: con algo dicho, las tres de siempre sin «Dame un segundo.», y no se queda mudo', conCola('Ahí me fijo. Sigo con esto. Ya casi. Un toque más.', r1b.texto, '  Listo.') >= 1, JSON.stringify(r1b.texto));
   // a mitad de una oración: la corta antes de rellenar, y la respuesta sigue después
   responde = async (t) => { c.tramo(t.id, 'Las luces quedaron'); await pausa(200); c.tramo(t.id, ' en magenta.'); c.fin(t.id); };
   const r2 = await pe(['uno', 'x', 'dos']);
@@ -300,7 +315,10 @@ ok('parado no atiende', despues.status === 0 && Boolean(despues.error), JSON.str
     c.fin(t.id);
   };
   const r1 = await pe(['uno']);
-  ok('permiso: las del permiso mientras espera, y después las comunes sin gastar', r1.texto === `${P.join(' ')} Sigo con esto. Ya casi. Un toque más. Listo.`, JSON.stringify(r1.texto));
+  const L = telefono.ESPERAS_LARGAS;
+  // (después de las tres comunes pueden entrar una o dos de las largas, según el reloj)
+  const largas = (antes, texto, despues) => { for (let n = 0; n < 60; n++) if (texto === `${antes}${Array.from({ length: n }, (_, i) => ` ${L[i % L.length]}`).join('')}${despues}`) return n; return -1; };
+  ok('permiso: las del permiso mientras espera, y después las comunes sin gastar', largas(`${P.join(' ')} Sigo con esto. Ya casi. Un toque más.`, r1.texto, ' Listo.') >= 0, JSON.stringify(r1.texto));
   // dos tarjetas en el mismo turno: cada una con sus tres frases
   responde = async (t) => {
     c.esperando(t.id, true);
@@ -320,31 +338,113 @@ ok('parado no atiende', despues.status === 0 && Boolean(despues.error), JSON.str
   const m = medidas2.at(-1);
   ok('medir: cada línea lleva modelo y proveedor', m?.modelo === 'zai-org-glm-5.4' && m?.proveedor === 'venice', JSON.stringify(m));
   ok('medir: los rellenos quedan marcados, sin su texto', m?.marcas.filter(([q]) => q === 'espera').length === 6 && !/pantalla|permiso\.|Hecho/.test(JSON.stringify(m)), JSON.stringify(m?.marcas));
+  // El modelo con el que el turno sale DE VERDAD (1.44.0): lo dice la interfaz
+  // con anotarModelo y es el que queda en la medida. Hasta la 1.43.0, con el
+  // modelo del agente, la línea quedaba con modelo y proveedor vacíos.
+  {
+    let turnoVivo = null;
+    responde = async (t) => { turnoVivo = t; await pausa(60); c.tramo(t.id, 'Ok.'); c.fin(t.id); };
+    const pr = pe(['uno', 'x', 'dos', 'x', 'tres']);
+    await hasta(() => turnoVivo);
+    const id = turnoVivo.id;
+    const malos = [
+      ['sin datos', null],
+      ['modelo vacío', { modelo: '', proveedor: 'venice' }],
+      ['proveedor vacío', { modelo: 'deepseek-v3.2', proveedor: '' }],
+      ['un salto de línea', { modelo: 'deepseek\nv3', proveedor: 'venice' }],
+      ['un retorno', { modelo: 'deepseek-v3.2', proveedor: 'ven\rice' }],
+      ['más de 120 caracteres', { modelo: 'x'.repeat(121), proveedor: 'venice' }],
+      ['un número', { modelo: 42, proveedor: 'venice' }],
+    ];
+    for (const [nombre, d] of malos) ok(`modelo del turno, ${nombre}: se ignora`, c.anotarModelo(id, d) === false);
+    ok('modelo del turno: 120 caracteres justos valen', c.anotarModelo(id, { modelo: 'y'.repeat(120), proveedor: 'openrouter' }) === true);
+    ok('modelo del turno: el que sale de verdad se anota', c.anotarModelo(id, { modelo: 'deepseek-v3.2', proveedor: 'venice' }) === true);
+    ok('modelo del turno: un turno que no existe no hace nada', c.anotarModelo('t0-nada', { modelo: 'a', proveedor: 'b' }) === false);
+    await pr;
+    ok('modelo del turno: queda en la medida (y lo ignorado no la tocó)', medidas2.at(-1)?.modelo === 'deepseek-v3.2' && medidas2.at(-1)?.proveedor === 'venice', JSON.stringify(medidas2.at(-1)));
+    ok('modelo del turno: con el turno terminado ya no se toca', c.anotarModelo(id, { modelo: 'otro', proveedor: 'venice' }) === false);
+  }
   await c.parar();
 }
-
-// La nota de la llamada: con todo apagado, EXACTAMENTE la de antes de la etapa
-// 3 (cada palabra viaja en cada turno, y el humo la compara); con grupos
-// prendidos, qué puede y las reglas de la voz.
+// Sin «Model during calls», un turno nace con modelo y proveedor vacíos; si
+// la interfaz dice con cuál salió (el del agente), la medida lo lleva.
 {
-  const DE_ANTES = '[Voice call] The user is talking to you out loud in a live voice call: what they said was transcribed automatically (it may have small mistakes), and everything you write is read aloud by a text-to-speech voice as it arrives. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it: no markdown, no lists, no code, no URLs, no emoji; write numbers, units and abbreviations the way they are said. The tools of connected services (MCP servers, like the home controls) work as usual: use them when asked. Your other tools can only read in a call: you cannot change files or run commands on the PC. Do not bring that up on your own; only if the user asks for one of those, tell them it has to be done from BlackCode on the PC. Before a tool that may take a while, say a few words, so the call is not silent. What you said in earlier turns of this call was based on the results you saw then: the record of earlier tools shows only the start of each result, and a detail missing from it is not a reason to doubt what you said. Do not take back or "correct" something you said earlier unless a new result in this turn contradicts it. When the user says goodbye or the conversation is over, call hang_up and say one short goodbye: only once, before or after calling it, not both.';
+  const medidas3 = [];
+  let responde = async () => {};
+  const c = telefono.crear({ config: () => ({ llave: LLAVE, puerto: 0 }), alTurno: (t) => responde(t), alMedir: (m) => medidas3.push(m), esperaMs: 5000, respiroMs: 200 });
+  const { puerto: pc } = await c.escuchar();
+  const sc = c.abrirSesion({ conversacion: 'conv_modelo' });
+  responde = async (t) => { c.anotarModelo(t.id, { modelo: 'deepseek-v3.2', proveedor: 'venice' }); await pausa(20); c.tramo(t.id, 'Ok.'); c.fin(t.id); };
+  await pedir({ base: `http://127.0.0.1:${pc}`, llave: LLAVE, conversacion: 'conv_modelo', clave: sc.clave, charla: ['hola'] });
+  ok('modelo del turno: con el modelo del agente, la medida ya no queda vacía', medidas3.at(-1)?.modelo === 'deepseek-v3.2' && medidas3.at(-1)?.proveedor === 'venice', JSON.stringify(medidas3.at(-1)));
+  // el cierre de la sesión se avisa (alCerrarSesion), y un oyente que tira no rompe el cierre
+  await c.parar();
+}
+{
+  const cierres = [];
+  const c = telefono.crear({ config: () => ({ llave: LLAVE, puerto: 0 }), alCerrarSesion: (x) => { cierres.push(x.conversacion); throw new Error('oyente roto'); } });
+  c.abrirSesion({ conversacion: 'conv_a' });
+  c.abrirSesion({ conversacion: 'conv_b' });
+  const avisoAntes = console.warn;
+  console.warn = () => {};
+  const cerro = c.cerrarSesion('conv_a');
+  ok('cierre de sesión: se avisa con su conversación, y un oyente que tira no lo rompe', cerro === true && cierres.join() === 'conv_a' && c.estado().sesiones === 1, JSON.stringify(cierres));
+  ok('cierre de sesión: cerrar una que no existe no avisa', c.cerrarSesion('conv_a') === false && cierres.length === 1);
+  await c.parar();
+  console.warn = avisoAntes;
+  ok('cierre de sesión: parar avisa las que quedaban', cierres.join() === 'conv_a,conv_b', JSON.stringify(cierres));
+}
+
+// La nota de la llamada: con todo en 'off', la de solo lectura (PHONE_NOTE:
+// cada palabra viaja en cada turno, y el humo la usa); con grupos prendidos,
+// qué puede, qué corre sin preguntar, qué muestra la tarjeta, y las reglas de
+// la voz. Desde la 1.44.0 ya no le pide decir algo antes de una tool: le pide
+// que NO lo anuncie (B4 del 04/12/2026: «a veces es mejor un buen silencio»).
+{
+  const DE_ANTES = '[Voice call] The user is talking to you out loud in a live voice call: what they said was transcribed automatically (it may have small mistakes), and everything you write is read aloud by a text-to-speech voice as it arrives. Answer in the language the user spoke, in one to three short plain sentences, the way you would say it: no markdown, no lists, no code, no URLs, no emoji; write numbers, units and abbreviations the way they are said. The tools of connected services (MCP servers, like the home controls) work as usual: use them when asked. Your other tools can only read in a call: you cannot change files or run commands on the PC. Do not bring that up on your own; only if the user asks for one of those, tell them it has to be done from BlackCode on the PC. Do not announce a tool (no "one moment", "let me see" or "I will do it now"): call it right away and speak after it, with the result in one short sentence. The call fills long silences on its own. What you said in earlier turns of this call was based on the results you saw then: the record of earlier tools shows only the start of each result, and a detail missing from it is not a reason to doubt what you said. Do not take back or "correct" something you said earlier unless a new result in this turn contradicts it. When the user says goodbye or the conversation is over, call hang_up and say one short goodbye: only once, before or after calling it, not both.';
   const { notaLlamada, PHONE_NOTE } = telefono;
-  ok('nota: PHONE_NOTE sigue siendo la de antes', PHONE_NOTE === DE_ANTES);
-  ok('nota: con todo apagado (o con lo viejo o roto) es la de antes', [undefined, null, false, true, {}, { notas: false, archivos: false }, { archivos: 'true' }, { comandos: 1 }].every((a) => notaLlamada(a, 'C:\\calls') === DE_ANTES));
+  ok('nota: PHONE_NOTE es la de solo lectura, con «no anunciar»', PHONE_NOTE === DE_ANTES, PHONE_NOTE);
+  // (ninguna frase le pide avisar o rellenar antes de una tool, con ningún nivel)
+  const TODOS_LOS_NIVELES = [PHONE_NOTE, notaLlamada({ notas: 'allow', archivos: 'ask', comandos: 'ask', escritorio: 'ask' }, 'C:\\calls'), notaLlamada({ notas: 'allow', archivos: 'allow', comandos: 'allow', escritorio: 'allow' }, 'C:\\calls')];
+  ok('nota: no le pide avisar antes de una tool, ni anunciar la tarjeta', TODOS_LOS_NIVELES.every((n) => !/Before a tool|say a few words|so the call is not silent|Before acting|tell the user in a few words/.test(n) && n.includes('Do not announce a tool')), TODOS_LOS_NIVELES.join('\n\n'));
+  ok('nota: con todo en off (o con lo viejo o roto) es la de solo lectura', [undefined, null, false, true, {}, { notas: false, archivos: false }, { notas: 'off', archivos: 'off', comandos: 'off', escritorio: 'off' }, { archivos: 'true' }, { comandos: 1 }, { escritorio: 'yes' }, { archivos: 'ASK' }].every((a) => notaLlamada(a, 'C:\\calls') === DE_ANTES));
   const CARPETA = 'C:\\Users\\x\\Documents\\blackcode-space';
-  const archivos = notaLlamada({ archivos: true }, CARPETA);
-  ok('nota con Files: dice qué puede y qué no', archivos.includes('In this call you can also: create and change files.') && /Still not in a call: write notes and memories; run commands and code; open files and links, and use the browser\./.test(archivos) && !archivos.includes('can only read in a call'), archivos);
-  ok('nota con Files: el nombre exacto antes de actuar, y no adivinar una ruta oída', archivos.includes('say the exact name of the file or folder') && archivos.includes('Never guess a path you heard') && archivos.includes('listing the folder'), archivos);
-  ok('nota con Files: lo nuevo va a la carpeta de las llamadas, con su ruta', archivos.includes(`Create new files in the call folder, ${CARPETA}`), archivos);
-  ok('nota con Files: la tarjeta (avisar y esperar, no reintentar, lo dicho no la reemplaza)', archivos.includes('permission card on the PC screen') && archivos.includes('wait') && archivos.includes('do not retry') && archivos.includes('never replace the card'), archivos);
-  ok('nota con Files: el principio y el final de siempre', archivos.startsWith('[Voice call] ') && archivos.endsWith('only once, before or after calling it, not both.'), archivos.slice(-120));
-  const notas = notaLlamada({ notas: true }, CARPETA);
-  ok('nota con solo Notes: sin tarjeta ni carpeta (no hay qué aprobar)', notas.includes('write notes and memories') && !notas.includes('permission card') && !notas.includes('call folder'), notas);
-  const escritorio = notaLlamada({ escritorio: true }, CARPETA);
-  ok('nota con solo Browser: tarjeta sí, carpeta no (no crea archivos)', escritorio.includes('permission card') && !escritorio.includes('call folder'), escritorio);
-  const todos = notaLlamada({ notas: true, archivos: true, comandos: true, escritorio: true }, '');
-  ok('nota con todo: sin «Still not», y sin carpeta si no hay una', !todos.includes('Still not') && !todos.includes('call folder') && todos.includes('run commands and code'), todos);
-  ok('nota: corta (viaja en cada turno)', notaLlamada({ notas: true, archivos: true, comandos: true, escritorio: true }, CARPETA).length - DE_ANTES.length < 800, String(notaLlamada({ notas: true, archivos: true, comandos: true, escritorio: true }, CARPETA).length));
+  // Files en ask (y un true viejo, que es lo mismo)
+  const archivos = notaLlamada({ archivos: 'ask' }, CARPETA);
+  ok('nota: un true viejo se lee como ask', notaLlamada({ archivos: true }, CARPETA) === archivos);
+  ok('nota con Files en ask: dice qué puede y qué no', archivos.includes('In this call you can also: create and change files.') && /Still not in a call: write notes and memories; run commands and code; open files and links, and use the browser\./.test(archivos) && !archivos.includes('can only read in a call'), archivos);
+  ok('nota con Files en ask: no adivinar una ruta oída, y el nombre exacto con el resultado', archivos.includes('Never guess a path you heard') && archivos.includes('listing the folder') && archivos.includes('When you give the result, say the exact name of the file or folder.'), archivos);
+  ok('nota con Files en ask: lo nuevo va a la carpeta de las llamadas, con su ruta', archivos.includes(`Create new files in the call folder, ${CARPETA}`), archivos);
+  ok('nota con Files en ask: muestra la tarjeta, salvo crear en la carpeta', archivos.includes('These show a permission card on the PC screen and wait for a click: create and change files (creating a new file in the call folder does not).') && !archivos.includes('run without asking'), archivos);
+  ok('nota con Files en ask: la papelera siempre, y nada de subir archivos (escritorio está en off)', archivos.includes('Moving a file to the Recycle Bin always shows the card.') && !archivos.includes('uploading'), archivos);
+  ok('nota con Files en ask: la tarjeta la anuncia la llamada, no reintentar, lo dicho no la reemplaza', archivos.includes('The call tells the user about the card on its own: do not announce it.') && archivos.includes('do not retry') && archivos.includes('never replace the card'), archivos);
+  ok('nota con Files en ask: el principio y el final de siempre', archivos.startsWith('[Voice call] ') && archivos.endsWith('only once, before or after calling it, not both.'), archivos.slice(-120));
+  // Files en allow: corre sin preguntar, pero la papelera sigue con tarjeta
+  const archivosAllow = notaLlamada({ archivos: 'allow' }, CARPETA);
+  ok('nota con Files en allow: corre sin preguntar', archivosAllow.includes('These run without asking: create and change files.') && !archivosAllow.includes('wait for a click'), archivosAllow);
+  ok('nota con Files en allow: la papelera igual muestra la tarjeta, y vale la regla de la tarjeta', archivosAllow.includes('Moving a file to the Recycle Bin always shows a permission card on the PC screen.') && archivosAllow.includes('never replace the card'), archivosAllow);
+  // Commands en allow solo: sin ninguna tarjeta posible, no se habla de tarjetas
+  const comandosAllow = notaLlamada({ comandos: 'allow' }, CARPETA);
+  ok('nota con solo Commands en allow: sin tarjeta, y con la carpeta (ahí corre)', comandosAllow.includes('These run without asking: run commands and code.') && !comandosAllow.includes('permission card') && !comandosAllow.includes('Recycle Bin') && comandosAllow.includes(`call folder, ${CARPETA}`), comandosAllow);
+  // Browser en ask: tarjeta, y subir un archivo siempre; sin carpeta (no crea archivos)
+  const escritorio = notaLlamada({ escritorio: 'ask' }, CARPETA);
+  ok('nota con solo Browser en ask: tarjeta sí, subir siempre, carpeta no', escritorio.includes('wait for a click: open files and links, and use the browser.') && escritorio.includes('Uploading a file to a page always shows the card.') && !escritorio.includes('call folder'), escritorio);
+  // mezcla: allow y ask juntos, y las dos que preguntan siempre
+  const mezcla = notaLlamada({ notas: 'allow', archivos: 'allow', comandos: 'ask', escritorio: 'allow' }, CARPETA);
+  ok('nota mezclada: cada grupo en su lista', mezcla.includes('These run without asking: create and change files; open files and links, and use the browser.') && mezcla.includes('wait for a click: run commands and code.') && mezcla.includes('Moving a file to the Recycle Bin and uploading a file to a page always show the card.'), mezcla);
+  ok('nota mezclada: notas no va en ninguna lista (nunca preguntó)', !/without asking:[^.]*notes/.test(mezcla) && !/wait for a click:[^.]*notes/.test(mezcla), mezcla);
+  // la papelera y subir un archivo se nombran solo si el agente tiene esa tool (cuando se sabe cuáles tiene)
+  const todoAllow = { archivos: 'allow', escritorio: 'allow' };
+  ok('nota: sin fs_delete ni browser_upload no se nombran sus tarjetas', !/Recycle Bin|uploading a file/.test(notaLlamada(todoAllow, CARPETA, ['fs_write', 'browser_click'])) && !/permission card/.test(notaLlamada(todoAllow, CARPETA, ['fs_write', 'browser_click'])));
+  ok('nota: con una sola de las dos se nombra esa', /Moving a file to the Recycle Bin always shows a permission card/.test(notaLlamada(todoAllow, CARPETA, ['fs_write', 'fs_delete'])) && !/uploading a file/i.test(notaLlamada(todoAllow, CARPETA, ['fs_write', 'fs_delete'])), notaLlamada(todoAllow, CARPETA, ['fs_write', 'fs_delete']));
+  ok('nota: sin la lista de tools se nombran las dos, como antes', notaLlamada(todoAllow, CARPETA) === notaLlamada(todoAllow, CARPETA, ['fs_delete', 'browser_upload']) && /Recycle Bin and uploading a file to a page always show/.test(notaLlamada(todoAllow, CARPETA)));
+  const notas = notaLlamada({ notas: 'allow' }, CARPETA);
+  ok('nota con solo Notes: sin tarjeta ni carpeta (no hay qué aprobar)', notas.includes('write notes and memories') && !notas.includes('permission card') && !notas.includes('call folder') && !notas.includes('without asking'), notas);
+  ok('nota: un grupo que el agente no tiene llega como off y se dice que no está', notaLlamada({ archivos: 'off', comandos: 'allow' }, CARPETA).includes('Still not in a call: write notes and memories; create and change files; open files'));
+  const todos = notaLlamada({ notas: 'allow', archivos: 'ask', comandos: 'ask', escritorio: 'ask' }, '');
+  ok('nota con todo: sin «Still not», y sin carpeta si no hay una (ni la excepción de crear)', !todos.includes('Still not') && !todos.includes('call folder') && todos.includes('run commands and code'), todos);
+  const larga = notaLlamada({ notas: 'allow', archivos: 'ask', comandos: 'allow', escritorio: 'ask' }, CARPETA);
+  ok('nota: corta (viaja en cada turno)', larga.length - DE_ANTES.length < 900, String(larga.length - DE_ANTES.length));
 }
 
 if (failures.length) {

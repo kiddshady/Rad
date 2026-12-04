@@ -1,5 +1,67 @@
 # Changelog
 
+## BlackCode 1.44.0 (2026-12-04): niveles en las llamadas, y menos muletillas
+
+Lo que viste en tus dos primeras llamadas de verdad (9 minutos cada una). En
+una aprobaste 15 tarjetas de 15, y 11 eran clics, tipeos y teclas del
+navegador para una sola cosa: mandarte un WhatsApp. Y las muletillas salían a
+destiempo: pediste apagar las luces y oíste «Dale, un segundo.» cuando ya
+estaban apagadas.
+
+- **Settings › Calls tiene niveles en vez de interruptores.** Cada grupo va en
+  **Off** (no se ofrece), **Ask** (muestra la tarjeta, como hasta ahora) o
+  **Allow** (corre sin tarjeta). Notes and memory tiene solo Off y Allow:
+  nunca preguntó. Lo que habías prendido en la 1.43.0 queda en Ask, y lo
+  apagado, en Off. Debajo de cada grupo, una línea dice qué hace el nivel
+  elegido.
+- **«Allow for this call»**, un tercer botón en la tarjeta de una llamada: un
+  clic aprueba esa acción y deja de preguntar por todo su grupo hasta que
+  cortás. No se guarda en ningún lado: la llamada siguiente vuelve a
+  preguntar. «Allow» sigue aprobando solo esa.
+- **Dos cosas preguntan siempre**, en cualquier nivel y aunque el grupo esté
+  aprobado para la llamada: mandar un archivo a la papelera y subir un archivo
+  a una página. Su tarjeta no ofrece «Allow for this call».
+- Sigue valiendo que nada dicho en voz alta aprueba nada: autoriza el nivel
+  que dejaste en Settings o un clic tuyo en la tarjeta. Desde el celu, donde
+  no hay tarjeta, corre solo lo que está en Allow.
+- **Ya no hay muletilla al arrancar una acción.** «Dale, un segundo.» salía en
+  el mismo instante en que arrancaba la tool, aunque la tool tardara menos de
+  medio segundo. Ahora, mejor un buen silencio. El único relleno que queda es
+  el que sale tras 6 segundos sin decir nada, que hace falta: a los 8 sin
+  texto nuevo, ElevenLabs da la respuesta por fallada y al tercer intento
+  corta la llamada.
+- Si el turno todavía no dijo nada, ese relleno empieza con **«Dame un
+  segundo.»** en vez de «Sigo con esto.» (que no tiene sentido como primeras
+  palabras).
+- **Una tarea larga en Allow ya no deja la llamada muda.** El relleno decía
+  hasta tres frases por turno y después se callaba; con la tarjeta frenando
+  cada paso no se notaba, pero en Allow una cadena larga (abrir una página,
+  leerla, escribir, apretar) corre de un tirón, y pasados unos 26 segundos sin
+  que el agente diga nada la llamada se podía cortar. Ahora, después de las
+  tres, alterna «Todavía estoy con esto.» y «Sigo con esto.» cada 6 segundos
+  hasta que el agente hable.
+- **Bajar un nivel en Settings a mitad de una tarea la frena desde la acción
+  siguiente.** Los niveles se leían una sola vez, al empezar el turno: si
+  veías al agente encadenar acciones en Allow y pasabas el grupo a Ask o a
+  Off, seguía corriendo hasta terminar. Ahora cada acción mira el nivel del
+  momento y vale el más cauto de los dos. Subir un nivel sigue valiendo desde
+  el turno siguiente.
+- **«Te dejé el permiso en la pantalla.» se dice una vez por turno**, con la
+  primera tarjeta. Las siguientes del mismo turno aparecen calladas.
+- **El agente ya no anuncia lo que va a hacer** («un momento», «a ver», «ya lo
+  hago»): hace la acción de una y después dice el resultado en una oración
+  corta, con el nombre exacto del archivo o la carpeta que tocó.
+- **La fila de «hang_up» en el chat de una llamada lleva un teléfono** (el tubo
+  colgado, el mismo del botón rojo de cortar) en vez de la llave inglesa.
+- **Los tiempos de las llamadas anotan el modelo de verdad.** En tus llamadas,
+  todas las líneas de `llamadas-tiempos.jsonl` quedaron con el modelo y el
+  proveedor vacíos: solo se anotaba el de «Model during calls», y vos usás el
+  del agente. Ahora queda el modelo con el que salió cada turno.
+- El humo de BlackCode recorre los niveles, crear sin tarjeta y sin
+  muletilla, dos tarjetas en un turno con una sola frase, un comando en
+  Allow, «Allow for this call» y el comando siguiente sin tarjeta, la papelera
+  que pregunta igual, la llamada del celu en Allow y el ícono de colgar.
+
 ## BlackCode 1.43.0 (2026-12-04): el agente actúa en una llamada
 
 Hasta ahora, en una llamada de voz el agente solo podía leer. Ahora puede

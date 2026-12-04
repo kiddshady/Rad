@@ -617,7 +617,7 @@ try {
   //     funciones de verdad, reglaDeLlamada y esperarTarjeta) y el cableado se
   //     mira en su fuente.
   {
-    const { esperarTarjeta, reglaDeLlamada, PLAZO_TARJETA_MS } = require(path.join(NIX, 'chat.cjs'));
+    const { esperarTarjeta, contestarTarjeta, reglaDeLlamada, PLAZO_TARJETA_MS } = require(path.join(NIX, 'chat.cjs'));
     check(PLAZO_TARJETA_MS === 20000, `llamada que actúa: el plazo de la tarjeta es ${PLAZO_TARJETA_MS} ms, no 20 s`);
     const carpetaLl = path.join(taller, 'blackcode-space');
     fs.mkdirSync(carpetaLl, { recursive: true });
@@ -625,8 +625,11 @@ try {
     const PLAZO = 120;
     const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
     const hasta = async (cond, ms = 2000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (cond()) return true; await pausa(5); } return cond(); };
-    // `comoSiempre`: la regla de un chat (manual sin confiar pide; automático no)
-    const turno = ({ actuar, modo = 'auto', confiados = [], remota = false, carpeta = carpetaLl }) => {
+    // `comoSiempre`: la regla de un chat (manual sin confiar pide; automático no).
+    // `aprobados`: lo aprobado «for this call» (chat → Set de grupos), como el
+    // Map de chat.cjs; `epoca()`: la de la llamada en curso. Las dos se leen en
+    // cada tool, como en chat.cjs.
+    const turno = ({ actuar, modo = 'auto', confiados = [], remota = false, carpeta = carpetaLl, aprobados = new Map(), epoca = () => 0, vigente = null }) => {
       const pendientes = new Map();
       const eventos = [];
       const avisar = (tipo, extra = {}) => eventos.push({ tipo, ...extra });
@@ -635,12 +638,14 @@ try {
       const comoSiempre = (name) => modo !== 'auto' && !confiados.includes(name);
       const s = herramientas.crearSesion({
         reqId: `rl${Math.random().toString(36).slice(2, 8)}`, convoId: 'c-llamada', ac, cwd: carpeta,
-        tools: ['fs_read', 'fs_write', 'fs_edit', 'shell_exec', 'hang_up'],
+        tools: ['fs_read', 'fs_write', 'fs_edit', 'fs_delete', 'shell_exec', 'hang_up'],
         telefono: { actuar },
-        confirma: reglaDeLlamada(comoSiempre, { carpeta }),
-        confirm: (name, args, callId) => esperarTarjeta({ pendientes, signal: ac.signal, callId, name, chat: 'c-llamada', avisar, armar: async () => { armados.push(name); return { callId, name }; }, sinConfiar: true, plazoMs: PLAZO, remota: () => remota }),
+        confirma: reglaDeLlamada(comoSiempre, { carpeta, actuar, confiados: () => aprobados.get('c-llamada'), ...(vigente ? { vigente } : {}) }),
+        confirm: (name, args, callId) => esperarTarjeta({ pendientes, signal: ac.signal, callId, name, chat: 'c-llamada', avisar, armar: async () => { armados.push(name); return { callId, name }; }, sinConfiar: true, plazoMs: PLAZO, remota: () => remota, ofrecerLlamada: true, epoca: epoca() }),
       });
-      return { s, pendientes, eventos, ac, armados };
+      // (lo que hace 'chat:confirmar' con la respuesta de la interfaz)
+      const contestar = (respuesta, { epocaAhora = epoca(), confiadosChat = new Map() } = {}) => contestarTarjeta(respuesta, { pendientes, confiados: confiadosChat, aprobados, epoca: epocaAhora });
+      return { s, pendientes, eventos, ac, armados, aprobados, contestar };
     };
 
     // todo apagado: como antes, no hay con qué escribir
@@ -722,6 +727,153 @@ try {
         check(r.error && s.resumen().at(-1)?.status === 'aborted', `llamada que actúa: un Stop con la tarjeta abierta dio ${s.resumen().at(-1)?.status}`);
         check(!eventos.some((e) => e.tipo === 'confirmar-fin') && pendientes.size === 0, 'llamada que actúa: después de un Stop el reloj de la tarjeta siguió vivo');
       }
+
+      // ----- 1.44.0: niveles por grupo y «Allow for this call» -----
+      // (Fran aprobó 15 tarjetas de 15 en una llamada, 11 para mandar un WhatsApp)
+      const pisar = { path: path.join(carpetaLl, 'viejo.txt'), content: 'x' };
+      const borrar = { path: path.join(carpetaLl, 'viejo.txt') };
+      // nivel allow: corre sin tarjeta (también pisar, que en ask pide); en ask, pide
+      {
+        const allow = turno({ actuar: { archivos: 'allow', comandos: 'ask' } });
+        check(allow.s.run.needsConfirm('fs_write', pisar) === false && allow.s.run.needsConfirm('fs_edit', { path: pisar.path, old_string: 'a', new_string: 'b' }) === false, 'niveles: con Files en allow, pisar o editar pidió tarjeta');
+        check(allow.s.run.needsConfirm('shell_exec', { command: 'echo' }) === true, 'niveles: Commands en ask no pidió tarjeta');
+        check(allow.s.run.needsConfirm('fs_delete', borrar) === true, 'niveles: con Files en allow, mandar a la papelera no pidió tarjeta (es de SIEMPRE_PIDE)');
+        check(turno({ actuar: { comandos: 'allow' } }).s.run.needsConfirm('shell_exec', { command: 'echo' }) === false, 'niveles: Commands en allow pidió tarjeta');
+        // (y corre de verdad, sin ningún evento de tarjeta)
+        fs.writeFileSync(path.join(carpetaLl, 'viejo.txt'), 'viejo\n');
+        const r = await allow.s.correr('fs_write', { path: 'viejo.txt', content: 'pisado sin tarjeta\n' });
+        check(!r.error && fs.readFileSync(path.join(carpetaLl, 'viejo.txt'), 'utf8') === 'pisado sin tarjeta\n' && !allow.eventos.some((e) => e.tipo === 'confirmar'), `niveles: en allow, pisar no corrió solo (${r.out})`);
+        fs.writeFileSync(path.join(carpetaLl, 'viejo.txt'), 'viejo\n');
+        check(turno({ actuar: { archivos: 'ask' } }).s.run.needsConfirm('fs_write', pisar) === true, 'niveles: con Files en ask, pisar no pidió tarjeta');
+        // la llamada del celu: lo que está en allow corre, lo que pide tarjeta se rechaza
+        const celu = turno({ actuar: { archivos: 'allow' }, remota: true });
+        const rc = await celu.s.correr('fs_write', { path: 'viejo.txt', content: 'desde el celu, en allow\n' });
+        check(!rc.error && fs.readFileSync(path.join(carpetaLl, 'viejo.txt'), 'utf8') === 'desde el celu, en allow\n', `niveles: desde el celu, lo que está en allow no corrió (${rc.out})`);
+        const rd = await celu.s.correr('fs_delete', borrar);
+        check(rd.error && /comes from the phone/.test(rd.out) && fs.existsSync(path.join(carpetaLl, 'viejo.txt')) && !celu.eventos.some((e) => e.tipo === 'confirmar'), `niveles: desde el celu, la papelera no se rechazó de entrada (${rd.out})`);
+        fs.writeFileSync(path.join(carpetaLl, 'viejo.txt'), 'viejo\n');
+      }
+      // bajar un nivel en Settings a mitad de un turno frena desde la tool
+      // siguiente: vale lo más cauto entre la foto del turno y lo vigente.
+      // Subirlo no afloja nada, y si lo vigente no se puede leer, pregunta.
+      {
+        let ahora = { archivos: 'allow', comandos: 'allow' };
+        const t = turno({ actuar: { archivos: 'allow', comandos: 'allow' }, vigente: () => ahora });
+        const pisar = { path: path.join(carpetaLl, 'viejo.txt'), content: 'x' };
+        const crear = { path: path.join(carpetaLl, 'nuevo-a-mitad.txt'), content: 'x' };
+        check(t.s.run.needsConfirm('fs_write', pisar) === false && t.s.run.needsConfirm('shell_exec', { command: 'echo hola' }) === false, 'a mitad de turno: con «Allow» en la foto y vigente, pidió tarjeta');
+        ahora = { archivos: 'ask', comandos: 'allow' };
+        check(t.s.run.needsConfirm('fs_write', pisar) === true && t.s.run.needsConfirm('fs_write', crear) === false && t.s.run.needsConfirm('shell_exec', { command: 'echo hola' }) === false, 'a mitad de turno: bajar «Files» a «Ask» no hizo preguntar al pisar (o tocó otro grupo)');
+        ahora = { archivos: 'off', comandos: 'off' };
+        check(t.s.run.needsConfirm('fs_write', crear) === true && t.s.run.needsConfirm('shell_exec', { command: 'echo hola' }) === true, 'a mitad de turno: apagar un grupo no frenó lo que quedaba del turno');
+        ahora = null;
+        check(t.s.run.needsConfirm('fs_write', crear) === true, 'a mitad de turno: sin niveles vigentes que leer, corrió solo');
+        const sube = turno({ actuar: { archivos: 'ask' }, vigente: () => ({ archivos: 'allow' }) });
+        check(sube.s.run.needsConfirm('fs_write', pisar) === true, 'a mitad de turno: subir un nivel aflojó el turno que ya estaba corriendo');
+        const tira = turno({ actuar: { archivos: 'allow', comandos: 'allow' }, vigente: () => { throw new Error('no se pudo leer'); } });
+        check(tira.s.run.needsConfirm('fs_write', pisar) === true && tira.s.run.needsConfirm('fs_write', crear) === false && tira.s.run.needsConfirm('shell_exec', { command: 'echo hola' }) === true, 'a mitad de turno: si lo vigente tira, no cayó en «Ask» para todo');
+      }
+      // la tarjeta ofrece «Allow for this call» solo donde la política lo deja
+      {
+        const t = turno({ actuar: { archivos: 'ask' } });
+        const corrida = t.s.correr('fs_write', { path: 'viejo.txt', content: 'x\n' });
+        await hasta(() => t.eventos.some((e) => e.tipo === 'confirmar'));
+        const tarjeta = t.eventos.find((e) => e.tipo === 'confirmar');
+        check(JSON.stringify(tarjeta?.porLlamada) === JSON.stringify({ grupo: 'archivos', etiqueta: 'Files' }), `por llamada: la tarjeta de fs_write salió con porLlamada ${JSON.stringify(tarjeta?.porLlamada)}`);
+        t.contestar({ callId: tarjeta?.callId, permitir: false, porLlamada: true });
+        await corrida;
+        check(!t.aprobados.size, 'por llamada: un rechazo con porLlamada aprobó el grupo');
+        // fs_delete (SIEMPRE_PIDE): sin porLlamada, y un porLlamada que igual llega no cuenta
+        const corrida2 = t.s.correr('fs_delete', borrar);
+        await hasta(() => t.eventos.filter((e) => e.tipo === 'confirmar').length === 2);
+        const tarjeta2 = t.eventos.filter((e) => e.tipo === 'confirmar')[1];
+        check(tarjeta2?.name === 'fs_delete' && !('porLlamada' in (tarjeta2 ?? {})), `por llamada: la tarjeta de fs_delete ofrece «Allow for this call» (${JSON.stringify(tarjeta2)})`);
+        const r2 = t.contestar({ callId: tarjeta2?.callId, permitir: true, confiar: false, porLlamada: true });
+        const fin2 = await corrida2;
+        check(r2.ok && !fin2.error && !t.aprobados.size, `por llamada: un porLlamada sobre una tarjeta que no lo ofrecía aprobó algo (${JSON.stringify([...t.aprobados])})`);
+        fs.writeFileSync(path.join(carpetaLl, 'viejo.txt'), 'viejo\n');
+        // el evento lo arma esperarTarjeta: un porLlamada que traiga `armar` no pasa
+        const pend = new Map();
+        const ev = [];
+        const pr = esperarTarjeta({ pendientes: pend, callId: 'y:1', name: 'fs_delete', avisar: (tipo, e) => ev.push({ tipo, ...e }), armar: async () => ({ callId: 'y:1', porLlamada: { grupo: 'archivos', etiqueta: 'Files' } }), sinConfiar: true, ofrecerLlamada: true });
+        await hasta(() => ev.length);
+        check(!('porLlamada' in ev[0]) && !('porLlamada' in pend.get('y:1')), 'por llamada: un porLlamada que traía el evento armado pasó a la tarjeta');
+        pend.get('y:1').resolver(false);
+        await pr;
+        // y fuera de una llamada (sin ofrecerLlamada), nunca
+        const pr2 = esperarTarjeta({ pendientes: pend, callId: 'y:2', name: 'fs_write', avisar: (tipo, e) => ev.push({ tipo, ...e }), armar: async () => ({ callId: 'y:2' }) });
+        await hasta(() => ev.length === 2);
+        check(!('porLlamada' in ev[1]) && !pend.get('y:2').porLlamada, 'por llamada: una tarjeta de chat ofrece «Allow for this call»');
+        pend.get('y:2').resolver(false);
+        await pr2;
+      }
+      // «Allow for this call»: corre, y el grupo deja de preguntar en lo que queda
+      // del turno y en los turnos siguientes de la llamada; NO una de SIEMPRE_PIDE
+      // ni una de otro grupo. Lo de otro chat no cuenta.
+      {
+        const aprobados = new Map();
+        const t = turno({ actuar: { archivos: 'ask', comandos: 'ask' }, aprobados });
+        check(t.s.run.needsConfirm('fs_edit', { path: pisar.path, old_string: 'a', new_string: 'b' }) === true, 'por llamada: antes de aprobar, fs_edit no pedía tarjeta');
+        const corrida = t.s.correr('fs_write', { path: 'viejo.txt', content: 'por la llamada\n' });
+        await hasta(() => t.eventos.some((e) => e.tipo === 'confirmar'));
+        const tarjeta = t.eventos.find((e) => e.tipo === 'confirmar');
+        const r = t.contestar({ callId: tarjeta?.callId, permitir: true, confiar: false, porLlamada: true });
+        const fin = await corrida;
+        check(r.ok && r.confio === false && !fin.error && fs.readFileSync(path.join(carpetaLl, 'viejo.txt'), 'utf8') === 'por la llamada\n', `por llamada: aprobada así, no corrió (${fin.out})`);
+        check(JSON.stringify([...(aprobados.get('c-llamada') ?? [])]) === '["archivos"]' && aprobados.size === 1, `por llamada: quedó aprobado ${JSON.stringify([...aprobados].map(([c, s]) => [c, [...s]]))}`);
+        // en lo que queda del MISMO turno (la regla consulta en cada tool)
+        check(t.s.run.needsConfirm('fs_edit', { path: pisar.path, old_string: 'a', new_string: 'b' }) === false && t.s.run.needsConfirm('fs_write', pisar) === false, 'por llamada: la siguiente del grupo en el mismo turno pidió tarjeta');
+        check(t.s.run.needsConfirm('fs_delete', borrar) === true, 'por llamada: la papelera dejó de preguntar al aprobar el grupo');
+        check(t.s.run.needsConfirm('shell_exec', { command: 'echo' }) === true, 'por llamada: una de otro grupo dejó de preguntar');
+        // en un turno siguiente de la misma llamada
+        const t2 = turno({ actuar: { archivos: 'ask', comandos: 'ask' }, aprobados });
+        check(t2.s.run.needsConfirm('fs_write', pisar) === false && t2.s.run.needsConfirm('fs_delete', borrar) === true, 'por llamada: en el turno siguiente, el grupo aprobado volvió a preguntar (o la papelera dejó de hacerlo)');
+        // con el grupo en off, una aprobación vieja no lo suelta (ni se ofrece)
+        const t3 = turno({ actuar: { comandos: 'ask' }, aprobados });
+        check(!t3.s.nombres.includes('fs_write'), 'por llamada: un grupo en off se ofrece por estar aprobado');
+        // se olvida al terminar la llamada (chat.cjs vacía el Map en alCerrarLlamada)
+        aprobados.clear();
+        check(t2.s.run.needsConfirm('fs_write', pisar) === true, 'por llamada: terminada la llamada, el grupo siguió sin preguntar');
+        fs.writeFileSync(path.join(carpetaLl, 'viejo.txt'), 'viejo\n');
+      }
+      // una tarjeta mostrada en una llamada que ya terminó (otra época) no aprueba nada para la siguiente
+      {
+        let epocaLlamada = 0;
+        const aprobados = new Map();
+        const t = turno({ actuar: { archivos: 'ask' }, aprobados, epoca: () => epocaLlamada });
+        const corrida = t.s.correr('fs_write', { path: 'viejo.txt', content: 'tarde\n' });
+        await hasta(() => t.eventos.some((e) => e.tipo === 'confirmar'));
+        const tarjeta = t.eventos.find((e) => e.tipo === 'confirmar');
+        aprobados.clear();
+        epocaLlamada++;
+        t.contestar({ callId: tarjeta?.callId, permitir: true, confiar: false, porLlamada: true }, { epocaAhora: epocaLlamada });
+        await corrida;
+        check(!aprobados.size, 'por llamada: un clic sobre la tarjeta de una llamada ya terminada aprobó el grupo para la siguiente');
+        fs.writeFileSync(path.join(carpetaLl, 'viejo.txt'), 'viejo\n');
+      }
+    }
+    // contestarTarjeta suelta: lo que se aprueba es lo que se mostró
+    {
+      const pendientes = new Map();
+      const confiadosChat = new Map();
+      const aprobados = new Map();
+      let resuelto = null;
+      pendientes.set('z:1', { name: 'fs_read', chat: 'c1', sinConfiar: false, resolver: (v) => { resuelto = v; } });
+      const r = contestarTarjeta({ callId: 'z:1', permitir: true, confiar: true, porLlamada: true }, { pendientes, confiados: confiadosChat, aprobados, epoca: 0 });
+      check(r.ok && r.confio && resuelto === true && confiadosChat.get('c1')?.has('fs_read') && !aprobados.size, `contestarTarjeta: la de un chat (${JSON.stringify(r)})`);
+      check(contestarTarjeta({ callId: 'z:nada', permitir: true }, { pendientes, confiados: confiadosChat, aprobados }).ok === false, 'contestarTarjeta: una tarjeta que no espera contestó ok');
+      check(contestarTarjeta(null, { pendientes, confiados: confiadosChat, aprobados }).ok === false, 'contestarTarjeta: sin respuesta no dio ok false');
+      // porLlamada tiene que ser true de verdad (un 'true' de texto no aprueba)
+      pendientes.set('z:2', { name: 'fs_write', chat: 'c2', sinConfiar: true, porLlamada: 'archivos', epoca: 3, resolver: () => {} });
+      contestarTarjeta({ callId: 'z:2', permitir: true, porLlamada: 'true' }, { pendientes, confiados: confiadosChat, aprobados, epoca: 3 });
+      check(!aprobados.size, 'contestarTarjeta: un porLlamada de texto aprobó el grupo');
+      // una tarjeta de llamada que NO lo ofrecía (sin la marca de su grupo), aunque sea de esta época
+      pendientes.set('z:4', { name: 'fs_write', chat: 'c2', sinConfiar: true, epoca: 3, resolver: () => {} });
+      contestarTarjeta({ callId: 'z:4', permitir: true, porLlamada: true }, { pendientes, confiados: confiadosChat, aprobados, epoca: 3 });
+      check(!aprobados.size, 'contestarTarjeta: un porLlamada sobre una tarjeta sin la marca de su grupo aprobó algo');
+      pendientes.set('z:3', { name: 'fs_write', chat: 'c2', sinConfiar: true, porLlamada: 'archivos', epoca: 3, resolver: () => {} });
+      contestarTarjeta({ callId: 'z:3', permitir: true, confiar: true, porLlamada: true }, { pendientes, confiados: confiadosChat, aprobados, epoca: 3 });
+      check(aprobados.get('c2')?.has('archivos') && !confiadosChat.get('c2'), 'contestarTarjeta: «Allow for this call» no aprobó el grupo, o un confiar en la tarjeta sin casilla contó');
     }
     // esperarTarjeta suelta: un turno frenado no arma nada; sin plazo, no vence
     {
@@ -741,12 +893,17 @@ try {
     }
     // el cableado en chat.cjs
     const chat = fs.readFileSync(path.join(NIX, 'chat.cjs'), 'utf8');
-    check(chat.includes('if (llamada) opcionesSesion.confirma = reglaDeLlamada(opcionesSesion.confirma, { carpeta: llamada.carpeta });'), 'cableado de la llamada: la regla de la tarjeta no se monta en el turno');
-    check(chat.includes('...(llamada ? { sinConfiar: true, plazoMs: plazoTarjeta, remota: llamadas.hayRemota } : {}),'), 'cableado de la llamada: la tarjeta no va sin casilla, con plazo y rechazando la del celu');
+    check(chat.includes('if (llamada) opcionesSesion.confirma = reglaDeLlamada(opcionesSesion.confirma, { carpeta: llamada.carpeta, actuar: llamada.actuar, confiados: () => aprobadosLlamada.get(pedido.chat), vigente: () => llamadas.paraElTurno().actuar });'), 'cableado de la llamada: la regla de la tarjeta no se monta en el turno con los niveles y lo aprobado para la llamada');
+    check(chat.includes('...(llamada ? { sinConfiar: true, plazoMs: plazoTarjeta, remota: llamadas.hayRemota, ofrecerLlamada: true, epoca: epocaLlamada } : {}),'), 'cableado de la llamada: la tarjeta no va sin casilla, con plazo, rechazando la del celu y ofreciendo «Allow for this call»');
+    // lo aprobado para la llamada: en memoria, se vacía al terminar la llamada, y nunca se escribe
+    check(chat.includes('llamadas.alCerrarLlamada?.(() => { aprobadosLlamada.clear(); epocaLlamada++; });'), 'cableado de la llamada: lo aprobado «for this call» no se olvida al terminar la llamada');
+    check(chat.includes("const r = contestarTarjeta(respuesta, { pendientes, confiados, aprobados: aprobadosLlamada, epoca: epocaLlamada });"), 'cableado de la llamada: chat:confirmar no pasa por contestarTarjeta');
+    check((chat.match(/aprobadosLlamada/g) ?? []).length >= 3 && !/store\.write\([^)]*aprobados/i.test(chat) && !/aprobadosLlamada\.(set|add)\(/.test(chat), 'cableado de la llamada: lo aprobado «for this call» se escribe en algún lado o se toca fuera de contestarTarjeta');
+    check(/politica\.prendido\(actuar, g\)/.test(chat.slice(chat.indexOf('function laLlamada('), chat.indexOf("rad.handle('chat:enviar'"))) && !/actuar\[g\] &&/.test(chat), 'cableado de la llamada: laLlamada pregunta «¿prendido?» con actuar[g] (con niveles, \'off\' también es verdadero)');
     check(chat.includes('...(llamada ? { telefono: { actuar: llamada.actuar } } : {}),') && chat.includes('if (pedido.telefono) pedido.llamada = laLlamada(pedido);') && chat.includes('const t = llamadas.paraElTurno();'), 'cableado de la llamada: los grupos no se leen en el main');
     check(chat.indexOf('// ---------- La tarjeta de permiso') > chat.indexOf('function limpiar(') && !/actuar/.test(chat.slice(chat.indexOf('function limpiar('), chat.indexOf('// ---------- La tarjeta de permiso'))),'cableado de la llamada: limpiar deja pasar algo de `actuar` del pedido de la interfaz');
     check(chat.includes('if (permitir === true && confiar === true && espera.chat && !espera.sinConfiar) {'), 'cableado de la llamada: un «confiar» en una tarjeta sin casilla cuenta igual');
-    check(chat.includes("notaLlamada(pedido.llamada.grupos, pedido.llamada.carpeta)") && chat.includes('cwd: llamada?.carpeta || (esCarpeta(pedido.carpeta) ? pedido.carpeta : carpetaInicio),'), 'cableado de la llamada: la nota o el cwd no salen de lo que leyó el main');
+    check(chat.includes("notaLlamada(pedido.llamada.grupos, pedido.llamada.carpeta, pedido.tools)") && chat.includes('cwd: llamada?.carpeta || (esCarpeta(pedido.carpeta) ? pedido.carpeta : carpetaInicio),'), 'cableado de la llamada: la nota o el cwd no salen de lo que leyó el main');
   }
 } finally {
   server.close();
