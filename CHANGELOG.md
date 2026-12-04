@@ -1,5 +1,32 @@
 # Changelog
 
+## BlackCode 1.44.2 (2026-12-04): OpenRouter decía «sin crédito» con saldo
+
+En una llamada con GLM 5.4, Zac te dijo tres veces «No pude contestarte eso.»
+y el chat mostraba «The OpenRouter account has no credit left», con USD 1,84
+en la cuenta.
+
+- **Qué pasaba, según la documentación de OpenRouter** (el detalle del error
+  no quedó guardado, así que no está confirmado). Antes de mandar un pedido a
+  un proveedor, OpenRouter retiene
+  crédito por lo que ese pedido podría llegar a costar, y lo calcula con el
+  largo máximo de la respuesta. BlackCode no mandaba ningún máximo, así que
+  retenía por el más largo que OpenRouter supone. Lo retenido tiene
+  un tope que es una fracción del saldo: con poco saldo, unos pocos pedidos
+  seguidos lo llenan y el siguiente rebota con 402, aunque haya plata. A los
+  segundos se libera, y por eso fallaba salteado.
+- **Cada pedido a OpenRouter lleva ahora su tope de salida:** 32.000 tokens en
+  el chat y 8.192 en una llamada, y nunca más de lo que el modelo puede
+  escribir (sale de la lista de modelos, que se vuelve a traer sola al abrir).
+  Una respuesta que llegue al tope termina como cualquier otra que se queda
+  sin lugar. Venice y Anthropic quedan como estaban.
+- **El 402 dice qué fue.** Tres frases distintas en vez de una: crédito
+  retenido por los pedidos recién hechos (el saldo está bien: dice cuántos
+  segundos esperar), el límite propio de la llave, o saldo que no alcanza, con
+  el texto que mandó OpenRouter.
+- En la llamada, Zac sigue diciendo «No pude contestarte eso.»: el motivo se
+  lee en el chat.
+
 ## BlackCode 1.44.1 (2026-12-04): tres medidas corridas
 
 Tres cosas que viste a ojo y que, medidas, estaban mal.

@@ -17,7 +17,16 @@
 //   - la lista de modelos (GET /models) no pide la llave, trae el precio por
 //     token, el contexto, si acepta tools (`supported_parameters`) y si ve
 //     imágenes (`architecture.input_modalities`);
-//   - GET /key dice si una llave sirve, y GET /credits cuánto saldo queda.
+//   - GET /key dice si una llave sirve, y GET /credits cuánto saldo queda;
+//   - antes de mandar un pedido a un proveedor le RETIENE crédito por lo que
+//     podría costar, y eso sale de `max_tokens`. La suma de lo retenido tiene
+//     un tope que es una fracción del saldo (el «in-flight spending budget»):
+//     un pedido que no entra rebota con 402 aunque haya saldo. Sin `max_tokens`
+//     retiene por el largo que OpenRouter supone, y con poco saldo unos
+//     pocos pedidos seguidos ya lo llenan: a Fran le pasó en una
+//     llamada con GLM 5.4 y USD 1,84 en la cuenta (4/12/2026), tres veces
+//     «no credit left». Por eso cada pedido lleva su tope (`topeDe`), y el
+//     402 dice cuál de los tres casos fue (`error.metadata.limit_source`).
 //
 // OPENROUTER_BASE_URL cambia la dirección: lo usan el test y el humo, que le
 // apuntan a un servidor local.
@@ -31,10 +40,54 @@ const BASE = () => (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/ap
 // que es público.
 const CABECERAS = { 'http-referer': 'https://github.com/kiddshady/Rad', 'x-title': 'BlackCode' };
 
-/** Un error de OpenRouter en una frase para Fran. */
-function explicar(status, detalle) {
+// Lo más que puede escribir el modelo en un pedido. En una llamada las
+// respuestas son de una o dos frases y lo más largo es el código de una tool;
+// en el chat entra un archivo entero. (Lo que piensa también cuenta.)
+const TOPE_LLAMADA = 8192;
+const TOPE_CHAT = 32000;
+// Lo más que cada modelo puede escribir según la lista de OpenRouter
+// (`top_provider.max_completion_tokens`). OpenRouter solo manda el pedido a
+// un proveedor que soporte ese largo, así que el tope nunca pasa del modelo.
+const SALIDAS = new Map();
+/** Anota lo que cada modelo de una lista puede escribir (la guardada o la recién traída). */
+function recordar(lista) {
+  for (const m of Array.isArray(lista) ? lista : []) if (m?.id && m.maxSalida > 0) SALIDAS.set(m.id, m.maxSalida);
+}
+/**
+ * El `max_tokens` de un pedido, o null si del modelo no se sabe cuánto puede
+ * escribir: ahí no se manda nada, como hasta la 1.44.1 (un tope más alto que
+ * el del modelo lo dejaría sin proveedor).
+ */
+function topeDe(modelo, enLlamada) {
+  const max = SALIDAS.get(modelo);
+  return max ? Math.min(enLlamada ? TOPE_LLAMADA : TOPE_CHAT, max) : null;
+}
+
+/**
+ * El detalle de un error de OpenRouter: el mensaje y, si es de crédito, de
+ * dónde salió el límite y cuánto pide esperar.
+ */
+async function detalleOR(res) {
+  try {
+    const e = (await res.json())?.error;
+    if (typeof e === 'string') return { mensaje: e };
+    const espera = Math.ceil(Number(res.headers.get('retry-after')));
+    return { mensaje: String(e?.message ?? ''), fuente: String(e?.metadata?.limit_source ?? ''), espera: espera > 0 && espera <= 120 ? espera : 0 };
+  } catch {
+    return { mensaje: '' };
+  }
+}
+
+/** Un error de OpenRouter en una frase para Fran. `detalle`: un texto o lo que arma `detalleOR`. */
+function explicar(status, crudo) {
+  const d = typeof crudo === 'string' ? { mensaje: crudo } : crudo ?? {};
+  const detalle = d.mensaje || '';
+  // Los tres casos de crédito (openrouter.ai/docs/api_reference/limits). El
+  // primero es pasajero y NO es falta de saldo.
+  if (d.fuente === 'openrouter_in_flight_budget') return `OpenRouter is still holding credit for the requests just made, so this one did not fit. The balance is fine: wait ${d.espera ? `${d.espera} s` : 'a few seconds'} and try again.`;
+  if (d.fuente === 'openrouter_key_limit') return 'This OpenRouter key reached its own credit limit. Raise the limit of the key on openrouter.ai, or wait for it to reset.';
   if (status === 401) return 'The OpenRouter key is invalid or was disabled. Check it in Settings.';
-  if (status === 402) return 'The OpenRouter account has no credit left. Add credit on openrouter.ai to keep going.';
+  if (status === 402) return detalle ? `OpenRouter refused this request for lack of credit: ${detalle.replace(/[.\s]+$/, '')}. Add credit on openrouter.ai, or try again in a moment.` : 'The OpenRouter account has no credit left. Add credit on openrouter.ai to keep going.';
   if (status === 403) return `OpenRouter’s moderation blocked this request${detalle ? `: ${detalle}` : '.'}`;
   if (status === 408) return 'OpenRouter took too long to answer. Try again.';
   if (status === 429) return 'Too many requests in a row to OpenRouter (or that model is rate limited right now). Wait a moment and try again.';
@@ -48,9 +101,12 @@ const { responder } = crear({
   nombre: 'OpenRouter',
   base: BASE,
   explicar,
-  detalleDe,
+  detalleDe: detalleOR,
   cabeceras: CABECERAS,
-  cuerpo: ({ enLlamada }) => (enLlamada ? { reasoning: { effort: 'low' } } : {}),
+  cuerpo: ({ enLlamada, modelo }) => {
+    const tope = topeDe(modelo, enLlamada);
+    return { ...(tope ? { max_tokens: tope } : {}), ...(enLlamada ? { reasoning: { effort: 'low' } } : {}) };
+  },
   razonado: (r) => ({
     ...(r.reasoning ? { reasoning: r.reasoning } : {}),
     ...(r.reasoningDetails.length ? { reasoning_details: r.reasoningDetails } : {}),
@@ -81,7 +137,7 @@ function notaDe(m) {
 
 /**
  * Los modelos de texto que OpenRouter ofrece ahora, del más nuevo al más viejo:
- * [{ id, nombre, fab, nota, tools, vision, entrada, salida, contexto, creado, gratis }].
+ * [{ id, nombre, fab, nota, tools, vision, entrada, salida, contexto, maxSalida, creado, gratis }].
  * `nombre` sin el fabricante («GLM 5.4»), que va aparte en `fab` («Z.ai»).
  */
 async function modelos({ signal } = {}) {
@@ -104,6 +160,8 @@ async function modelos({ signal } = {}) {
         entrada: porMillon(m.pricing?.prompt),
         salida: porMillon(m.pricing?.completion),
         contexto: Number(m.context_length) || 0,
+        // (0: no se sabe, como en los enrutadores)
+        maxSalida: Number(m.top_provider?.max_completion_tokens) || 0,
         creado: Number(m.created) || 0,
         gratis,
       };
@@ -113,6 +171,7 @@ async function modelos({ signal } = {}) {
   // El que se ofrece primero: el más nuevo que acepta tools y no es gratis
   // (los gratis tienen un tope de pedidos por día).
   const inicial = (lista.find((m) => m.tools && !m.gratis) ?? lista[0])?.id ?? '';
+  recordar(lista);
   return { lista, inicial };
 }
 
@@ -146,4 +205,4 @@ async function saldo(key, { signal = AbortSignal.timeout(8000) } = {}) {
   }
 }
 
-module.exports = { responder, modelos, comprobar, saldo, notaDe };
+module.exports = { responder, modelos, comprobar, saldo, notaDe, recordar, topeDe, explicar, TOPE_LLAMADA, TOPE_CHAT };

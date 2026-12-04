@@ -68,9 +68,10 @@ const VENCE_MS = 6 * 60 * 60 * 1000;
 // escriben (hasta la 0.1.1 iban en castellano), lo guardado se vuelve a pedir.
 const FORMATO_VENICE = 4;
 // La de OpenRouter, igual (con su formato propio: precio, contexto y fecha de
-// cada modelo, para el selector con buscador).
+// cada modelo, para el selector con buscador). El 2 suma `maxSalida`, lo
+// más que cada modelo puede escribir: de ahí sale el tope de cada pedido.
 const DOC_OPENROUTER = '_openrouter_modelos';
-const FORMATO_OPENROUTER = 1;
+const FORMATO_OPENROUTER = 2;
 
 // Donde se guarda la carpeta de trabajo de las tools, para el arranque siguiente.
 const DOC_TOOLS = '_tools';
@@ -915,6 +916,8 @@ function wire(rad, { llave }) {
   const proveedores = () => {
     const v = guardado(DOC_VENICE, simulado.VENICE);
     const o = guardado(DOC_OPENROUTER, simulado.OPENROUTER);
+    // (el proveedor necesita saber cuánto puede escribir cada modelo: ver openrouter.cjs)
+    openrouter.recordar(o.lista);
     return {
       proveedores: [
         { id: 'anthropic', nombre: NOMBRES.anthropic, modelos: anthropic.MODELOS, inicial: anthropic.MODELO_INICIAL },

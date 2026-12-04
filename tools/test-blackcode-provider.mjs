@@ -85,8 +85,8 @@ async function venice(req, res, json) {
 // /models (sin llave), /key y /credits.
 const OR_MODELOS = {
   data: [
-    { id: 'viejo/uno', name: 'Viejo: Uno', created: 100, context_length: 32000, pricing: { prompt: '0.000001', completion: '0.000002' }, supported_parameters: ['tools'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } },
-    { id: 'z-ai/glm-5.4', name: 'Z.ai: GLM 5.4', created: 300, context_length: 1048576, pricing: { prompt: '0.0000014', completion: '0.0000044' }, supported_parameters: ['tools', 'reasoning'], architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] } },
+    { id: 'viejo/uno', name: 'Viejo: Uno', created: 100, context_length: 32000, pricing: { prompt: '0.000001', completion: '0.000002' }, supported_parameters: ['tools'], top_provider: { context_length: 32000, max_completion_tokens: 4096 }, architecture: { input_modalities: ['text'], output_modalities: ['text'] } },
+    { id: 'z-ai/glm-5.4', name: 'Z.ai: GLM 5.4', created: 300, context_length: 1048576, pricing: { prompt: '0.0000014', completion: '0.0000044' }, supported_parameters: ['tools', 'reasoning'], top_provider: { context_length: 1048576, max_completion_tokens: 943718 }, architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] } },
     { id: 'z-ai/glm-5.4:batch', name: 'Z.ai: GLM 5.4 (batch)', created: 300, context_length: 1048576, pricing: { prompt: '0.0000007', completion: '0.0000022' }, supported_parameters: ['tools'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } },
     { id: 'gratis/flint:free', name: 'Gratis: Flint (free)', created: 200, context_length: 262144, pricing: { prompt: '0', completion: '0' }, supported_parameters: [], architecture: { input_modalities: ['text'], output_modalities: ['text'] } },
     { id: 'openrouter/auto', name: 'Auto Router', created: 250, context_length: 2000000, pricing: { prompt: '-1', completion: '-1' }, supported_parameters: ['tools'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } },
@@ -102,6 +102,18 @@ async function openrouter(req, res, json) {
   if (url.startsWith('/credits')) { jsonDe(200, { data: { total_credits: 10, total_usage: 2.5 } }); return; }
   const fallo = { 401: 'User not found.', 402: 'Insufficient credits', 503: 'No endpoints found', 400: 'z-ai/nada is not a valid model ID' }[mode];
   if (fallo) { jsonDe(Number(mode), { error: { code: Number(mode), message: fallo } }); return; }
+  // Los 402 con saldo: lo retenido por los pedidos recién hechos (pasajero, con
+  // su Retry-After), el pedido que solo no entra, y el límite propio de la llave.
+  const credito = {
+    '402-vuelo': [402, { reason: 'in_flight_budget_exhausted', limit_source: 'openrouter_in_flight_budget' }, 'Insufficient credits'],
+    '402-caro': [402, { reason: 'weight_exceeds_budget', limit_source: 'openrouter_credits' }, 'This request requires more credits, or fewer max_tokens.'],
+    '403-llave': [403, { limit_source: 'openrouter_key_limit' }, 'Key limit exceeded'],
+  }[mode];
+  if (credito) {
+    res.writeHead(credito[0], { 'content-type': 'application/json', ...(mode === '402-vuelo' ? { 'retry-after': '3' } : {}) });
+    res.end(JSON.stringify({ error: { code: credito[0], message: credito[2], metadata: credito[1] } }));
+    return;
+  }
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   const pedazo = (delta, finish = null) => `data: ${JSON.stringify({ id: 'g1', model: json.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
   res.write(': OPENROUTER PROCESSING\n\n');
@@ -483,6 +495,9 @@ const aOR = { con: deOpenRouter.responder, key: KEY_OR };
   const b = req.body;
   check(req.url === '/or/chat/completions' && b.model === 'z-ai/glm-5.4' && b.stream === true, `openrouter: el pedido fue a ${req.url} con ${b.model}`);
   check(!('venice_parameters' in b) && b.reasoning === undefined, `openrouter: el cuerpo lleva ${JSON.stringify({ v: b.venice_parameters, r: b.reasoning })}`);
+  // (todavía nadie trajo la lista: de un modelo del que no se sabe cuánto
+  // puede escribir no se manda tope, como hasta la 1.44.1)
+  check(!('max_tokens' in b), `openrouter: sin conocer el modelo mandó max_tokens ${b.max_tokens}`);
   check(req.headers.authorization === `Bearer ${KEY_OR}` && req.headers['x-title'] === 'BlackCode' && req.headers['http-referer'] === 'https://github.com/kiddshady/Rad', 'openrouter: faltan la llave, el nombre o la dirección de la app en las cabeceras');
   check(!JSON.stringify(b).includes(KEY_OR) && !req.url.includes(KEY_OR), 'openrouter: la llave viajó en la dirección o en el cuerpo');
 }
@@ -499,10 +514,16 @@ const aOR = { con: deOpenRouter.responder, key: KEY_OR };
 // 15. Los errores, en una frase y sin la llave.
 {
   const e = {};
-  for (const m of ['401', '402', '503', '400', 'roto']) { mode = m; e[m] = (await correr(pedido('z-ai/glm-5.4'), aOR)).err?.message ?? ''; }
+  for (const m of ['401', '402', '402-vuelo', '402-caro', '403-llave', '503', '400', 'roto']) { mode = m; e[m] = (await correr(pedido('z-ai/glm-5.4'), aOR)).err?.message ?? ''; }
   mode = 'ok';
   check(e[401].startsWith('The OpenRouter key is invalid'), `openrouter 401: «${e[401]}»`);
-  check(e[402].startsWith('The OpenRouter account has no credit left'), `openrouter 402: «${e[402]}»`);
+  // El 402 trae lo que dijo OpenRouter: a Fran le dijo tres veces «no credit
+  // left» con USD 1,84 en la cuenta, y no había forma de saber por qué.
+  check(e[402] === 'OpenRouter refused this request for lack of credit: Insufficient credits. Add credit on openrouter.ai, or try again in a moment.', `openrouter 402: «${e[402]}»`);
+  check(e['402-vuelo'].startsWith('OpenRouter is still holding credit for the requests just made') && e['402-vuelo'].includes('The balance is fine: wait 3 s'), `openrouter 402 pasajero: «${e['402-vuelo']}»`);
+  check(e['402-caro'] === 'OpenRouter refused this request for lack of credit: This request requires more credits, or fewer max_tokens. Add credit on openrouter.ai, or try again in a moment.', `openrouter 402 de un pedido caro: «${e['402-caro']}»`);
+  check(e['403-llave'].startsWith('This OpenRouter key reached its own credit limit'), `openrouter, límite de la llave: «${e['403-llave']}»`);
+  check(deOpenRouter.explicar(402, '') === 'The OpenRouter account has no credit left. Add credit on openrouter.ai to keep going.', 'openrouter 402 sin detalle: cambió la frase');
   check(e[503].startsWith('No provider can run that OpenRouter model'), `openrouter 503: «${e[503]}»`);
   check(e[400] === 'OpenRouter rejected the request: z-ai/nada is not a valid model ID', `openrouter 400: «${e[400]}»`);
   check(e.roto === 'OpenRouter cut the answer short: Provider returned error', `openrouter, error a mitad: «${e.roto}»`);
@@ -522,6 +543,30 @@ const aOR = { con: deOpenRouter.responder, key: KEY_OR };
   check(lista[1].entrada === null && lista[1].nota.endsWith('price varies') && lista[1].fab === 'openrouter', `openrouter, modelos: el enrutador quedó ${JSON.stringify(lista[1])}`);
   check(lista[2].gratis && !lista[2].tools && lista[2].nota === '262k context · free', `openrouter, modelos: el gratis quedó ${JSON.stringify(lista[2])}`);
   check(!seen.at(-1).headers.authorization, 'openrouter, modelos: la lista viajó con la llave');
+  check(glm.maxSalida === 943718 && lista[3].maxSalida === 4096 && lista[1].maxSalida === 0, `openrouter, modelos: lo que puede escribir cada uno quedó ${lista.map((m) => m.maxSalida).join()}`);
+}
+
+// 16b. El tope de salida. OpenRouter retiene crédito por lo que un pedido
+//      PODRÍA costar, y eso sale de `max_tokens`: sin tope, con poco saldo
+//      rebota con 402 (ver openrouter.cjs). Con la lista ya traída, cada
+//      pedido lleva el suyo: generoso en el chat, corto en una llamada, y
+//      nunca más que lo que el modelo puede escribir.
+{
+  mode = 'ok';
+  const tope = async (modelo, sesion = null) => { await correr(pedido(modelo), { ...aOR, ...(sesion ? { sesion } : {}) }); return seen.at(-1).body.max_tokens; };
+  const enLlamada = { run: { telefono: { actuar: false } } };
+  const chat = await tope('z-ai/glm-5.4');
+  const llamada = await tope('z-ai/glm-5.4', enLlamada);
+  check(chat === deOpenRouter.TOPE_CHAT && chat === 32000, `openrouter, tope: en el chat viajó ${chat}`);
+  check(llamada === deOpenRouter.TOPE_LLAMADA && llamada === 8192, `openrouter, tope: en una llamada viajó ${llamada}`);
+  check((await tope('viejo/uno')) === 4096 && (await tope('viejo/uno', enLlamada)) === 4096, 'openrouter, tope: pasó de lo que el modelo puede escribir');
+  check((await tope('openrouter/auto')) === undefined && (await tope('no/esta-en-la-lista')) === undefined, 'openrouter, tope: mandó uno para un modelo del que no se sabe');
+  // la lista GUARDADA de un arranque anterior también sirve (chat.cjs la pasa al abrir)
+  deOpenRouter.recordar([{ id: 'guardado/dos', maxSalida: 16000 }, { id: 'sin/dato', maxSalida: 0 }, null]);
+  check((await tope('guardado/dos')) === 16000 && (await tope('sin/dato')) === undefined, 'openrouter, tope: no tomó la lista guardada');
+  // Venice no retiene crédito así: su cuerpo sigue sin tope.
+  await correr(pedido('alfa-2'), aVenice);
+  check(!('max_tokens' in seen.at(-1).body), 'venice: el cuerpo lleva max_tokens');
 }
 
 // 17. La llave y el saldo.

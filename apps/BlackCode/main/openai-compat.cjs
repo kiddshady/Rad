@@ -15,7 +15,7 @@
  * @param o.base        () → la dirección de la API, sin la barra final
  * @param o.explicar    (status, detalle) → un error en una frase
  * @param o.detalleDe   (res) → el detalle del error que mandó el proveedor
- * @param o.cuerpo      ({ enLlamada }) → lo que se suma al cuerpo de cada pedido
+ * @param o.cuerpo      ({ enLlamada, modelo }) → lo que se suma al cuerpo de cada pedido
  * @param o.cabeceras   cabeceras de más (además de la llave)
  * @param o.razonado    (r) → los campos con que vuelve lo que pensó, en el
  *                      mensaje del modelo de una ronda con tools
@@ -160,7 +160,7 @@ function crear({ nombre, base, explicar, detalleDe, cuerpo = () => ({}), cabecer
         messages: cola ? [...convo, { role: 'user', content: cola }] : convo,
         stream: true,
         stream_options: { include_usage: true },
-        ...cuerpo({ enLlamada }),
+        ...cuerpo({ enLlamada, modelo }),
       };
       if (conTools && !final) body.tools = sesion.paraOpenAI();
 
