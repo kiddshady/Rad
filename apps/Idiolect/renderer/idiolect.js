@@ -30,7 +30,9 @@ const views = [
   { id: 'ajustes', label: 'Ajustes', icon: ICONOS.ajustes, action: () => abrirAjustes() },
 ];
 
-shell = createShell({ root: document.querySelector('.rad-root'), title: 'Idiolect', nav: 'titlebar', views });
+// El ícono de la app antes del nombre, sin baldosa, dibujado para cada densidad (npm run icon -w idiolect).
+const icono = { src: '/icono/16.png', srcset: [16, 20, 24, 32, 40, 48].map((px) => `/icono/${px}.png ${px / 16}x`).join(', ') };
+shell = createShell({ root: document.querySelector('.rad-root'), title: 'Idiolect', icon: icono, nav: 'titlebar', views });
 shell.router.on('go', () => cerrarAjustes());
 shell.router.on('change', ({ from }) => {
   // Lo que quedó sin guardar en la vista que se deja se guarda ya.

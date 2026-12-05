@@ -1,13 +1,14 @@
 {
   "name": "idiolect",
   "productName": "Idiolect",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "private": true,
   "description": "Idiolect: el glosario de las expresiones de Fran, exportado como glosario.md para Claude Code.",
   "author": "Kidd Shady · Umbrovex Systems",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
+    "icon": "node scripts/icon.mjs",
     "pack": "electron-builder --win dir --publish never",
     "build": "electron-builder --win --publish never"
   },

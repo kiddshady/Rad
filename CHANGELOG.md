@@ -1,5 +1,23 @@
 # Changelog
 
+## Krums 0.4.2 e Idiolect 0.5.0 (2026-12-05): el ícono de la titlebar, sin baldosa
+
+Regla de Fran: la baldosa es solo del ícono del escritorio (siempre) y de la
+bandeja (si la app la quiere). El de la titlebar es opcional y va siempre sin
+baldosa. BlackCode no lo lleva.
+
+- **Krums:** la titlebar usa el mismo dibujo que el ícono, sin baldosa y más
+  grande (el 86 % del lienzo de 16 px, antes el 68 % adentro de la baldosa).
+- **Idiolect:** estrena el ícono en la titlebar. `scripts/icon.mjs` (nuevo)
+  porta la geometría de `tools/icon.py` del Idiolect viejo, el que dibujó
+  `build/icon.*`, y hornea `renderer/icono/<px>.png` de 16 a 48 sin baldosa;
+  `build/` no se toca. Con `--comparar` dibuja la versión con baldosa para
+  mirarla al lado del ícono del escritorio: difieren solo en el suavizado de
+  los bordes.
+- **Humos:** el de Idiolect suma las mismas medidas que el de Krums (carga,
+  orden, tamaño, centrado y densidad), y los dos fallan si la imagen trae
+  baldosa (alfa en las esquinas). Probado al revés en Krums.
+
 ## Rad core 0.27.0 y Krums 0.4.1 (2026-12-05): el ícono de la app en la titlebar
 
 Pedido de Fran para Krums: «*iconito* Krums».

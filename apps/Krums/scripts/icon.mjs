@@ -7,8 +7,8 @@
 //
 // Escribe build/icon.png (1024) y build/icon.ico (16 a 256), los de la
 // bandeja (build/tray.ico y build/tray-dark.ico) y el de la titlebar:
-// renderer/icono/<px>.png, el mismo ícono dibujado a cada tamaño (16 px por
-// cada densidad de pantalla: 1x, 1,25x, 1,5x, 2x, 2,5x y 3x).
+// renderer/icono/<px>.png, el mismo dibujo sin baldosa a cada tamaño (16 px
+// por cada densidad de pantalla: 1x, 1,25x, 1,5x, 2x, 2,5x y 3x).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,11 +59,14 @@ fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'icon.png'), encodePNG(1024, rasterize(1024, TILE, glyph)));
 fs.writeFileSync(path.join(out, 'icon.ico'), encodeICO(ICO_SIZES.map((size) => ({ size, rgba: rasterize(size, TILE, glyph) }))));
 fs.writeFileSync(path.join(out, 'tray.ico'), encodeICO(TRAY_SIZES.map((size) => ({ size, rgba: bandeja(size, RING, BLANCO) }))));
-// La titlebar: el ícono entero (con su baldosa), uno por densidad.
+// La titlebar: el mismo dibujo SIN baldosa (la baldosa es solo del ícono del
+// escritorio y, si la app quiere, de la bandeja), en los colores de la app y
+// llenando el 86 % del lienzo. Uno por densidad.
 export const TITLEBAR_SIZES = [16, 20, 24, 32, 40, 48];
+const TITLEBAR_DIBUJO = 0.86;
 const titlebar = path.join(APP, 'renderer', 'icono');
 fs.mkdirSync(titlebar, { recursive: true });
-for (const size of TITLEBAR_SIZES) fs.writeFileSync(path.join(titlebar, `${size}.png`), encodePNG(size, rasterize(size, TILE, glyph)));
+for (const size of TITLEBAR_SIZES) fs.writeFileSync(path.join(titlebar, `${size}.png`), encodePNG(size, rasterizeBare(size, () => dibujo(TITLEBAR_DIBUJO, RING, INK))));
 fs.writeFileSync(path.join(out, 'tray-dark.ico'), encodeICO(TRAY_SIZES.map((size) => ({ size, rgba: bandeja(size, OSCURO, OSCURO) }))));
 if (process.argv.includes('--muestras')) for (const size of [16, 24, 32]) fs.writeFileSync(path.join(out, `tray-${size}.png`), encodePNG(size, bandeja(size, RING, BLANCO)));
 console.log(`ícono: build/icon.png (1024) y build/icon.ico (${ICO_SIZES.join(', ')}); bandeja: build/tray.ico y tray-dark.ico (${TRAY_SIZES.join(', ')})`);

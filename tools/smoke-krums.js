@@ -82,6 +82,16 @@ if (PASADA === 1) {
     if (Math.abs((ri.top + ri.height / 2) - (rn.top + rn.height / 2)) > 1.5) fail(`el ícono no está centrado con el nombre: ${JSON.stringify(data.icono.centros)}`);
     // Cada densidad toma la imagen dibujada para ella (nada estirado ni achicado de otra).
     if (ico.naturalWidth !== Math.round(lado * devicePixelRatio)) fail(`a ${devicePixelRatio}x el ícono usa una imagen de ${ico.naturalWidth} px, no de ${Math.round(lado * devicePixelRatio)}`);
+    // Sin baldosa: las esquinas de la imagen son transparentes (la baldosa es solo del escritorio y la bandeja).
+    if (ico.naturalWidth) {
+      const c = new OffscreenCanvas(ico.naturalWidth, ico.naturalHeight);
+      const g = c.getContext('2d');
+      g.drawImage(ico, 0, 0);
+      const n = ico.naturalWidth;
+      const esquinas = [[0, 0], [n - 1, 0], [0, n - 1], [n - 1, n - 1]].map(([x, y]) => g.getImageData(x, y, 1, 1).data[3]);
+      data.icono.esquinas = esquinas;
+      if (esquinas.some((a) => a > 0)) fail(`el ícono de la titlebar trae baldosa: alfa en las esquinas ${esquinas.join(', ')}`);
+    }
   }
 
   /* 2. Relaciones: cuatro gráficos con su línea, el cambio de período funde y el globo sale al pasar. */
