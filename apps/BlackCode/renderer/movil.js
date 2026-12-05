@@ -51,6 +51,9 @@ function tarjeta(chatId) {
 }
 
 const nombreDe = (id) => datos.agente(id)?.nombre ?? '';
+// De qué subgrupo de Channels es un chat de canal, como en la lista de la PC
+// (chat.js, SUBCANALES): lo dicho al micrófono, Telegram o una llamada.
+const tipoCanal = (c) => (c.voz === true ? 'voz' : c.canal === 'telegram' ? 'telegram' : c.canal === 'telefono' ? 'llamadas' : null);
 
 const PEDIDOS = {
   estado() {
@@ -65,7 +68,7 @@ const PEDIDOS = {
         llamable: Boolean(datos.agenteElDe(a)),
       })),
       chats: agentes.flatMap((a) => datos.chatsDe(a.id)).sort((x, y) => y.tocado - x.tocado).map((c) => ({
-        id: c.id, agente: c.agente, titulo: c.titulo, fijado: c.fijado === true, canal: datos.deCanal(c), tocado: c.tocado, cuenta: c.cuenta ?? 0, respondiendo: datos.respondiendo(c.id),
+        id: c.id, agente: c.agente, titulo: c.titulo, fijado: c.fijado === true, canal: datos.deCanal(c), tipoCanal: tipoCanal(c), tocado: c.tocado, cuenta: c.cuenta ?? 0, respondiendo: datos.respondiendo(c.id),
       })),
     };
   },
@@ -252,9 +255,16 @@ const PEDIDOS = {
   agentesCatalogo() {
     return {
       inicial: datos.PROVEEDOR_INICIAL,
+      // (un proveedor con cientos de modelos, OpenRouter, va con buscador y los
+      // fijados de la PC arriba, como su selector: el celu los busca por nombre
+      // o fabricante y muestra los más nuevos)
       proveedores: datos.proveedores().map((p) => ({
         id: p.id, nombre: p.nombre, inicial: p.inicial ?? '',
-        modelos: (p.modelos ?? []).map((m) => ({ id: m.id, nombre: m.nombre, nota: m.nota ?? '', tools: datos.modeloConTools(p.id, m.id), ve: datos.modeloVe(p.id, m.id) })),
+        ...(datos.conBuscador(p.id) ? { buscador: true, fijados: datos.fijados(p.id) } : {}),
+        modelos: (p.modelos ?? []).map((m) => ({
+          id: m.id, nombre: m.nombre, nota: m.nota ?? '', tools: datos.modeloConTools(p.id, m.id), ve: datos.modeloVe(p.id, m.id),
+          ...(m.fab ? { fab: m.fab } : {}), ...(m.creado ? { creado: m.creado } : {}),
+        })),
       })),
       grupos: datos.gruposTools().map((g) => ({ id: g.id, nombre: g.nombre, tools: g.tools, opcional: g.opcional === true, detalle: g.mcp ? datos.detalleMcp(g) : g.tools.join(', ') })),
       // (un agente nuevo nace con estas prendidas, como en la PC)
@@ -481,6 +491,7 @@ const avisarAgentes = () => { clearTimeout(agentesPendiente); agentesPendiente =
 datos.on('agentes', avisarAgentes);
 datos.on('modelos', avisarAgentes);
 datos.on('tools', avisarAgentes);
+datos.on('fijados', avisarAgentes);
 window.rad.on('memoria:evento', (ev) => mandar({ tipo: 'memoria', agente: ev?.agente ?? null }));
 window.rad.on('skills:evento', () => mandar({ tipo: 'skills' }));
 

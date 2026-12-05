@@ -6665,6 +6665,16 @@ await go('ajustes', 'about');
   // Lo que contesta la interfaz a cada pedido del celu.
   const est = await atender({ que: 'estado' });
   if (!est.ok || !est.datos.agentes.length || !Array.isArray(est.datos.chats)) fail('celu: el estado no trae agentes y chats: ' + JSON.stringify(est).slice(0, 200));
+  // (1.47.1) cada chat de canal dice su subgrupo, como en la lista de la PC; los demás, ninguno
+  {
+    const malos = (est.datos.chats ?? []).filter((c) => (c.canal ? !['voz', 'telegram', 'llamadas'].includes(c.tipoCanal) : c.tipoCanal !== null));
+    if (malos.length) fail('celu: chats con el tipo de canal mal puesto: ' + JSON.stringify(malos.map((c) => [c.titulo, c.canal, c.tipoCanal])));
+    const tipos = new Map((est.datos.chats ?? []).map((c) => [c.id, c.tipoCanal]));
+    for (const c of datosM.chatsDe(est.datos.agentes[0]?.id ?? '')) {
+      const quiere = c.voz === true ? 'voz' : c.canal === 'telegram' ? 'telegram' : c.canal === 'telefono' ? 'llamadas' : null;
+      if (tipos.has(c.id) && tipos.get(c.id) !== quiere) fail(`celu: el chat «${c.titulo}» llega como ${tipos.get(c.id)} y es ${quiere}`);
+    }
+  }
   const elegido = datosM.chatActual()?.id ?? null;
   const nuevo = await atender({ que: 'crear', agente: est.datos.agentes[0]?.id });
   const id = nuevo.datos?.id;
@@ -6802,6 +6812,21 @@ await go('ajustes', 'about');
     const cat = (await atender({ que: 'agentesCatalogo' })).datos;
     const prov = cat?.proveedores?.find((p) => p.modelos.length);
     if (!prov || !cat.grupos?.length || !cat.nuevas?.length) fail('celu: el catálogo de agentes vino sin proveedores con modelos, grupos o tools de arranque: ' + JSON.stringify(cat).slice(0, 300));
+    // (1.47.1) OpenRouter, con cientos de modelos, va con buscador: sus fijados y, de cada modelo, fabricante y fecha
+    {
+      const orC = cat?.proveedores?.find((p) => p.id === 'openrouter');
+      if (!orC || orC.buscador !== true || !Array.isArray(orC.fijados)) fail('celu: OpenRouter no llega con buscador y fijados: ' + JSON.stringify(orC ? { ...orC, modelos: orC.modelos?.length } : null));
+      if (cat?.proveedores?.some((p) => p.id !== 'openrouter' && p.buscador)) fail('celu: un proveedor sin buscador en la PC llega con buscador');
+      const sinFab = (orC?.modelos ?? []).filter((m) => !m.fab || !m.creado);
+      if (sinFab.length) fail(`celu: ${sinFab.length} modelos de OpenRouter sin fabricante o fecha (${sinFab[0]?.id})`);
+      const m0 = orC?.modelos?.[0]?.id;
+      if (m0) {
+        datosM.fijar('openrouter', m0, true);
+        const fijo = (await atender({ que: 'agentesCatalogo' })).datos?.proveedores?.find((p) => p.id === 'openrouter')?.fijados ?? [];
+        datosM.fijar('openrouter', m0, false);
+        if (!fijo.includes(m0)) fail('celu: un modelo fijado en la PC no llega fijado al celu: ' + JSON.stringify(fijo));
+      }
+    }
     if ((await atender({ que: 'agenteGuardar', nombre: '  ', proveedor: prov?.id, modelo: prov?.modelos[0]?.id })).status !== 400) fail('celu: un agente sin nombre no da 400');
     if ((await atender({ que: 'agenteGuardar', nombre: 'X', proveedor: prov?.id, modelo: 'no-existe' })).status !== 400) fail('celu: un modelo que no está en la lista no da 400');
     if ((await atender({ que: 'agenteGuardar', nombre: 'X', proveedor: 'no-existe', modelo: 'm' })).status !== 400) fail('celu: un proveedor que no existe no da 400');

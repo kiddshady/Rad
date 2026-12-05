@@ -1,5 +1,24 @@
 # Changelog
 
+## BlackCode 1.47.1 (2026-12-05): el celu al día con OpenRouter y Channels
+
+Salido de la auditoría de BlackCode Mobile del 05/12/2026 (Fran eligió los
+puntos 1 y 2: «Sí, el 1 y el 2»). Solo cambia lo que el puente le cuenta al
+celu (`renderer/movil.js`); el celu lo usa desde BlackCodeMobile del mismo día.
+
+- **OpenRouter con buscador en el celu:** el catálogo del formulario de
+  agentes dice qué proveedor va con buscador (`buscador: true`) y sus modelos
+  fijados en la PC (`fijados`), y de cada modelo el fabricante (`fab`) y la
+  fecha (`creado`). Fijar o desfijar en la PC avisa a los celus
+  (`datos.on('fijados')` → evento `agentes`). Antes el celu recibía la lista
+  entera sin forma de buscar.
+- **Channels con sus subgrupos:** cada chat del estado dice su `tipoCanal`
+  (`voz`, `telegram` o `llamadas`, los de la lista de la PC; `null` si no es de
+  canal), así el celu los separa en Voice, Telegram y Calls.
+- **Pruebas:** en el humo, el tipo de cada chat de canal contra el de la PC, y
+  OpenRouter con buscador, fijados (fijar en la PC llega al celu) y
+  fabricante y fecha en cada modelo.
+
 ## BlackCode 1.47.0 (2026-12-05): Ollama Cloud como proveedor
 
 Pedido de Fran: «quiero agregar a ollama cloud como provider para BlackCode».
