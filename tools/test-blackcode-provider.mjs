@@ -264,7 +264,9 @@ const KEY_VENICE = 'venice-prueba-del-proveedor-no-es-una-llave';
 process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${server.address().port}/or`;
 const deOpenRouter = require(path.join(ROOT, 'apps', 'BlackCode', 'main', 'openrouter.cjs'));
 const KEY_OR = 'sk-or-v1-prueba-del-proveedor-no-es-una-llave';
-process.env.OLLAMA_BASE_URL = `http://127.0.0.1:${server.address().port}/ol`;
+// una OLLAMA_BASE_URL ajena (Open WebUI y compañía) no tiene que desviar nada
+process.env.OLLAMA_BASE_URL = 'http://127.0.0.1:9';
+process.env.BLACKCODE_OLLAMA_URL = `http://127.0.0.1:${server.address().port}/ol`;
 const deOllama = require(path.join(ROOT, 'apps', 'BlackCode', 'main', 'ollama.cjs'));
 const KEY_OL = 'ollama-prueba-del-proveedor-no-es-una-llave';
 

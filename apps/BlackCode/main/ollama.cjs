@@ -25,12 +25,14 @@
 //   - GET /api/balance pide la llave y no gasta nada: con eso se comprueba;
 //   - el uso tiene topes por plan: lo que se pasa vuelve como 429.
 //
-// OLLAMA_BASE_URL cambia la dirección: lo usan el test y el humo, que le
-// apuntan a un servidor local.
+// BLACKCODE_OLLAMA_URL cambia la dirección: lo usan el test y el humo, que le
+// apuntan a un servidor local. NO es OLLAMA_BASE_URL: esa la ponen Open WebUI,
+// LangChain y compañía apuntando a un Ollama local, y con ella puesta la llave
+// se comprobaba contra localhost («no connection to Ollama Cloud», dic 2026).
 
 const { crear, detalleDe, contexto } = require('./openai-compat.cjs');
 
-const BASE = () => (process.env.OLLAMA_BASE_URL || 'https://ollama.com').replace(/\/+$/, '');
+const BASE = () => (process.env.BLACKCODE_OLLAMA_URL || 'https://ollama.com').replace(/\/+$/, '');
 
 // Cómo se le baja el razonamiento a cada modelo, de la lista (`recordar`):
 // id → los valores que acepta (`thinking.values` de /api/show).
