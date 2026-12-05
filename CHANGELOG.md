@@ -1,5 +1,28 @@
 # Changelog
 
+## Krums 0.3.0 (2026-12-05): los movimientos de la billetera se cargan solos
+
+Fran compró ETH en Binance, lo pasó a Rabby, lo cambió a DIEM y lo puso en
+staking, y en Krums no apareció nada: los movimientos se cargaban solo a mano.
+
+- **De la red a `movimientos_onchain.csv`** (`main/onchain.cjs`). Al abrir y
+  con «Actualizar», Krums lee la dirección pública en un nodo de Base
+  (publicnode) y suma lo nuevo: lo recibido, los swaps (con el router si se
+  conoce, como 1inch) y el staking o el retiro en Venice. Sin indexador: el
+  DIEM sale de los eventos Transfer del token y el ETH, que no deja eventos,
+  de una bisección sobre el saldo y el nonce. El ETH va en bruto, sin gas.
+  Un approve (solo gas) no es un movimiento.
+- **Lo cargado a mano no se duplica.** Una fila sin `tx` del mismo día, la
+  misma acción y los mismos montos se queda con su texto y gana el `tx` y la
+  hora. Columnas nuevas: `hora` y `tx`.
+- **Un cursor** (`_onchain` en el store) guarda hasta qué bloque se miró: la
+  primera vez lee desde el 1/12 (unos 10 s) y después solo lo nuevo.
+- En el Registro, la columna Hora reemplaza a Orden, y el clic derecho en
+  un movimiento de la red ofrece «Ver en Basescan».
+- El humo arma una cadena de mentira (recibido, swap, staking y un approve)
+  y mide lo que queda en el disco, la fila completada y que al reabrir no se
+  vuelva a leer la historia.
+
 ## BlackCode 1.46.0 (2026-12-04): comandos más firmes, y una alarma para las llaves
 
 Sale de la charla «Consulta sobre providers custom en Hermes»: Zac, en

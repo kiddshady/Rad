@@ -245,6 +245,16 @@ if (PASADA === 1) {
   if (!detalleStaking.includes('Venice')) fail(`el staking no dice que viene de Venice: «${detalleStaking}»`);
   const consumoRes = filas(vista('resumen').querySelectorAll('.kr-tabla')[1]);
   if (!consumoRes.some((f) => f.textContent.includes('API de Venice'))) fail('el consumo del Resumen no muestra lo que trajo Venice');
+  // Los movimientos de la red llegan solos al Registro, con la hora.
+  if (!(await until(() => estado.tablas().movimientos.length === 7 && !estado.cargando('movimientos'), 10000))) fail(`los movimientos de la red no llegaron: ${estado.tablas().movimientos.length} filas, ${JSON.stringify(estado.errores())}`);
+  if (estado.errores().movimientos) fail(`los movimientos dieron error: ${estado.errores().movimientos}`);
+  await ir('registro');
+  const tablaMovs = vista('registro').querySelectorAll('.kr-tabla')[1];
+  const swap = filas(tablaMovs).find((f) => f.textContent.includes('(1inch)'));
+  if (!swap) fail('el swap de la red no se ve en el Registro');
+  else if (!swap.textContent.includes('09:40')) fail(`el swap no muestra su hora: «${swap.textContent}»`);
+  revisarDesbordes(vista('registro'), 'Registro con movimientos');
+  await ir('resumen');
   data.barra = barra();
 
   /* 7. La bandeja: cerrar con la X de la titlebar esconde la ventana, la app sigue viva y vuelve. */

@@ -11,7 +11,13 @@
 // Se rechaza con una frase clara lo que tiene forma de clave privada
 // (0x + 64 hex): eso no se pega en ningún lado.
 
+const onchain = require('./onchain.cjs');
+
 const DOC = '_billetera';
+// Hasta qué bloque ya se miraron los movimientos, y de qué dirección.
+const CURSOR = '_onchain';
+// Para los movimientos: mainnet.base.org limita eth_getLogs, publicnode no.
+const RPC_MOVS = () => process.env.KRUMS_RPC_URL || 'https://base-rpc.publicnode.com';
 const RPC = () => process.env.KRUMS_RPC_URL || 'https://mainnet.base.org';
 const DIEM_TOKEN = '0xf4d97f2da56e8c3098f3a8d538db630a2606a024';
 const DIRECCION = /^0x[0-9a-fA-F]{40}$/;
@@ -54,10 +60,28 @@ async function saldos(store) {
   return { eth, diem };
 }
 
+// Los movimientos nuevos de la red, sumados a movimientos_onchain.csv. Uno a
+// la vez: el arranque y el botón de actualizar pueden pedirlo juntos.
+let enCurso = null;
+function sincronizar(store, { desde, poner }) {
+  enCurso ??= (async () => {
+    const dir = direccion(store);
+    if (!dir) return null;
+    const c = store.read(CURSOR);
+    const mismo = c?.direccion?.toLowerCase() === dir.toLowerCase();
+    const r = await onchain.leer({ rpc: onchain.crearRpc(RPC_MOVS()), direccion: dir, desde: mismo ? c.bloque : null, fechaInicio: desde });
+    const hecho = await poner(r.movimientos);
+    // El cursor avanza solo con los movimientos ya escritos.
+    store.write(CURSOR, { direccion: dir, bloque: r.hasta });
+    return { ...hecho, bloque: r.hasta };
+  })().finally(() => { enCurso = null; });
+  return enCurso;
+}
+
 /** Lo que el renderer puede ver: si hay una y cómo empieza y termina. */
 function estado(store) {
   const d = direccion(store);
   return d ? { configurada: true, pista: `${d.slice(0, 6)}…${d.slice(-4)}` } : { configurada: false };
 }
 
-module.exports = { validar, guardar, borrar, saldos, estado };
+module.exports = { validar, guardar, borrar, saldos, estado, sincronizar };

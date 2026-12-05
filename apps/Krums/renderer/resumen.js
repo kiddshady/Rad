@@ -70,7 +70,7 @@ export function montarResumen(el) {
     const r = estado.resumen();
     const p = estado.precios();
     const errores = estado.errores();
-    const lista = Object.entries(errores).map(([que, e]) => `${{ precios: 'Precios', venice: 'Venice', billetera: 'Billetera', datos: 'Datos' }[que] ?? que}: ${e}`);
+    const lista = Object.entries(errores).map(([que, e]) => `${{ precios: 'Precios', venice: 'Venice', billetera: 'Billetera', movimientos: 'Movimientos', datos: 'Datos' }[que] ?? que}: ${e}`);
     if (p?.error) lista.push(`Precios: se muestran los últimos que se bajaron (${p.error})`);
     swapText(avisos, lista.join(' · '));
     avisos.toggleAttribute('data-vacio', !lista.length);

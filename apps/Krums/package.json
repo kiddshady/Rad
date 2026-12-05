@@ -1,7 +1,7 @@
 {
   "name": "krums",
   "productName": "Krums",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "private": true,
   "description": "Krums: los datos de Fran sobre el DIEM de Venice ordenados en tablas y gráficos (DIEM-ARS, DIEM-ETH, ETH-ARS, USD-crédito y lo puesto). Solo datos, sin recomendaciones.",
   "author": "Kidd Shady · Umbrovex Systems",

@@ -16,6 +16,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const csv = require('./csv.cjs');
+const onchain = require('./onchain.cjs');
 
 const ROOT = process.env.KRUMS_DATA || path.join(os.homedir(), '.claude', 'fran', 'diem');
 
@@ -28,7 +29,9 @@ const TABLAS = {
   },
   movimientos: {
     archivo: 'movimientos_onchain.csv',
-    columnas: ['fecha', 'orden', 'accion', 'eth', 'diem', 'nota'],
+    // hora y tx las pone la importación de la red (main/onchain.cjs); lo
+    // cargado a mano las deja vacías hasta que la red lo reconoce.
+    columnas: ['fecha', 'orden', 'accion', 'eth', 'diem', 'nota', 'hora', 'tx'],
   },
   // credito_diem_usd: la parte del consumo de ese día que pagó el DIEM en staking.
   consumo: {
@@ -96,8 +99,11 @@ async function agregar(tabla, fila) {
   const { columnas, filas } = await leerTabla(tabla);
   filas.push(nueva);
   // Ordenadas por fecha (y hora u orden): estable, así lo cargado el mismo día
-  // queda en el orden en que se cargó.
-  const clave = (f) => `${f.fecha} ${f.hora ?? ''} ${String(f.orden ?? '').padStart(6, '0')}`;
+  // queda en el orden en que se cargó. Los movimientos van por orden: la hora
+  // solo la tienen los que vinieron de la red.
+  const clave = tabla === 'movimientos'
+    ? (f) => `${f.fecha} ${String(f.orden ?? '').padStart(6, '0')}`
+    : (f) => `${f.fecha} ${f.hora ?? ''} ${String(f.orden ?? '').padStart(6, '0')}`;
   filas.sort((a, b) => (clave(a) < clave(b) ? -1 : clave(a) > clave(b) ? 1 : 0));
   await escribirTabla(tabla, columnas, filas);
   return nueva;
@@ -126,6 +132,15 @@ async function ponerConsumo(dias) {
   return nuevas;
 }
 
+// Lo que trajo la red se suma a los movimientos: sin duplicar lo que ya está
+// (por tx) y completando lo que Fran cargó a mano (ver onchain.juntar).
+async function ponerMovimientos(nuevos) {
+  const { columnas, filas } = await leerTabla('movimientos');
+  const r = onchain.juntar(filas, nuevos.map((m) => limpiar('movimientos', m)));
+  if (r.sumadas || r.completadas) await escribirTabla('movimientos', columnas, r.filas);
+  return { sumadas: r.sumadas, completadas: r.completadas };
+}
+
 const INFORME = /^informe-(\d{4}-\d{2}-\d{2})\.md$/;
 
 async function informes() {
@@ -151,4 +166,4 @@ function vigilar(alCambiar) {
   return () => { clearTimeout(espera); vigia.close(); };
 }
 
-module.exports = { ROOT, TABLAS, todo, agregar, borrar, ponerConsumo, informes, informe, vigilar, limpiar };
+module.exports = { ROOT, TABLAS, todo, agregar, borrar, ponerConsumo, ponerMovimientos, informes, informe, vigilar, limpiar };

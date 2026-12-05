@@ -13,7 +13,7 @@ const s = {
   saldoVenice: null,      // { usd, diemHoy, diemPorDia }
   billetera: { configurada: false },
   saldosBilletera: null,  // { eth, diem }
-  errores: {},            // por fuente: precios, venice, billetera
+  errores: {},            // por fuente: precios, venice, billetera, movimientos
   cargando: new Set(),
 };
 
@@ -70,8 +70,15 @@ export async function recargarVenice() {
 
 export async function recargarBilletera() {
   s.billetera = await rad.invoke('billetera:estado');
-  if (!s.billetera.configurada) { s.saldosBilletera = null; delete s.errores.billetera; cambio(); return; }
-  await con('billetera', async () => { s.saldosBilletera = await rad.invoke('billetera:saldos'); });
+  if (!s.billetera.configurada) { s.saldosBilletera = null; delete s.errores.billetera; delete s.errores.movimientos; cambio(); return; }
+  // Los saldos y los movimientos por separado: si el nodo falla en uno, el otro llega igual.
+  await Promise.all([
+    con('billetera', async () => { s.saldosBilletera = await rad.invoke('billetera:saldos'); }),
+    con('movimientos', async () => {
+      const r = await rad.invoke('billetera:sincronizar');
+      if (r?.sumadas || r?.completadas) s.tablas = await rad.invoke('datos:todo');
+    }),
+  ]);
 }
 
 /** Todo de nuevo. `forzar` baja los precios aunque la caché tenga menos de una hora. */

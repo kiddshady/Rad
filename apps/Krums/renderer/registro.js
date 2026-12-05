@@ -113,6 +113,12 @@ export function abrirFormulario(tabla) {
 
 // ---- la vista ----
 
+// Lo que vino de la red se puede ver en el explorador de Base.
+const menuMovimiento = (item, i) => [
+  ...(/^0x[0-9a-f]{64}$/i.test(item.tx ?? '') ? [{ id: 'ver', label: 'Ver en Basescan', onSelect: () => window.rad.openExternal(`https://basescan.org/tx/${item.tx}`) }] : []),
+  ...menuBorrar('movimientos', 'este movimiento')(item, i),
+];
+
 const menuBorrar = (tabla, nombre) => (item) => [{
   id: 'borrar',
   label: `Borrar ${nombre}`,
@@ -151,7 +157,7 @@ export function montarRegistro(el) {
   const movs = crearTabla({
     columnas: [
       { t: 'Fecha', ancho: 'minmax(0, .8fr)', f: (x) => fecha(x.fecha) },
-      { t: 'Orden', ancho: 'minmax(0, .5fr)', f: (x) => x.orden },
+      { t: 'Hora', ancho: 'minmax(0, .5fr)', f: (x) => x.hora },
       { t: 'Qué pasó', ancho: 'minmax(0, 1.6fr)', f: (x) => x.accion },
       { t: 'ETH', num: true, f: (x) => (Number(x.eth) ? (Number(x.eth) > 0 ? '+' : '') + nf(Number(x.eth), 4) : '') },
       { t: 'DIEM', num: true, f: (x) => (Number(x.diem) ? (Number(x.diem) > 0 ? '+' : '') + nf(Number(x.diem), 4) : '') },
@@ -159,7 +165,7 @@ export function montarRegistro(el) {
     ],
     clave: (x) => `${x.fecha} ${x.orden} ${x.accion} ${x._i}`,
     vacio: 'Sin movimientos.',
-    menu: menuBorrar('movimientos', 'este movimiento'),
+    menu: menuMovimiento,
   });
   const consumo = crearTabla({
     columnas: [
@@ -183,7 +189,7 @@ export function montarRegistro(el) {
       abrir),
     h('p', 'kr-ruta-fila', {}, ruta),
     seccion('Lo que pusiste (bruto)', 'registro', aportes, 'Los pesos para cripto y los créditos de Venice van por separado.'),
-    seccion('Movimientos en la billetera (Base)', 'movimientos', movs, 'Lo recibido, los swaps y el staking. Con la dirección en Ajustes, los saldos se leen solos.'),
+    seccion('Movimientos en la billetera (Base)', 'movimientos', movs, 'Lo recibido, los swaps y el staking. Con la dirección en Ajustes se leen solos de la red de Base, y lo cargado a mano no se duplica. Clic derecho para verlo en Basescan.'),
     seccion('Consumo de la API', 'consumo', consumo, 'Con la API key de Venice en Ajustes, cada día se lee solo y pisa lo cargado a mano.'),
   );
 

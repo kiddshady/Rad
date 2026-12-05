@@ -77,7 +77,64 @@ escribir('informe-2026-12-06.md', '## Informe del 6/12\n\n- Un punto\n- Otro **f
 
 // ---- Venice y Base, de mentira ----
 
-const pedidos = { balance: 0, historia: [], rpc: [], sinLlave: 0, limites: 0 };
+// Una cadena chica con bloques de 2 minutos desde el 1/12 a las 0 UTC. Pasa:
+//   bloque 1000 (2/12 06:20 en Argentina): llegan 0,015 ETH de afuera (es la
+//     fila «Recibido» cargada a mano: tiene que completarse, no duplicarse);
+//   bloque 1100: swap por 1inch, 0,006 ETH por 0,005 DIEM (con gas);
+//   bloque 1200: staking de los 0,005 DIEM (una llamada al token);
+//   bloque 1300: un approve (solo gas): no es un movimiento.
+const CADENA = (() => {
+  const T0 = Date.parse('2026-12-01T00:00:00Z') / 1000;
+  const CABEZA = 2000;
+  const DIR = DIRECCION.toLowerCase();
+  const DIEM = '0xf4d97f2da56e8c3098f3a8d538db630a2606a024';
+  const INCH = '0x111111125421ca6dc452d289314280a0f8842a65';
+  const AFUERA = '0x2222222222222222222222222222222222222222';
+  const GAS = 10n ** 12n; // 0,000001 ETH
+  const w = (x) => BigInt(Math.round(x * 1e9)) * 10n ** 9n;
+  const hash = (n) => `0x${n.repeat(32)}`;
+  const txs = [
+    { bloque: 1000, hash: hash('a1'), from: AFUERA, to: DIR, value: w(0.015) },
+    { bloque: 1100, hash: hash('b2'), from: DIR, to: INCH, value: w(0.006) },
+    { bloque: 1200, hash: hash('c3'), from: DIR, to: DIEM, value: 0n },
+    { bloque: 1300, hash: hash('d4'), from: DIR, to: DIEM, value: 0n },
+  ];
+  const pad = (a) => `0x${a.slice(2).padStart(64, '0')}`;
+  const logs = [
+    { bloque: 1100, hash: hash('b2'), de: INCH, a: DIR, monto: w(0.005) },
+    { bloque: 1200, hash: hash('c3'), de: DIR, a: DIEM, monto: w(0.005) },
+  ];
+  const saldo = (b) => w(0.0005) + txs.filter((t) => t.bloque <= b).reduce((s, t) => s + (t.to === DIR ? t.value : -t.value - GAS), 0n);
+  const nonce = (b) => txs.filter((t) => t.bloque <= b && t.from === DIR).length;
+  const nro = (x) => (x === 'latest' ? CABEZA : parseInt(x, 16));
+  const hx = (n) => `0x${n.toString(16)}`;
+  const comoTx = (t) => ({ hash: t.hash, from: t.from, to: t.to, value: hx(t.value) });
+  return {
+    CABEZA, txs,
+    responder(m, p) {
+      if (m === 'eth_blockNumber') return hx(CABEZA);
+      if (m === 'eth_getBalance') return hx(saldo(nro(p[1])));
+      if (m === 'eth_getTransactionCount') return hx(nonce(nro(p[1])));
+      if (m === 'eth_getBlockByNumber') {
+        const b = nro(p[0]);
+        if (b > CABEZA) return null;
+        return { number: hx(b), timestamp: hx(T0 + b * 120), transactions: p[1] ? txs.filter((t) => t.bloque === b).map(comoTx) : [] };
+      }
+      if (m === 'eth_getTransactionReceipt') return txs.some((t) => t.hash === p[0]) ? { gasUsed: '0x1', effectiveGasPrice: hx(GAS), l1Fee: '0x0' } : null;
+      if (m === 'eth_getLogs') {
+        const { fromBlock, toBlock, topics } = p[0];
+        const [f, t] = [nro(fromBlock), nro(toBlock)];
+        if (t - f + 1 > 50000) throw new Error('exceed maximum block range: 50000');
+        return logs.filter((l) => l.bloque >= f && l.bloque <= t)
+          .filter((l) => (!topics[1] || topics[1] === pad(l.de)) && (!topics[2] || topics[2] === pad(l.a)))
+          .map((l, i) => ({ transactionHash: l.hash, blockNumber: hx(l.bloque), logIndex: hx(i), topics: ['0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef', pad(l.de), pad(l.a)], data: hx(l.monto) }));
+      }
+      return undefined;
+    },
+  };
+})();
+
+const pedidos = { balance: 0, historia: [], rpc: [], sinLlave: 0, limites: 0, logs: [] };
 const servidor = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   const json = (codigo, cuerpo) => { res.writeHead(codigo, { 'content-type': 'application/json' }); res.end(JSON.stringify(cuerpo)); };
@@ -115,9 +172,13 @@ const servidor = http.createServer((req, res) => {
     req.on('end', () => {
       const p = JSON.parse(cuerpo);
       pedidos.rpc.push(p.method);
+      if (p.method === 'eth_getLogs') pedidos.logs.push(p.params[0].fromBlock);
       const wei = (x) => `0x${(BigInt(Math.round(x * 1e6)) * 10n ** 12n).toString(16)}`;
-      if (p.method === 'eth_getBalance') return json(200, { jsonrpc: '2.0', id: p.id, result: wei(0.0005) });
       if (p.method === 'eth_call') return json(200, { jsonrpc: '2.0', id: p.id, result: wei(0.002) });
+      try {
+        const result = CADENA.responder(p.method, p.params);
+        if (result !== undefined) return json(200, { jsonrpc: '2.0', id: p.id, result });
+      } catch (e) { return json(200, { jsonrpc: '2.0', id: p.id, error: { message: e.message } }); }
       return json(200, { jsonrpc: '2.0', id: p.id, error: { message: 'no' } });
     });
     return;
@@ -196,6 +257,19 @@ if (todoElTexto(DATOS).includes(LLAVE)) fallas.push('seguridad: la API key está
 if (todoElTexto(DATOS).toLowerCase().includes(DIRECCION.toLowerCase())) fallas.push('seguridad: la dirección quedó en la carpeta de datos');
 if (fs.readdirSync(DATOS).some((f) => f.endsWith('.tmp'))) fallas.push('disco: quedaron .tmp en la carpeta de datos');
 
+// Los movimientos de la cadena de mentira: el recibido completó la fila a mano,
+// el swap y el staking entraron, el approve no.
+const leerMovs = () => fs.readFileSync(path.join(DATOS, 'movimientos_onchain.csv'), 'utf8').trim().split(/\r?\n/);
+const movs1 = leerMovs();
+if (movs1[0] !== 'fecha,orden,accion,eth,diem,nota,hora,tx') fallas.push(`movimientos: la cabecera es «${movs1[0]}»`);
+if (movs1.length !== 8) fallas.push(`movimientos: hay ${movs1.length - 1} filas, no 7 (5 a mano + swap + staking):\n${movs1.join('\n')}`);
+if (!movs1.includes(`2026-12-02,2,Recibido,0.0150,0,,06:20,0x${'a1'.repeat(32)}`)) fallas.push(`movimientos: el recibido a mano no ganó su tx y su hora:\n${movs1.join('\n')}`);
+if (!movs1.includes(`2026-12-02,6,Swap ETH a DIEM (1inch),-0.006,0.005,,09:40,0x${'b2'.repeat(32)}`)) fallas.push(`movimientos: el swap no entró bien (el ETH sin el gas):\n${movs1.join('\n')}`);
+if (!movs1.includes(`2026-12-02,7,Staking en Venice,0,-0.005,,13:00,0x${'c3'.repeat(32)}`)) fallas.push('movimientos: el staking no entró');
+if (movs1.some((l) => l.includes('d4'.repeat(32)))) fallas.push('movimientos: el approve (solo gas) entró como movimiento');
+if (pedidos.logs.some((f) => parseInt(f, 16) > CADENA.CABEZA)) fallas.push('red: pidió eventos más allá de la cabeza');
+const logsPasada1 = pedidos.logs.length;
+
 if (!UNA) {
   // Con la app abierta, la tarea de los domingos escribe un aporte: tiene que aparecer solo.
   informar(2, await run(2, {
@@ -203,8 +277,16 @@ if (!UNA) {
   }));
 }
 
+if (!UNA) {
+  // Con el cursor guardado, reabrir no vuelve a leer la historia ni duplica nada.
+  const movs2 = leerMovs();
+  if (movs2.length !== movs1.length) fallas.push(`movimientos: al reabrir quedaron ${movs2.length - 1} filas, no ${movs1.length - 1}`);
+  if (pedidos.logs.length !== logsPasada1) fallas.push(`red: al reabrir volvió a pedir ${pedidos.logs.length - logsPasada1} tramos de eventos (el cursor no se guardó)`);
+}
+
 servidor.close();
 if (!process.env.RAD_SMOKE_KEEP) fs.rmSync(BASE, { recursive: true, force: true });
 else console.log(`(datos del humo en ${BASE})`);
+for (const f of fallas) console.log(`  - ${f}`);
 console.log(fallas.length ? `\nhumo de Krums: ${fallas.length} falla(s)` : '\nhumo de Krums: todo en verde');
 process.exit(fallas.length ? 1 : 0);

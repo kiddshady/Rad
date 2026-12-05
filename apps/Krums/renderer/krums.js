@@ -36,7 +36,9 @@ function barra() {
   shell.status.set('left', precios);
   const partes = [];
   partes.push(estado.cargando('venice') ? 'Venice: leyendo…' : v.estado === 'lista' ? (estado.errores().venice ? 'Venice: error' : 'Venice: conectada') : 'Venice: sin llave');
-  partes.push(estado.cargando('billetera') ? 'Billetera: leyendo…' : b.configurada ? (estado.errores().billetera ? 'Billetera: error' : 'Billetera: al día') : 'Billetera: sin dirección');
+  const leyendo = estado.cargando('billetera') || estado.cargando('movimientos');
+  const fallo = estado.errores().billetera || estado.errores().movimientos;
+  partes.push(leyendo ? 'Billetera: leyendo…' : b.configurada ? (fallo ? 'Billetera: error' : 'Billetera: al día') : 'Billetera: sin dirección');
   shell.status.set('right', partes.join(' · '));
 }
 estado.on('cambio', barra);

@@ -64,6 +64,8 @@ rad.handle('billetera:estado', () => billetera.estado(rad.store));
 rad.handle('billetera:guardar', (texto) => { billetera.guardar(rad.store, texto); return billetera.estado(rad.store); });
 rad.handle('billetera:borrar', () => { billetera.borrar(rad.store); return billetera.estado(rad.store); });
 rad.handle('billetera:saldos', () => billetera.saldos(rad.store));
+// Lo que pasó en la billetera desde la última vez, a movimientos_onchain.csv.
+rad.handle('billetera:sincronizar', () => escribiendo(billetera.sincronizar(rad.store, { desde: DESDE, poner: datos.ponerMovimientos })));
 
 // La bandeja: cerrar la ventana la esconde (la app sigue al día, con los
 // precios de cada hora); se sale desde el menú del ícono. El humo la mira y la
