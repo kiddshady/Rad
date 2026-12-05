@@ -65,6 +65,25 @@ if (PASADA === 1) {
   if (Math.abs(r.puestoUsd - 75000 / 1750) > 0.01) fail(`lo puesto en USD da ${r.puestoUsd}, no 42,86`);
   revisarDesbordes(vista('resumen'), 'Resumen');
 
+  /* 1b. El ícono de la app antes del nombre, cargado, del tamaño del token y centrado con el nombre. */
+  const ico = document.querySelector('.rad-titlebar-head > .rad-titlebar-icon');
+  const nombre = document.querySelector('.rad-titlebar-title');
+  if (!ico) fail('la titlebar no tiene el ícono de la app');
+  else {
+    await until(() => ico.complete, 3000);
+    const ri = ico.getBoundingClientRect();
+    const rn = nombre.getBoundingClientRect();
+    const lado = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rad-icon-size'));
+    data.icono = { src: ico.currentSrc.split('/').pop(), w: ri.width, h: ri.height, natural: ico.naturalWidth, dpr: devicePixelRatio, centros: [+(ri.top + ri.height / 2).toFixed(1), +(rn.top + rn.height / 2).toFixed(1)] };
+    if (!ico.naturalWidth) fail('el ícono de la titlebar no cargó');
+    if (ico.compareDocumentPosition(nombre) !== Node.DOCUMENT_POSITION_FOLLOWING) fail('el ícono no va antes del nombre');
+    if (Math.abs(ri.width - lado) > 0.5 || Math.abs(ri.height - lado) > 0.5) fail(`el ícono mide ${ri.width}×${ri.height}, no ${lado}`);
+    if (ri.right > rn.left) fail('el ícono se encima con el nombre');
+    if (Math.abs((ri.top + ri.height / 2) - (rn.top + rn.height / 2)) > 1.5) fail(`el ícono no está centrado con el nombre: ${JSON.stringify(data.icono.centros)}`);
+    // Cada densidad toma la imagen dibujada para ella (nada estirado ni achicado de otra).
+    if (ico.naturalWidth !== Math.round(lado * devicePixelRatio)) fail(`a ${devicePixelRatio}x el ícono usa una imagen de ${ico.naturalWidth} px, no de ${Math.round(lado * devicePixelRatio)}`);
+  }
+
   /* 2. Relaciones: cuatro gráficos con su línea, el cambio de período funde y el globo sale al pasar. */
   await ir('relaciones');
   const graficos = vista('relaciones').querySelectorAll('.kr-grafico');

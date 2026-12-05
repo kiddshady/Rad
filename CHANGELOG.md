@@ -1,5 +1,20 @@
 # Changelog
 
+## Rad core 0.27.0 y Krums 0.4.1 (2026-12-05): el ícono de la app en la titlebar
+
+Pedido de Fran para Krums: «*iconito* Krums».
+
+- **Core:** `createShell({ icon })` pone el ícono de la app a la izquierda
+  del nombre: una ruta (`'/icono/16.png'`) o `{ src, srcset }` para que cada
+  densidad de pantalla tome la imagen dibujada para su tamaño. Clase
+  `.rad-titlebar-icon`, centrada con la barra; mide la perilla
+  `--rad-a-titlebar-icon` (de fábrica, `--rad-icon-size`). Sin nombre
+  (`title: false`) no se pone.
+- **Krums:** `scripts/icon.mjs` hornea también `renderer/icono/<px>.png`
+  (16 a 48: 1x a 3x), el ícono entero con su baldosa, cada uno a su tamaño.
+  El humo mide que cargue, vaya antes del nombre, quede centrado con él y
+  use la imagen de su densidad.
+
 ## Krums 0.4.0 (2026-12-05): Binance, leído de su API
 
 Fran compra en Binance (pesos de Mercado Pago, compra de ETH y retiro a la

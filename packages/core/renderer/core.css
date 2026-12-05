@@ -149,6 +149,18 @@
     min-width: 0;
   }
   .rad-titlebar-title, .rad-titlebar-sub { white-space: nowrap; }
+  /* El ícono de la app, antes del nombre: centrado con la barra (el resto del
+     encabezado va por la línea de base) y sin achicarse. */
+  .rad-titlebar-icon {
+    --rad-a-titlebar-icon: var(--rad-icon-size);
+    flex: none;
+    align-self: center;
+    width: var(--rad-a-titlebar-icon);
+    height: var(--rad-a-titlebar-icon);
+    margin-inline-end: var(--rad-space-2);
+    user-select: none;
+    pointer-events: none;
+  }
   /* Los botones van contra el borde, haya lo que haya antes (el nombre
      solo, o el nombre y las pestañas). */
   .rad-winbtns {

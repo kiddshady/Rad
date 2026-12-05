@@ -20,6 +20,15 @@
 //   createShell({ …, nav: 'titlebar' })   // 'rail' (por defecto) | 'titlebar' | 'none'
 //   createShell({ …, title: false })      // sin el nombre de la app en la titlebar
 //
+// El ícono de la app a la izquierda del nombre (core 0.27.0, pedido de Fran
+// para Krums: «*iconito* Krums»). Una imagen servida por la app; con srcset,
+// cada densidad de pantalla toma la que se dibujó para su tamaño:
+//
+//   createShell({ …, icon: '/icono/16.png' })
+//   createShell({ …, icon: { src: '/icono/16.png', srcset: '/icono/16.png 1x, /icono/32.png 2x' } })
+//
+// Mide --rad-a-titlebar-icon (de fábrica, --rad-icon-size). Sin nombre
+// (title: false) no se pone.
 // En las pestañas, la vista activa muestra su rótulo y las demás solo el
 // ícono, con el rótulo en el tooltip. Una vista sin ícono lo muestra siempre.
 
@@ -42,7 +51,7 @@ function h(tag, className, attrs = {}) {
   return el;
 }
 
-function titlebar({ title, subtitle }) {
+function titlebar({ title, subtitle, icon }) {
   const bar = h('header', 'rad-titlebar', { 'data-rad-chrome': '' });
   const head = h('div', 'rad-titlebar-head');
   // title: false saca el nombre: la titlebar arranca con lo que siga (las
@@ -50,6 +59,13 @@ function titlebar({ title, subtitle }) {
   if (title === false) {
     bar.setAttribute('data-untitled', '');
   } else {
+    if (icon) {
+      const { src, srcset } = typeof icon === 'string' ? { src: icon } : icon;
+      const img = h('img', 'rad-titlebar-icon', { alt: '', 'aria-hidden': 'true', draggable: 'false', decoding: 'async' });
+      if (srcset) img.setAttribute('srcset', srcset);
+      img.setAttribute('src', src);
+      head.append(img);
+    }
     const name = h('span', 'rad-titlebar-title');
     name.textContent = title ?? document.title;
     head.append(name);
@@ -218,7 +234,7 @@ function statusbar() {
 
 const NAVS = ['rail', 'titlebar', 'none'];
 
-export function createShell({ root, title, subtitle, views = [], initial, nav, rail: withRail = true, statusbar: withStatus = true }) {
+export function createShell({ root, title, subtitle, icon, views = [], initial, nav, rail: withRail = true, statusbar: withStatus = true }) {
   if (!root) throw new Error('[rad] createShell necesita root: el .rad-root de la app');
   // `rail: false` es la forma vieja de decir nav: 'none'.
   const mode = nav ?? (withRail ? 'rail' : 'none');
@@ -228,7 +244,7 @@ export function createShell({ root, title, subtitle, views = [], initial, nav, r
   shell.toggleAttribute('data-rail', mode === 'rail');
   shell.toggleAttribute('data-statusbar', withStatus);
 
-  const tb = titlebar({ title, subtitle });
+  const tb = titlebar({ title, subtitle, icon });
   const stage = h('main', 'rad-stage');
   // Un ítem de `views` con `action` (una función) en vez de `mount` va en la
   // navegación como los demás, pero no es una vista: al tocarlo corre su

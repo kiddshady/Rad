@@ -5,8 +5,10 @@
 // baldosa del fondo de la piel. Si cambian los tokens, se vuelve a correr
 // (npm run icon -w krums).
 //
-// Escribe build/icon.png (1024) y build/icon.ico (16 a 256), y los de la
-// bandeja: build/tray.ico y build/tray-dark.ico.
+// Escribe build/icon.png (1024) y build/icon.ico (16 a 256), los de la
+// bandeja (build/tray.ico y build/tray-dark.ico) y el de la titlebar:
+// renderer/icono/<px>.png, el mismo ícono dibujado a cada tamaño (16 px por
+// cada densidad de pantalla: 1x, 1,25x, 1,5x, 2x, 2,5x y 3x).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,6 +59,11 @@ fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'icon.png'), encodePNG(1024, rasterize(1024, TILE, glyph)));
 fs.writeFileSync(path.join(out, 'icon.ico'), encodeICO(ICO_SIZES.map((size) => ({ size, rgba: rasterize(size, TILE, glyph) }))));
 fs.writeFileSync(path.join(out, 'tray.ico'), encodeICO(TRAY_SIZES.map((size) => ({ size, rgba: bandeja(size, RING, BLANCO) }))));
+// La titlebar: el ícono entero (con su baldosa), uno por densidad.
+export const TITLEBAR_SIZES = [16, 20, 24, 32, 40, 48];
+const titlebar = path.join(APP, 'renderer', 'icono');
+fs.mkdirSync(titlebar, { recursive: true });
+for (const size of TITLEBAR_SIZES) fs.writeFileSync(path.join(titlebar, `${size}.png`), encodePNG(size, rasterize(size, TILE, glyph)));
 fs.writeFileSync(path.join(out, 'tray-dark.ico'), encodeICO(TRAY_SIZES.map((size) => ({ size, rgba: bandeja(size, OSCURO, OSCURO) }))));
 if (process.argv.includes('--muestras')) for (const size of [16, 24, 32]) fs.writeFileSync(path.join(out, `tray-${size}.png`), encodePNG(size, bandeja(size, RING, BLANCO)));
 console.log(`ícono: build/icon.png (1024) y build/icon.ico (${ICO_SIZES.join(', ')}); bandeja: build/tray.ico y tray-dark.ico (${TRAY_SIZES.join(', ')})`);

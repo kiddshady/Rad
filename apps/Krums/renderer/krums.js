@@ -25,7 +25,9 @@ const views = [
   { id: 'ajustes', label: 'Ajustes', icon: ICONOS.ajustes, action: () => abrirAjustes() },
 ];
 
-const shell = createShell({ root: document.querySelector('.rad-root'), title: 'Krums', nav: 'titlebar', views });
+// El ícono de la app antes del nombre (lo hornea scripts/icon.mjs, uno por densidad).
+const icono = { src: '/icono/16.png', srcset: [16, 20, 24, 32, 40, 48].map((px) => `/icono/${px}.png ${px / 16}x`).join(', ') };
+const shell = createShell({ root: document.querySelector('.rad-root'), title: 'Krums', icon: icono, nav: 'titlebar', views });
 shell.router.on('go', () => cerrarAjustes());
 
 function barra() {
