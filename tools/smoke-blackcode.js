@@ -5903,7 +5903,7 @@ else {
       if (tabs.map((t) => t.textContent.trim()).join() !== 'General,Providers,Tools,Images,Integrations,Voice,Calls,About' || tabs.some((t) => !t.querySelector('svg') || t.getAttribute('role') !== 'tab')) fail('ajustes: las pestañas son «' + tabs.map((t) => t.textContent.trim()).join() + '»');
       // cada tarjeta, en su pestaña
       const donde = JSON.stringify(Object.fromEntries(paneles().map((p) => [p.dataset.tab, [...p.querySelectorAll('.dm-ajustes-pila > *')].map((t) => t.dataset.tarjeta ?? t.dataset.proveedor).join(' ')])));
-      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice openrouter elevenlabs fishaudio', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil telegram', voice: 'voz', calls: 'llamada llamada-actua', about: 'acerca' });
+      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice openrouter ollama elevenlabs fishaudio', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil telegram', voice: 'voz', calls: 'llamada llamada-actua', about: 'acerca' });
       if (donde !== va) fail('ajustes: las tarjetas quedaron repartidas así: ' + donde);
       await go('ajustes', 'general');
       await asentar();
@@ -6490,6 +6490,70 @@ else {
   datosM.fijar('openrouter', 'z-ai/glm-5.3', false);
   datosM.ponerFiltrosModelos({ orden: 'nuevos', tools: false, vision: false });
   data.openrouter = 'llave aceptada con saldo, selector con 30 + Show all, búsqueda, filtros, orden, estrella y teclado; el pedido viajó; en Calls solo el fijado';
+  await go('chat');
+  chatView.querySelector('[data-accion="agente"]').click();
+  await frame();
+  await pick('Galen on call');
+  await until(() => msgs().length === 4, 2500);
+}
+
+// 11z2. Ollama Cloud (5/12/2026). Su llave se comprueba como la de OpenRouter,
+// el formulario del agente lo ofrece con un select común (son unas decenas,
+// no cientos), la nota dice el contexto y que piensa, y el pedido viaja a
+// Ollama con ese modelo. Al final el agente se borra.
+{
+  const datosM = await import('/datos.js');
+  const LLAVE_OL = 'ollama-humo-de-blackcode-no-es-una-llave-4444';
+  await go('ajustes', 'providers');
+  const ol = view('ajustes').querySelector('[data-proveedor="ollama"]');
+  if (!ol) fail('ollama: Settings › Providers no tiene su tarjeta');
+  else {
+    const olEstado = ol.querySelector('.dm-estado');
+    if (!ol.querySelector('.dm-tarjeta-instr')?.textContent.includes('Nothing runs on this PC')) fail('ollama: la tarjeta no dice que no corre en la PC');
+    type(ol.querySelector('[data-campo="llave"]'), LLAVE_OL);
+    ol.querySelector('[data-accion="guardar-llave"]').click();
+    await until(() => olEstado.dataset.comprobacion === 'aceptada', 4000);
+    await settle();
+    if (olEstado.dataset.comprobacion !== 'aceptada' || !shown(olEstado.querySelector('.dm-estado-texto')).includes('…4444')) fail(`ollama: la llave figura como ${olEstado.dataset.llave}/${olEstado.dataset.comprobacion}: «${shown(olEstado.querySelector('.dm-estado-texto'))}»`);
+    if (!ol.querySelector('[data-accion="comprobar-llave"]')) fail('ollama: su llave se puede comprobar y no tiene «Check again»');
+    if (document.documentElement.outerHTML.includes(LLAVE_OL)) fail('ollama: la llave quedó escrita en la página');
+  }
+
+  await go('agentes');
+  view('agentes').querySelector('[data-accion="nuevo-agente"]').click();
+  await frame();
+  const form = modal();
+  const activo = () => form?.querySelector('[data-campo="modelo"][data-activo]');
+  if (!form) fail('ollama: el formulario del agente no abrió');
+  else {
+    type(form.querySelector('[data-campo="nombre"]'), 'Ola');
+    form.querySelector('[data-campo="proveedor"]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    await frame();
+    await pick('Ollama Cloud');
+    if (activo()?.dataset.proveedor !== 'ollama' || activo().classList.contains('dm-selmod-boton')) fail('ollama: elegir Ollama Cloud no puso su select común');
+    if (shown(activo()?.querySelector('.rad-select-value')) !== 'glm-5.4') fail(`ollama: el modelo que ofrece primero es «${shown(activo()?.querySelector('.rad-select-value'))}»`);
+    activo().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    await frame();
+    await pick('kimi-k3.1-pro');
+    await settle();
+    const nota = [...form.querySelectorAll('.rad-field-hint')].map(shown).find((x) => x.includes('Ollama Cloud'));
+    if (nota !== '262k context · thinks · Ollama Cloud') fail(`ollama: la nota del modelo dice «${nota}»`);
+    primary().click();
+    await closed();
+    await settle();
+  }
+  const ola = datosM.listaAgentes().find((a) => a.nombre === 'Ola');
+  if (ola?.proveedor !== 'ollama' || ola?.modelo !== 'kimi-k3.1-pro') fail('ollama: el agente quedó como ' + JSON.stringify(ola && { proveedor: ola.proveedor, modelo: ola.modelo }));
+  if (shown(cards().at(-1)?.querySelector('.dm-tarjeta-modelo')) !== 'Ollama Cloud · kimi-k3.1-pro') fail(`ollama: la tarjeta del agente dice «${shown(cards().at(-1)?.querySelector('.dm-tarjeta-modelo'))}»`);
+  if (ola) {
+    const c = datosM.crearChat(ola.id, { elegir: false });
+    await datosM.enviar(c.id, 'Which model are you?');
+    let dijo = '';
+    for (let i = 0; i < 150 && !dijo; i++) { await sleep(60); const m = (await datosM.hilo(c.id)).get().mensajes; if (m[1]?.estado === 'ok') dijo = m[1].texto; }
+    if (!dijo.includes('provider: ollama') || !dijo.includes('kimi-k3.1-pro')) fail('ollama: el pedido no viajó a Ollama con su modelo: ' + dijo.slice(0, 160));
+    await datosM.borrarAgente(ola.id);
+  }
+  data.ollama = 'llave aceptada, select común con glm-5.4 primero, nota con contexto, el pedido viajó a Ollama con kimi-k3.1-pro';
   await go('chat');
   chatView.querySelector('[data-accion="agente"]').click();
   await frame();

@@ -1,5 +1,33 @@
 # Changelog
 
+## BlackCode 1.47.0 (2026-12-05): Ollama Cloud como proveedor
+
+Pedido de Fran: «quiero agregar a ollama cloud como provider para BlackCode».
+Los modelos abiertos grandes (GLM, Kimi, DeepSeek, MiniMax, gpt-oss…) en los
+servidores de Ollama, con la llave de su cuenta y los topes de su plan. No es
+el Ollama local: nada corre en la PC.
+
+- **`main/ollama.cjs`** sobre el motor común (`openai-compat.cjs`): el chat va
+  a `https://ollama.com/v1/chat/completions` con la llave en Bearer; lo que
+  piensa llega en `reasoning` y vuelve igual en las rondas con tools.
+- **La lista:** `GET /api/tags` (sin llave), sin lo que no conversa (un
+  clasificador sin `completion`), del más nuevo al más viejo; el contexto y
+  cómo se le baja el razonamiento a cada uno salen de `POST /api/show`. La
+  nota dice el contexto y si piensa. Se trae solo con la llave guardada, como
+  las de Venice y OpenRouter, y se guarda en `_ollama_modelos`.
+- **En una llamada:** `reasoning_effort: 'none'` a los que pueden dejar de
+  pensar, `'low'` a los que solo tienen niveles (GLM 5.4, gpt-oss) y nada a
+  los que no se sabe.
+- **La llave:** tarjeta en Settings › Providers (después de OpenRouter),
+  `_llave_ollama` cifrada, comprobada con `GET /api/balance` (no gasta nada).
+- **Errores** en una frase: llave inválida, el tope del plan (429), modelo que
+  Ollama no alcanza (502/503), 400 con su detalle.
+- **Pruebas:** test del proveedor con un Ollama de mentira bajo `/ol` (pedido,
+  lista, esfuerzo en llamadas, errores, llave, sin red); sección 11z2 del humo
+  (tarjeta, llave, select común, nota, el pedido viaja). Probado además contra
+  la nube con la llave de Fran: 26 modelos, y chat, llamada y una tool con
+  GLM 5.4, Kimi K3.1 Pro, DeepSeek V4.1 Flash y gpt-oss 120b.
+
 ## Krums 0.5.0 (2026-12-05): Bitcoin y la cartera entera
 
 Pedido de Fran: «suponete que pase todo a bitcoin, como para que me queden los

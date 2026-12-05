@@ -59,6 +59,28 @@ const OPENROUTER = (() => {
   return { lista, inicial: 'z-ai/glm-5.4' };
 })();
 
+// Los de Ollama Cloud de mentira: unos pocos, con ids como los que la nube de
+// Ollama tenía en diciembre de 2026. Las notas salen de ollama.notaDe.
+const OLLAMA = (() => {
+  const { notaDe } = require('./ollama.cjs');
+  const DIA = 86400000;
+  const HOY = 1796200000000;
+  const base = [
+    { id: 'glm-5.4', tools: true, vision: true, piensa: true, razona: ['low', 'high', 'max'], contexto: 1048576 },
+    { id: 'kimi-k3.1-pro', tools: true, vision: true, piensa: true, razona: [false, 'low', 'medium', 'high', 'max'], contexto: 262144 },
+    { id: 'deepseek-v4.1-flash', tools: true, vision: false, piensa: true, razona: [false, 'low', 'high', 'max'], contexto: 1048576 },
+    { id: 'minimax-m3', tools: true, vision: false, piensa: true, razona: [false, true], contexto: 512000 },
+    { id: 'gpt-oss:120b', tools: true, vision: false, piensa: true, razona: ['low', 'medium', 'high'], contexto: 131072 },
+    // uno que no acepta tools
+    { id: 'gemma4:31b', tools: false, vision: true, piensa: true, razona: [false, true], contexto: 262144 },
+  ];
+  const lista = base.map((m, i) => {
+    const modelo = { ...m, nombre: m.id, creado: HOY - i * DIA };
+    return { ...modelo, nota: notaDe(modelo) };
+  });
+  return { lista, inicial: 'glm-5.4' };
+})();
+
 // Con qué captura screen_capture en el humo: una pantalla de mentira (un
 // degradé de 1920×1080), para no fotografiar el escritorio de nadie. Tiene la
 // forma del desktopCapturer y el screen de Electron.
@@ -263,4 +285,4 @@ async function comprobarLlave(key) {
   return { fase: 'aceptada' };
 }
 
-module.exports = { responder, comprobarLlave, VENICE, OPENROUTER, pantallaDeMentira };
+module.exports = { responder, comprobarLlave, VENICE, OPENROUTER, OLLAMA, pantallaDeMentira };

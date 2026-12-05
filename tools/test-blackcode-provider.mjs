@@ -127,6 +127,46 @@ async function openrouter(req, res, json) {
   res.end();
 }
 
+// Ollama Cloud, bajo /ol: el protocolo de OpenAI en /v1, y su API propia en
+// /api: /api/tags (la lista, sin llave), /api/show (el detalle de un modelo) y
+// /api/balance (con la llave: así se comprueba).
+const OL_TAGS = {
+  models: [
+    { name: 'viejo:7b', model: 'viejo:7b', modified_at: '2026-01-02T00:00:00Z', capabilities: ['completion'] },
+    { name: 'glm-5.4', model: 'glm-5.4', modified_at: '2026-11-20T00:00:00Z', capabilities: ['completion', 'tools', 'thinking', 'vision'] },
+    { name: 'clasificador:27b', model: 'clasificador:27b', modified_at: '2026-12-01T00:00:00Z', capabilities: ['decision', 'vision'] },
+    { name: 'gemma4:31b', model: 'gemma4:31b', modified_at: '2026-10-01T00:00:00Z', capabilities: ['completion', 'vision', 'thinking'] },
+    { name: 'kimi-k3.1-pro', model: 'kimi-k3.1-pro', modified_at: '2026-11-25T00:00:00Z', capabilities: ['completion', 'tools', 'thinking'] },
+  ],
+};
+const OL_SHOW = {
+  'glm-5.4': { model_info: { 'glm5.context_length': 1048576 }, thinking: { values: ['low', 'high', 'max'], default: 'max' } },
+  'kimi-k3.1-pro': { model_info: { '.context_length': 262144 }, thinking: { values: [false, 'low', 'medium', 'high', 'max'] } },
+  'gemma4:31b': { model_info: { 'gemma4.context_length': 262144 }, thinking: { values: [false, true], default: false } },
+};
+async function ollama(req, res, json) {
+  const url = req.url.slice(3);
+  const auth = req.headers.authorization;
+  const jsonDe = (status, cuerpo) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(cuerpo)); };
+  if (url.startsWith('/api/tags')) { jsonDe(200, OL_TAGS); return; }
+  if (url.startsWith('/api/show')) { const d = OL_SHOW[json.model]; d ? jsonDe(200, d) : jsonDe(404, { error: `model '${json.model}' not found` }); return; }
+  if (url.startsWith('/api/balance')) { auth === `Bearer ${KEY_OL}` ? jsonDe(200, { balance: 0 }) : jsonDe(401, { error: 'invalid credentials' }); return; }
+  if (!url.startsWith('/v1/chat/completions')) { jsonDe(404, { error: 'not found' }); return; }
+  if (mode === '401') { jsonDe(401, { error: { message: 'Unauthorized', type: 'api_error', param: null, code: null } }); return; }
+  if (mode === '429') { jsonDe(429, { error: 'you (kidd) have reached your session usage limit' }); return; }
+  if (mode === '502') { jsonDe(502, { error: 'cloud model unreachable' }); return; }
+  if (mode === '400') { jsonDe(400, { error: { message: 'invalid reasoning_effort', type: 'invalid_request_error' } }); return; }
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  const pedazo = (delta, finish = null) => `data: ${JSON.stringify({ id: 'chatcmpl-1', object: 'chat.completion.chunk', model: json.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+  res.write(pedazo({ role: 'assistant', content: '', reasoning: 'pienso' }));
+  res.write(pedazo({ role: 'assistant', content: '', reasoning: ' un poco' }));
+  for (const t of TROZOS) { res.write(pedazo({ role: 'assistant', content: t })); await sleep(mode === 'lento' ? 150 : 3); }
+  res.write(pedazo({ role: 'assistant', content: '' }, 'stop'));
+  res.write(`data: ${JSON.stringify({ id: 'chatcmpl-1', choices: [], usage: { prompt_tokens: 40, completion_tokens: 7, total_tokens: 47 } })}\n\n`);
+  res.write('data: [DONE]\n\n');
+  res.end();
+}
+
 // GET /v1/models: el pedido gratis con el que se comprueba una llave.
 const SIN_WORKSPACE = 'This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header with the ID of the workspace to use. Add the header, or use an API key that is scoped to a workspace.';
 function modelosDeAnthropic(res) {
@@ -154,6 +194,7 @@ const server = http.createServer((req, res) => {
     seen.push({ url: req.url, headers: req.headers, body: json });
     if (req.url.startsWith('/v1/models')) { modelosDeAnthropic(res); return; }
     if (req.url.startsWith('/or/')) { openrouter(req, res, json); return; }
+    if (req.url.startsWith('/ol/')) { ollama(req, res, json); return; }
     if (!req.url.startsWith('/v1/messages')) { venice(req, res, json); return; }
     if (mode === '401') {
       res.writeHead(401, { 'content-type': 'application/json' });
@@ -223,6 +264,9 @@ const KEY_VENICE = 'venice-prueba-del-proveedor-no-es-una-llave';
 process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${server.address().port}/or`;
 const deOpenRouter = require(path.join(ROOT, 'apps', 'BlackCode', 'main', 'openrouter.cjs'));
 const KEY_OR = 'sk-or-v1-prueba-del-proveedor-no-es-una-llave';
+process.env.OLLAMA_BASE_URL = `http://127.0.0.1:${server.address().port}/ol`;
+const deOllama = require(path.join(ROOT, 'apps', 'BlackCode', 'main', 'ollama.cjs'));
+const KEY_OL = 'ollama-prueba-del-proveedor-no-es-una-llave';
 
 const pedido = (modelo, extra = {}) => ({
   modelo,
@@ -577,6 +621,81 @@ const aOR = { con: deOpenRouter.responder, key: KEY_OR };
   check((await deOpenRouter.saldo(KEY_OR)) === 7.5, 'openrouter: el saldo no es lo comprado menos lo usado');
 }
 
+// ---------- Ollama Cloud ----------
+const aOL = { con: deOllama.responder, key: KEY_OL };
+
+// 18. Un pedido normal: va a /v1/chat/completions con la llave en Bearer, lo
+//     que piensa llega en `reasoning` y no se mezcla con el texto, y el uso
+//     se lee del último pedazo. En el chat no se toca el razonamiento.
+{
+  mode = 'ok';
+  const r = await correr(pedido('glm-5.4'), aOL);
+  const req = seen.at(-1);
+  check(!r.err, `ollama: falló: ${r.err?.message}`);
+  check(r.textos.join('|') === TROZOS.join('|'), `ollama: el texto llegó como ${JSON.stringify(r.textos)}`);
+  check(r.pensando === 1, `ollama: avisó que piensa ${r.pensando} veces`);
+  check(r.fin?.motivo === 'fin' && r.fin?.uso?.entrada === 40 && r.fin?.uso?.salida === 7, `ollama: terminó con ${JSON.stringify(r.fin)}`);
+  const b = req.body;
+  check(req.url === '/ol/v1/chat/completions' && b.model === 'glm-5.4' && b.stream === true, `ollama: el pedido fue a ${req.url} con ${b.model}`);
+  check(!('reasoning_effort' in b) && !('venice_parameters' in b) && !('reasoning' in b), `ollama: el cuerpo lleva ${JSON.stringify({ e: b.reasoning_effort, v: b.venice_parameters, r: b.reasoning })}`);
+  check(req.headers.authorization === `Bearer ${KEY_OL}`, 'ollama: la llave no viajó en Bearer');
+  check(!JSON.stringify(b).includes(KEY_OL) && !req.url.includes(KEY_OL), 'ollama: la llave viajó en la dirección o en el cuerpo');
+}
+
+// 19. La lista: sin lo que no conversa (un clasificador), del más nuevo al
+//     más viejo, con el contexto y cómo piensa cada uno de /api/show, y el
+//     inicial es el más nuevo que acepta tools. Sin la llave.
+{
+  const { lista, inicial } = await deOllama.modelos();
+  check(lista.map((m) => m.id).join() === 'kimi-k3.1-pro,glm-5.4,gemma4:31b,viejo:7b', `ollama, modelos: ${lista.map((m) => m.id).join()}`);
+  check(inicial === 'kimi-k3.1-pro', `ollama, modelos: el inicial es ${inicial}`);
+  const glm = lista[1];
+  check(glm.tools && glm.vision && glm.piensa && glm.contexto === 1048576 && glm.razona.join() === 'low,high,max', `ollama, modelos: GLM quedó ${JSON.stringify(glm)}`);
+  check(glm.nota === '1M context · thinks · Ollama Cloud', `ollama, modelos: la nota es «${glm.nota}»`);
+  check(lista[0].contexto === 262144, `ollama, modelos: el contexto sin arquitectura en la clave quedó ${lista[0].contexto}`);
+  check(!lista[2].tools && lista[2].vision, `ollama, modelos: gemma quedó ${JSON.stringify(lista[2])}`);
+  // el que /api/show no conoce queda sin contexto, pero queda
+  check(lista[3].contexto === 0 && lista[3].nota === 'Ollama Cloud' && lista[3].razona.length === 0, `ollama, modelos: el viejo quedó ${JSON.stringify(lista[3])}`);
+  check(!seen.filter((p) => p.url.startsWith('/ol/api/')).some((p) => p.headers.authorization), 'ollama, modelos: la lista viajó con la llave');
+}
+
+// 20. En una llamada se le baja el razonamiento según lo que el modelo acepta:
+//     'none' si puede dejar de pensar, 'low' si solo tiene niveles (GLM 5.4),
+//     y nada si no se sabe (un valor que no conoce podría rebotar).
+{
+  mode = 'ok';
+  const enLlamada = { run: { telefono: { actuar: false } } };
+  const esfuerzo = async (modelo) => { await correr(pedido(modelo), { ...aOL, sesion: enLlamada }); return seen.at(-1).body.reasoning_effort; };
+  check((await esfuerzo('kimi-k3.1-pro')) === 'none', 'ollama, llamada: a Kimi no le apagó el razonamiento');
+  check((await esfuerzo('glm-5.4')) === 'low', 'ollama, llamada: a GLM 5.4 no le pidió que piense poco');
+  check((await esfuerzo('gemma4:31b')) === 'none', 'ollama, llamada: a Gemma no le apagó el razonamiento');
+  check((await esfuerzo('viejo:7b')) === undefined && (await esfuerzo('no-esta')) === undefined, 'ollama, llamada: mandó un esfuerzo a un modelo del que no se sabe');
+  // la lista GUARDADA también sirve (chat.cjs la pasa al abrir)
+  deOllama.recordar([{ id: 'guardado:1b', razona: ['low', 'medium', 'high'] }, { id: 'raro', razona: ['max'] }, null]);
+  check((await esfuerzo('guardado:1b')) === 'low' && (await esfuerzo('raro')) === undefined, 'ollama, llamada: no tomó la lista guardada');
+}
+
+// 21. Los errores, en una frase y sin la llave (los dos formatos de Ollama:
+//     el de OpenAI en /v1 y el { error: "…" } de su API).
+{
+  const e = {};
+  for (const m of ['401', '429', '502', '400']) { mode = m; e[m] = (await correr(pedido('glm-5.4'), aOL)).err?.message ?? ''; }
+  mode = 'ok';
+  check(e[401].startsWith('The Ollama key is invalid'), `ollama 401: «${e[401]}»`);
+  check(e[429].startsWith('Ollama’s usage limit for your plan was reached'), `ollama 429: «${e[429]}»`);
+  check(e[502].startsWith('Ollama cannot reach that model right now'), `ollama 502: «${e[502]}»`);
+  check(e[400] === 'Ollama rejected the request: invalid reasoning_effort', `ollama 400: «${e[400]}»`);
+  check(!Object.values(e).some((x) => x.includes(KEY_OL)), 'ollama: un error trae la llave');
+}
+
+// 22. La llave: /api/balance la acepta o la rechaza, sin gastar nada.
+{
+  const si = await deOllama.comprobar(KEY_OL);
+  const no = await deOllama.comprobar('ollama-otra-que-no-sirve-000000');
+  check(si.fase === 'aceptada' && no.fase === 'rechazada' && no.motivo === 'invalida', `ollama, comprobar: ${JSON.stringify({ si, no })}`);
+  check(seen.at(-1).url === '/ol/api/balance', `ollama, comprobar: pidió ${seen.at(-1).url}`);
+}
+
 // 12. Sin red, cada uno dice que no se pudo conectar.
 {
   server.close();
@@ -587,6 +706,10 @@ const aOR = { con: deOpenRouter.responder, key: KEY_OR };
   check(v.err?.message.startsWith('Could not connect to Venice'), `venice, sin red: el error dice «${v.err?.message}»`);
   const o = await correr(pedido('z-ai/glm-5.4'), aOR);
   check(o.err?.message.startsWith('Could not connect to OpenRouter'), `openrouter, sin red: el error dice «${o.err?.message}»`);
+  const ol = await correr(pedido('glm-5.4'), aOL);
+  check(ol.err?.message.startsWith('Could not connect to Ollama'), `ollama, sin red: el error dice «${ol.err?.message}»`);
+  const kol = await deOllama.comprobar(KEY_OL);
+  check(kol.fase === 'sin-comprobar' && kol.motivo === 'conexion', `ollama, comprobar sin red: ${JSON.stringify(kol)}`);
   const ko = await deOpenRouter.comprobar(KEY_OR);
   check(ko.fase === 'sin-comprobar' && ko.motivo === 'conexion', `openrouter, comprobar sin red: ${JSON.stringify(ko)}`);
   check((await deOpenRouter.saldo(KEY_OR)) === null, 'openrouter: sin red el saldo no es null');
@@ -600,4 +723,4 @@ if (failures.length) {
   for (const f of failures) console.error('  ' + f);
   process.exit(1);
 }
-console.log('test-blackcode-provider: ok (Anthropic, Venice y OpenRouter: pedido, streaming, modelos, frenar, rechazo, largo, errores, comprobar la llave)');
+console.log('test-blackcode-provider: ok (Anthropic, Venice, OpenRouter y Ollama Cloud: pedido, streaming, modelos, frenar, rechazo, largo, errores, comprobar la llave)');

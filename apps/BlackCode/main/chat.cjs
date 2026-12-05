@@ -40,11 +40,12 @@ const path = require('node:path');
 const anthropic = require('./anthropic.cjs');
 const venice = require('./venice.cjs');
 const openrouter = require('./openrouter.cjs');
+const ollama = require('./ollama.cjs');
 const simulado = require('./simulado.cjs');
 const herramientas = require('./tools/index.cjs');
 
-const NOMBRES = { anthropic: 'Anthropic', venice: 'Venice', openrouter: 'OpenRouter' };
-const RESPONDER = { anthropic: anthropic.responder, venice: venice.responder, openrouter: openrouter.responder };
+const NOMBRES = { anthropic: 'Anthropic', venice: 'Venice', openrouter: 'OpenRouter', ollama: 'Ollama Cloud' };
+const RESPONDER = { anthropic: anthropic.responder, venice: venice.responder, openrouter: openrouter.responder, ollama: ollama.responder };
 // La hora de cada mensaje viaja adelante de su texto (hora.cjs). Se pone acá,
 // al salir hacia el proveedor: lo guardado y lo que se ve quedan limpios. Los
 // tres pedidos pasan por esto: el del chat, el de un subagente y el de una
@@ -72,6 +73,8 @@ const FORMATO_VENICE = 4;
 // más que cada modelo puede escribir: de ahí sale el tope de cada pedido.
 const DOC_OPENROUTER = '_openrouter_modelos';
 const FORMATO_OPENROUTER = 2;
+const DOC_OLLAMA = '_ollama_modelos';
+const FORMATO_OLLAMA = 1;
 
 // Donde se guarda la carpeta de trabajo de las tools, para el arranque siguiente.
 const DOC_TOOLS = '_tools';
@@ -921,23 +924,28 @@ function wire(rad, { llave }) {
     const o = guardado(DOC_OPENROUTER, simulado.OPENROUTER);
     // (el proveedor necesita saber cuánto puede escribir cada modelo: ver openrouter.cjs)
     openrouter.recordar(o.lista);
+    const ol = guardado(DOC_OLLAMA, simulado.OLLAMA);
+    // (y el de Ollama, cómo se le apaga el razonamiento a cada uno: ver ollama.cjs)
+    ollama.recordar(ol.lista);
     return {
       proveedores: [
         { id: 'anthropic', nombre: NOMBRES.anthropic, modelos: anthropic.MODELOS, inicial: anthropic.MODELO_INICIAL },
         { id: 'venice', nombre: NOMBRES.venice, modelos: v.lista ?? [], inicial: v.inicial ?? '' },
         // (con buscador en la interfaz: son cientos)
         { id: 'openrouter', nombre: NOMBRES.openrouter, modelos: o.lista ?? [], inicial: o.inicial ?? '', buscador: true },
+        { id: 'ollama', nombre: NOMBRES.ollama, modelos: ol.lista ?? [], inicial: ol.inicial ?? '' },
       ],
     };
   };
 
   // Trae la lista de un proveedor y avisa. Solo si hay una llave de ese
   // proveedor: sin ella nadie va a usar esos modelos, y la app no llama a
-  // nadie por las dudas. (La de OpenRouter no pide la llave, pero tampoco se
-  // trae sin ella.)
+  // nadie por las dudas. (Las de OpenRouter y Ollama no piden la llave, pero
+  // tampoco se traen sin ella.)
   const LISTAS = {
     venice: { doc: DOC_VENICE, formato: FORMATO_VENICE, traer: (key, signal) => venice.modelos({ key, signal }) },
     openrouter: { doc: DOC_OPENROUTER, formato: FORMATO_OPENROUTER, traer: (_key, signal) => openrouter.modelos({ signal }) },
+    ollama: { doc: DOC_OLLAMA, formato: FORMATO_OLLAMA, traer: (_key, signal) => ollama.modelos({ signal }) },
   };
   const trayendo = new Set();
   async function traerLista(id, { forzar = false } = {}) {

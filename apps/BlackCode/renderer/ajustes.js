@@ -45,6 +45,16 @@ const PROVEEDORES = [
     rotulo: 'Open the OpenRouter keys',
     extra: () => datosOpenRouter(),
   },
+  // Los modelos abiertos grandes en los servidores de Ollama (5/12/2026). No es
+  // el Ollama local: nada corre en la PC.
+  {
+    id: 'ollama',
+    nombre: 'Ollama Cloud',
+    texto: 'For agents that use Ollama Cloud: big open models (GLM, Kimi, DeepSeek, MiniMax, gpt-oss…) running on Ollama’s servers, within the usage limits of your Ollama plan. Nothing runs on this PC.',
+    ejemplo: 'Your Ollama API key',
+    sitio: 'https://ollama.com/settings/keys',
+    rotulo: 'Open the Ollama keys',
+  },
   // No es para agentes: es la voz de las respuestas habladas (Settings › Voice).
   {
     id: 'elevenlabs',

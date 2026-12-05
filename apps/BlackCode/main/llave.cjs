@@ -1,6 +1,6 @@
 'use strict';
 
-// Las llaves de las APIs: una por proveedor (Anthropic, Venice, OpenRouter, las voces de
+// Las llaves de las APIs: una por proveedor (Anthropic, Venice, OpenRouter, Ollama Cloud, las voces de
 // ElevenLabs y Fish Audio, y los buscadores).
 //
 // Se guardan cifradas con safeStorage y nunca en claro: lo que va al store es
@@ -47,6 +47,12 @@ const PROVEEDORES = {
     doc: '_llave_openrouter',
     pista: (key) => `${key.slice(0, 8)}…${key.slice(-4)}`,
     comprobar: (key) => require('./openrouter.cjs').comprobar(key),
+  },
+  // Ollama Cloud también: GET /api/balance pide la llave y no gasta nada.
+  ollama: {
+    doc: '_llave_ollama',
+    pista: (key) => `…${key.slice(-4)}`,
+    comprobar: (key) => require('./ollama.cjs').comprobar(key),
   },
   // La voz de ElevenLabs para las respuestas habladas (Settings › Voice). No es
   // un proveedor de modelos de chat, pero su llave vive con las de ellos. Se
