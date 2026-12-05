@@ -250,6 +250,8 @@
   .kr-aj-h { margin: 0 0 var(--rad-space-2); font: var(--rad-weight-strong) var(--rad-text-s) var(--rad-font-ui); color: var(--rad-text-3); text-transform: uppercase; letter-spacing: .04em; }
   .kr-aj-tarjeta { display: flex; flex-direction: column; gap: var(--rad-space-2); }
   .kr-aj-fila { display: flex; align-items: center; gap: var(--rad-space-2); min-width: 0; }
+  /* El botón no se achica: el que cede es el texto de al lado. */
+  .kr-aj-fila > .rad-button { flex-shrink: 0; }
   .kr-aj-fila .kr-ruta { flex: 1; }
   .kr-aj-estado { font-size: var(--rad-text-s); color: var(--rad-text-3); margin-left: var(--rad-space-2); }
 }

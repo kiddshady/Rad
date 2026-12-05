@@ -1,5 +1,30 @@
 # Changelog
 
+## Krums 0.4.0 (2026-12-05): Binance, leído de su API
+
+Fran compra en Binance (pesos de Mercado Pago, compra de ETH y retiro a la
+billetera) y lo cargaba a mano. Ahora lo lee la app con una key SOLO DE
+LECTURA.
+
+- **Las llaves, de las variables de usuario** (`BINANCE_API_KEY` y
+  `BINANCE_API_SECRET`, cargadas con `env`). Se leen del registro en cada
+  lectura, así una rotación entra sin reiniciar la app que vive en la
+  bandeja; nunca van al renderer ni a un archivo. Cada pedido va firmado
+  con HMAC-SHA256 (`main/binance.cjs`).
+- **Los depósitos de pesos van a `registro.csv`** (columna nueva `ref`, el
+  número de orden). Un aporte cargado a mano del mismo día, monto y hora
+  (20 minutos) gana la ref y no se duplica.
+- **Las compras, los retiros y los depósitos de cripto van a `binance.csv`**,
+  una tabla nueva: la compra con el precio exacto en pesos, el retiro con la
+  comisión, el hash y el destino («tu billetera» o la dirección corta). Lo de
+  Binance manda: un retiro leído antes de guardar la dirección se corrige solo.
+- En el Registro, la sección Binance (sin Agregar: la escribe la app) y
+  «Ver en Basescan» en los retiros. En Ajustes, el estado de la key y un
+  aviso si puede operar o retirar. En la barra, «Binance: al día».
+- Las escrituras a una misma tabla van de a una (la red, Binance y «Agregar»
+  leían y reescribían el mismo archivo a la vez).
+- El humo trae un Binance de mentira que verifica la firma de cada pedido.
+
 ## Krums 0.3.0 (2026-12-05): los movimientos de la billetera se cargan solos
 
 Fran compró ETH en Binance, lo pasó a Rabby, lo cambió a DIEM y lo puso en

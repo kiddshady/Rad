@@ -130,11 +130,15 @@ const menuBorrar = (tabla, nombre) => (item) => [{
   },
 }];
 
+// Una sección con su tabla. `tabla: null` = la escribe solo la app (sin Agregar).
 function seccion(titulo, tabla, t, ayuda) {
-  const agregar = h('button', 'rad-button', { type: 'button', 'data-tabla': tabla }, icono('mas'), h('span', '', {}, 'Agregar'));
-  agregar.addEventListener('click', () => abrirFormulario(tabla));
+  let agregar = null;
+  if (tabla) {
+    agregar = h('button', 'rad-button', { type: 'button', 'data-tabla': tabla }, icono('mas'), h('span', '', {}, 'Agregar'));
+    agregar.addEventListener('click', () => abrirFormulario(tabla));
+  }
   return h('section', 'kr-seccion', {},
-    h('div', 'kr-seccion-cabeza', {}, h('h2', 'kr-h2', {}, titulo), agregar),
+    h('div', 'kr-seccion-cabeza', {}, h('h2', 'kr-h2', {}, titulo), ...(agregar ? [agregar] : [])),
     t.el,
     h('p', 'kr-nota', {}, ayuda));
 }
@@ -167,6 +171,22 @@ export function montarRegistro(el) {
     vacio: 'Sin movimientos.',
     menu: menuMovimiento,
   });
+  const cant = (x) => (x.cantidad ? `${nf(Number(x.cantidad), 6)} ${x.moneda}` : '');
+  const ops = crearTabla({
+    columnas: [
+      { t: 'Fecha', ancho: 'minmax(0, .8fr)', f: (x) => fecha(x.fecha) },
+      { t: 'Hora', ancho: 'minmax(0, .5fr)', f: (x) => x.hora },
+      { t: 'Operación', f: (x) => x.operacion },
+      { t: 'Pesos', num: true, f: (x) => (x.ars ? ars(Number(x.ars)) : '') },
+      { t: 'Cantidad', num: true, f: cant },
+      { t: 'Precio', num: true, f: (x) => (x.precio_ars ? ars(Number(x.precio_ars)) : '') },
+      { t: 'Comisión', num: true, f: (x) => (Number.parseFloat(x.comision) ? x.comision.replace(/^(\d+)\.(\d+)/, '$1,$2') : '') },
+      { t: 'Destino', ancho: 'minmax(0, 1.2fr)', f: (x) => x.destino },
+    ],
+    clave: (x) => x.ref || `${x.fecha} ${x.hora} ${x._i}`,
+    vacio: 'Sin operaciones. Con las llaves de Binance en las variables de usuario se leen solas.',
+    menu: (item) => (/^0x[0-9a-f]{64}$/i.test(item.tx ?? '') ? [{ id: 'ver', label: 'Ver en Basescan', onSelect: () => window.rad.openExternal(`https://basescan.org/tx/${item.tx}`) }] : []),
+  });
   const consumo = crearTabla({
     columnas: [
       { t: 'Fecha', f: (x) => fecha(x.fecha) },
@@ -189,6 +209,7 @@ export function montarRegistro(el) {
       abrir),
     h('p', 'kr-ruta-fila', {}, ruta),
     seccion('Lo que pusiste (bruto)', 'registro', aportes, 'Los pesos para cripto y los créditos de Venice van por separado.'),
+    seccion('Binance', null, ops, 'Las compras con pesos (al precio exacto) y los retiros, leídos de la API de Binance con una key solo de lectura. Los depósitos de pesos van arriba, con lo que pusiste.'),
     seccion('Movimientos en la billetera (Base)', 'movimientos', movs, 'Lo recibido, los swaps y el staking. Con la dirección en Ajustes se leen solos de la red de Base, y lo cargado a mano no se duplica. Clic derecho para verlo en Basescan.'),
     seccion('Consumo de la API', 'consumo', consumo, 'Con la API key de Venice en Ajustes, cada día se lee solo y pisa lo cargado a mano.'),
   );
@@ -199,6 +220,7 @@ export function montarRegistro(el) {
     swapText(ruta, estado.info()?.raiz ?? '');
     aportes.poner(conIndice(t.registro));
     movs.poner(conIndice(t.movimientos));
+    ops.poner(conIndice(t.binance ?? []));
     consumo.poner(conIndice(t.consumo));
   }
   estado.on('cambio', pintar);

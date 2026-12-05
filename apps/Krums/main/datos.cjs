@@ -16,6 +16,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const csv = require('./csv.cjs');
+const binance = require('./binance.cjs');
 const onchain = require('./onchain.cjs');
 
 const ROOT = process.env.KRUMS_DATA || path.join(os.homedir(), '.claude', 'fran', 'diem');
@@ -25,7 +26,8 @@ const ROOT = process.env.KRUMS_DATA || path.join(os.homedir(), '.claude', 'fran'
 const TABLAS = {
   registro: {
     archivo: 'registro.csv',
-    columnas: ['fecha', 'hora', 'tipo', 'concepto', 'medio', 'monto_ars', 'usd_credito', 'nota'],
+    // ref: el número de la orden en Binance (main/binance.cjs), vacío si se cargó a mano.
+    columnas: ['fecha', 'hora', 'tipo', 'concepto', 'medio', 'monto_ars', 'usd_credito', 'nota', 'ref'],
   },
   movimientos: {
     archivo: 'movimientos_onchain.csv',
@@ -37,6 +39,12 @@ const TABLAS = {
   consumo: {
     archivo: 'consumo_api.csv',
     columnas: ['fecha', 'consumo_usd', 'credito_diem_usd', 'nota'],
+  },
+  // Lo que pasó adentro de Binance: compras, retiros y depósitos de cripto.
+  // Lo escribe solo la app, leído de la API de Binance.
+  binance: {
+    archivo: 'binance.csv',
+    columnas: ['fecha', 'hora', 'operacion', 'ars', 'moneda', 'cantidad', 'precio_ars', 'comision', 'destino', 'ref', 'tx'],
   },
   referencias: {
     archivo: 'precios_referencia.csv',
@@ -72,7 +80,7 @@ async function todo() {
   return out;
 }
 
-const NUMERICAS = new Set(['monto_ars', 'usd_credito', 'eth', 'diem', 'consumo_usd', 'credito_diem_usd', 'diem_usd', 'eth_usd', 'orden']);
+const NUMERICAS = new Set(['ars', 'cantidad', 'precio_ars', 'monto_ars', 'usd_credito', 'eth', 'diem', 'consumo_usd', 'credito_diem_usd', 'diem_usd', 'eth_usd', 'orden']);
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 // Lo que llega del renderer se limpia acá: solo columnas conocidas, texto
@@ -94,7 +102,18 @@ function limpiar(tabla, fila) {
   return out;
 }
 
-async function agregar(tabla, fila) {
+// Una escritura por tabla a la vez: la importación de la red o de Binance y un
+// «Agregar» de la interfaz leen, cambian y reescriben el mismo archivo.
+const colas = new Map();
+function enFila(tabla, fn) {
+  const antes = colas.get(tabla) ?? Promise.resolve();
+  const p = antes.catch(() => {}).then(fn);
+  colas.set(tabla, p);
+  return p;
+}
+
+const agregar = (tabla, fila) => enFila(tabla, () => agregarYa(tabla, fila));
+async function agregarYa(tabla, fila) {
   const nueva = limpiar(tabla, fila);
   const { columnas, filas } = await leerTabla(tabla);
   filas.push(nueva);
@@ -111,7 +130,8 @@ async function agregar(tabla, fila) {
 
 // Borra la fila `indice` solo si sigue siendo la que el renderer vio: si
 // alguien escribió el archivo en el medio, no se borra otra por error.
-async function borrar(tabla, indice, esperada) {
+const borrar = (tabla, indice, esperada) => enFila(tabla, () => borrarYa(tabla, indice, esperada));
+async function borrarYa(tabla, indice, esperada) {
   const { columnas, filas } = await leerTabla(tabla);
   const actual = filas[indice];
   if (!actual || TABLAS[tabla].columnas.some((c) => (actual[c] ?? '') !== (esperada?.[c] ?? ''))) {
@@ -123,7 +143,8 @@ async function borrar(tabla, indice, esperada) {
 
 // El consumo que trae la API de Venice pisa los días que ya estaban (la API
 // es la fuente de verdad) y deja los demás como estaban.
-async function ponerConsumo(dias) {
+const ponerConsumo = (dias) => enFila('consumo', () => ponerConsumoYa(dias));
+async function ponerConsumoYa(dias) {
   const { columnas, filas } = await leerTabla('consumo');
   const porFecha = new Map(filas.map((f) => [f.fecha, f]));
   for (const d of dias) porFecha.set(d.fecha, limpiar('consumo', d));
@@ -134,11 +155,30 @@ async function ponerConsumo(dias) {
 
 // Lo que trajo la red se suma a los movimientos: sin duplicar lo que ya está
 // (por tx) y completando lo que Fran cargó a mano (ver onchain.juntar).
-async function ponerMovimientos(nuevos) {
+const ponerMovimientos = (nuevos) => enFila('movimientos', () => ponerMovimientosYa(nuevos));
+async function ponerMovimientosYa(nuevos) {
   const { columnas, filas } = await leerTabla('movimientos');
   const r = onchain.juntar(filas, nuevos.map((m) => limpiar('movimientos', m)));
   if (r.sumadas || r.completadas) await escribirTabla('movimientos', columnas, r.filas);
   return { sumadas: r.sumadas, completadas: r.completadas };
+}
+
+// Lo que trajo Binance: los depósitos de pesos a registro.csv (completando
+// los cargados a mano) y lo demás a binance.csv.
+async function ponerBinance({ depositos, operaciones }) {
+  const reg = await enFila('registro', async () => {
+    const { columnas, filas } = await leerTabla('registro');
+    const r = binance.juntarRegistro(filas, depositos.map((d) => limpiar('registro', d)));
+    if (r.sumadas || r.completadas) await escribirTabla('registro', columnas, r.filas);
+    return r;
+  });
+  const ops = await enFila('binance', async () => {
+    const { columnas, filas } = await leerTabla('binance');
+    const r = binance.juntarOperaciones(filas, operaciones.map((o) => limpiar('binance', o)));
+    if (r.sumadas || r.cambiadas) await escribirTabla('binance', columnas, r.filas);
+    return r;
+  });
+  return { depositos: reg.sumadas, completados: reg.completadas, operaciones: ops.sumadas + ops.cambiadas };
 }
 
 const INFORME = /^informe-(\d{4}-\d{2}-\d{2})\.md$/;
@@ -166,4 +206,4 @@ function vigilar(alCambiar) {
   return () => { clearTimeout(espera); vigia.close(); };
 }
 
-module.exports = { ROOT, TABLAS, todo, agregar, borrar, ponerConsumo, ponerMovimientos, informes, informe, vigilar, limpiar };
+module.exports = { ROOT, TABLAS, todo, agregar, borrar, ponerConsumo, ponerMovimientos, ponerBinance, informes, informe, vigilar, limpiar };

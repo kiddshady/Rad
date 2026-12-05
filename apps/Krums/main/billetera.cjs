@@ -84,4 +84,4 @@ function estado(store) {
   return d ? { configurada: true, pista: `${d.slice(0, 6)}…${d.slice(-4)}` } : { configurada: false };
 }
 
-module.exports = { validar, guardar, borrar, saldos, estado, sincronizar };
+module.exports = { validar, guardar, borrar, saldos, estado, sincronizar, direccion };

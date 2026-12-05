@@ -117,12 +117,27 @@ export function abrirAjustes() {
     sacar: () => estado.borrarBilletera(),
   });
 
+  // Binance: las llaves van en las variables de usuario (no se pegan acá).
+  const estadoBinance = h('span', 'kr-aj-estado rad-swap', { 'data-k': 'binance' });
+  const ponerBinance = () => {
+    const b = estado.binance();
+    const err = estado.errores().binance;
+    const p = b.permisos;
+    swapText(estadoBinance, b.estado === 'lista'
+      ? (p?.peligrosos?.length ? `Key ${b.pista}: puede operar o retirar. Conviene una solo de lectura` : `Key ${b.pista}, solo de lectura${err ? ` · ${err}` : ''}`)
+      : err ? err : 'Sin llaves');
+  };
+  ponerBinance();
+
   const abrirCarpeta = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet' }, icono('carpeta'), h('span', '', {}, 'Abrir'));
   abrirCarpeta.addEventListener('click', () => window.rad.invoke('datos:abrir-carpeta').catch((e) => toast({ text: limpio(e), kind: 'danger' })));
 
   const cuerpo = h('div', 'kr-ajustes', {},
     grupo('Venice', llave.el),
     grupo('Billetera', billetera.el),
+    grupo('Binance',
+      h('div', 'kr-aj-fila', {}, estadoBinance),
+      h('p', 'rad-field-hint', {}, 'Las llaves se leen de las variables de usuario BINANCE_API_KEY y BINANCE_API_SECRET (con env, en tu perfil), en cada lectura: si las rotás, la próxima ya usa las nuevas. La key, solo con «Habilitar lectura».')),
     grupo('Datos',
       h('div', 'kr-aj-fila', {}, h('code', 'kr-ruta', { 'data-rad-tip': info?.raiz }, info?.raiz ?? ''), abrirCarpeta),
       h('p', 'rad-field-hint', {}, `Los CSV que leen también la tarea de los domingos y Claude. El registro cuenta desde el ${info?.desde?.split('-').reverse().join('/') ?? ''}.`)),
@@ -131,7 +146,7 @@ export function abrirAjustes() {
 
   const m = openModal({ title: 'Ajustes', body: cuerpo, className: 'kr-modal-ajustes', actions: [{ label: 'Listo', variant: 'primary' }] });
   abierto = m;
-  const off = estado.on('cambio', () => { llave.poner(); billetera.poner(); });
+  const off = estado.on('cambio', () => { llave.poner(); billetera.poner(); ponerBinance(); });
   m.closed.then(() => { abierto = null; off(); });
   return m;
 }

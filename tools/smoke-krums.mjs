@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -45,6 +46,9 @@ const LLAVE = 'humo-llave-de-prueba-0123456789abcdef';
 // Una de inferencia: sirve para la API pero la facturación le contesta 401.
 const LLAVE_INF = 'VENICE-INFERENCE-KEY-humo-0123456789abcdef';
 const DIRECCION = '0x1111111111111111111111111111111111111111';
+// Las llaves de Binance de mentira: el servidor verifica la firma con este secreto.
+const BN_KEY = 'humo-binance-key-0123456789';
+const BN_SECRET = 'humo-binance-secreto-abcdef';
 
 fs.mkdirSync(SMOKE, { recursive: true });
 const BASE = fs.mkdtempSync(path.join(os.tmpdir(), 'krums-humo-'));
@@ -134,7 +138,29 @@ const CADENA = (() => {
   };
 })();
 
-const pedidos = { balance: 0, historia: [], rpc: [], sinLlave: 0, limites: 0, logs: [] };
+const pedidos = { balance: 0, historia: [], rpc: [], sinLlave: 0, limites: 0, logs: [], binance: [], firmaMala: 0 };
+
+// Binance de mentira: el 2/12 entran 25 000 y 50 000 pesos (son los dos aportes
+// cargados a mano: se completan con la ref, no se duplican), una compra de ETH
+// con los 25 000 y un retiro a la billetera (que tiene que decir «tu
+// billetera», sin la dirección) y otro a una dirección ajena.
+const ms = (iso) => Date.parse(iso);
+const BINANCE = {
+  '/sapi/v1/account/apiRestrictions': () => ({ enableReading: true, enableWithdrawals: false, enableSpotAndMarginTrading: false }),
+  '/sapi/v1/fiat/orders': (q) => (q.get('transactionType') === '0' ? { data: [
+    { orderNo: 'OF-HUMO-1', fiatCurrency: 'ARS', amount: '25000', totalFee: '0', method: 'Bank Transfer', status: 'Successful', createTime: ms('2026-12-02T13:15:40Z') },
+    { orderNo: 'OF-HUMO-2', fiatCurrency: 'ARS', amount: '50000', totalFee: '0', method: 'Bank Transfer', status: 'Successful', createTime: ms('2026-12-02T13:41:05Z') },
+    { orderNo: 'OF-HUMO-X', fiatCurrency: 'ARS', amount: '999', totalFee: '0', method: 'Bank Transfer', status: 'Failed', createTime: ms('2026-12-02T14:00:00Z') },
+  ] } : { data: [] }),
+  '/sapi/v1/fiat/payments': () => ({ data: [
+    { orderNo: 'N-HUMO-1', sourceAmount: '25000.0', fiatCurrency: 'ARS', obtainAmount: '0.0089', cryptoCurrency: 'ETH', totalFee: '0', price: '2808988.76', status: 'Completed', createTime: ms('2026-12-02T13:20:00Z') },
+  ] }),
+  '/sapi/v1/capital/withdraw/history': () => [
+    { id: 'W-HUMO-1', amount: '0.0088', transactionFee: '0.00005', coin: 'ETH', status: 6, address: DIRECCION, txId: `0x${'e5'.repeat(32)}`, applyTime: '2026-12-02 13:30:00', network: 'BASE' },
+    { id: 'W-HUMO-2', amount: '0.001', transactionFee: '0.00005', coin: 'ETH', status: 6, address: '0x9e79000000000000000000000000000000ae94f0', txId: `0x${'f6'.repeat(32)}`, applyTime: '2026-12-02 13:35:00', network: 'BASE' },
+  ],
+  '/sapi/v1/capital/deposit/hisrec': () => [],
+};
 const servidor = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   const json = (codigo, cuerpo) => { res.writeHead(codigo, { 'content-type': 'application/json' }); res.end(JSON.stringify(cuerpo)); };
@@ -165,6 +191,15 @@ const servidor = http.createServer((req, res) => {
       ], nextCursor: null });
     }
     return json(404, {});
+  }
+  if (url.pathname.startsWith('/binance/')) {
+    const ruta = url.pathname.slice('/binance'.length);
+    pedidos.binance.push(ruta);
+    const firma = url.searchParams.get('signature');
+    const resto = url.search.slice(1).replace(/&signature=[0-9a-f]+$/, '');
+    if (req.headers['x-mbx-apikey'] !== BN_KEY) return json(401, { code: -2015, msg: 'Invalid API-key' });
+    if (firma !== crypto.createHmac('sha256', BN_SECRET).update(resto).digest('hex')) { pedidos.firmaMala++; return json(400, { code: -1022, msg: 'Signature for this request is not valid.' }); }
+    return BINANCE[ruta] ? json(200, BINANCE[ruta](url.searchParams)) : json(404, {});
   }
   if (url.pathname === '/rpc') {
     let cuerpo = '';
@@ -208,6 +243,9 @@ function run(pasada, { durante } = {}) {
     KRUMS_PRECIOS: 'simulado',
     VENICE_BASE_URL: `http://127.0.0.1:${PUERTO}/api/v1`,
     KRUMS_RPC_URL: `http://127.0.0.1:${PUERTO}/rpc`,
+    BINANCE_BASE_URL: `http://127.0.0.1:${PUERTO}/binance`,
+    KRUMS_BINANCE_KEY: BN_KEY,
+    KRUMS_BINANCE_SECRET: BN_SECRET,
   };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.RAD_SKIN;
@@ -270,6 +308,23 @@ if (movs1.some((l) => l.includes('d4'.repeat(32)))) fallas.push('movimientos: el
 if (pedidos.logs.some((f) => parseInt(f, 16) > CADENA.CABEZA)) fallas.push('red: pidió eventos más allá de la cabeza');
 const logsPasada1 = pedidos.logs.length;
 
+// Binance: los aportes a mano ganaron la ref (sin duplicarse) y binance.csv
+// tiene la compra y los dos retiros. La firma tiene que coincidir siempre.
+const registro1 = fs.readFileSync(path.join(DATOS, 'registro.csv'), 'utf8').trim().split(/\r?\n/);
+if (registro1[0] !== 'fecha,hora,tipo,concepto,medio,monto_ars,usd_credito,nota,ref') fallas.push(`registro: la cabecera es «${registro1[0]}»`);
+if (registro1.length !== 4) fallas.push(`registro: hay ${registro1.length - 1} filas, no 3 (los depósitos de Binance se duplicaron o entró el fallido):\n${registro1.join('\n')}`);
+if (!registro1.includes('2026-12-02,10:15,cripto,Pesos para comprar cripto,Transferencia,25000,,,OF-HUMO-1')) fallas.push(`registro: el aporte de 25 000 no ganó su ref:\n${registro1.join('\n')}`);
+if (!registro1.some((l) => l.endsWith(',OF-HUMO-2'))) fallas.push('registro: el aporte de 50 000 no ganó su ref');
+const bnPath = path.join(DATOS, 'binance.csv');
+const bn1 = fs.existsSync(bnPath) ? fs.readFileSync(bnPath, 'utf8').trim().split(/\r?\n/) : [];
+if (bn1.length !== 4) fallas.push(`binance.csv: hay ${bn1.length - 1} filas, no 3:\n${bn1.join('\n')}`);
+if (!bn1.includes('2026-12-02,10:20,Compra,25000.0,ETH,0.0089,2808988.76,0,,N-HUMO-1,')) fallas.push(`binance.csv: la compra no quedó bien:\n${bn1.join('\n')}`);
+if (!bn1.includes(`2026-12-02,10:30,Retiro,,ETH,0.0088,,0.00005 ETH,tu billetera (BASE),W-HUMO-1,0x${'e5'.repeat(32)}`)) fallas.push(`binance.csv: el retiro a la billetera no quedó bien:\n${bn1.join('\n')}`);
+if (!bn1.some((l) => l.includes('0x9e79…94f0 (BASE)'))) fallas.push('binance.csv: el retiro a otra dirección no la muestra corta');
+if (pedidos.firmaMala) fallas.push(`binance: ${pedidos.firmaMala} pedidos con la firma mal`);
+if (!pedidos.binance.includes('/sapi/v1/account/apiRestrictions')) fallas.push('binance: no miró los permisos de la key');
+if (todoElTexto(DATOS).includes(BN_KEY) || todoElTexto(DATOS).includes(BN_SECRET) || todoElTexto(RAD).includes(BN_SECRET)) fallas.push('seguridad: una llave de Binance quedó escrita en disco');
+
 if (!UNA) {
   // Con la app abierta, la tarea de los domingos escribe un aporte: tiene que aparecer solo.
   informar(2, await run(2, {
@@ -281,6 +336,10 @@ if (!UNA) {
   // Con el cursor guardado, reabrir no vuelve a leer la historia ni duplica nada.
   const movs2 = leerMovs();
   if (movs2.length !== movs1.length) fallas.push(`movimientos: al reabrir quedaron ${movs2.length - 1} filas, no ${movs1.length - 1}`);
+  const bn2 = fs.readFileSync(bnPath, 'utf8').trim().split(/\r?\n/);
+  if (bn2.length !== bn1.length) fallas.push(`binance.csv: al reabrir quedaron ${bn2.length - 1} filas, no ${bn1.length - 1}`);
+  const registro2 = fs.readFileSync(path.join(DATOS, 'registro.csv'), 'utf8').trim().split(/\r?\n/);
+  if (registro2.length !== registro1.length + 1) fallas.push(`registro: al reabrir hay ${registro2.length - 1} filas, no ${registro1.length} (las de antes + la de afuera)`);
   if (pedidos.logs.length !== logsPasada1) fallas.push(`red: al reabrir volvió a pedir ${pedidos.logs.length - logsPasada1} tramos de eventos (el cursor no se guardó)`);
 }
 

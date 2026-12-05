@@ -30,6 +30,8 @@ const filas = (raiz) => alive(raiz.querySelectorAll('.kr-filas > .kr-fila:not(.k
 const escribir = (el, texto) => { el.focus(); el.value = texto; el.dispatchEvent(new Event('input', { bubbles: true })); };
 const modal = () => alive(document.querySelectorAll('.rad-overlays .rad-modal')).at(-1);
 const { estado } = window.__krums;
+// Una tabla del Registro por el título de su sección (no por posición: se suman secciones).
+const tablaDe = (titulo) => [...vista('registro').querySelectorAll('.kr-seccion')].find((s) => s.querySelector('.kr-h2')?.textContent.startsWith(titulo))?.querySelector('.kr-tabla');
 const barra = () => document.querySelector('.rad-statusbar')?.textContent ?? '';
 
 // Ninguna celda de relevo con texto suelto: swapText no lo ve y queda para siempre.
@@ -95,7 +97,7 @@ if (PASADA === 1) {
 
   /* 3. Registro: agregar un consumo (con el error si falta el monto) y borrarlo con clic derecho. */
   await ir('registro');
-  const tablaConsumo = () => vista('registro').querySelectorAll('.kr-seccion')[2].querySelector('.kr-tabla');
+  const tablaConsumo = () => tablaDe('Consumo');
   const antes = filas(tablaConsumo()).length;
   vista('registro').querySelector('[data-tabla="consumo"]').click();
   await until(() => modal()?.querySelector('.kr-form'), 2000);
@@ -249,10 +251,21 @@ if (PASADA === 1) {
   if (!(await until(() => estado.tablas().movimientos.length === 7 && !estado.cargando('movimientos'), 10000))) fail(`los movimientos de la red no llegaron: ${estado.tablas().movimientos.length} filas, ${JSON.stringify(estado.errores())}`);
   if (estado.errores().movimientos) fail(`los movimientos dieron error: ${estado.errores().movimientos}`);
   await ir('registro');
-  const tablaMovs = vista('registro').querySelectorAll('.kr-tabla')[1];
+  const tablaMovs = tablaDe('Movimientos');
   const swap = filas(tablaMovs).find((f) => f.textContent.includes('(1inch)'));
   if (!swap) fail('el swap de la red no se ve en el Registro');
   else if (!swap.textContent.includes('09:40')) fail(`el swap no muestra su hora: «${swap.textContent}»`);
+  // Binance: la tabla con la compra y los retiros, y el aviso en la barra.
+  if (!(await until(() => (estado.tablas().binance ?? []).length === 3 && !estado.cargando('binance'), 10000))) fail(`lo de Binance no llegó: ${(estado.tablas().binance ?? []).length} filas, ${JSON.stringify(estado.errores())}`);
+  const tablaBn = tablaDe('Binance');
+  if (!tablaBn) fail('no hay sección de Binance en el Registro');
+  else {
+    const compra = filas(tablaBn).find((f) => f.textContent.includes('Compra'));
+    if (!compra?.textContent.includes('0,008900 ETH')) fail(`la compra de Binance no se ve bien: «${compra?.textContent}»`);
+    if (!filas(tablaBn).some((f) => f.textContent.includes('tu billetera'))) fail('el retiro a la billetera no dice «tu billetera»');
+    if (tablaBn.closest('.kr-seccion').querySelector('.rad-button[data-tabla]')) fail('la sección de Binance tiene botón Agregar (la escribe solo la app)');
+  }
+  if (!barra().includes('Binance: al día')) fail(`la barra no dice que Binance está al día: «${barra()}»`);
   revisarDesbordes(vista('registro'), 'Registro con movimientos');
   await ir('resumen');
   data.barra = barra();

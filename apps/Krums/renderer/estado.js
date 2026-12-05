@@ -7,12 +7,13 @@ const rad = window.rad;
 const oyentes = new Map();
 const s = {
   info: null,
-  tablas: { registro: [], movimientos: [], consumo: [], referencias: [] },
+  tablas: { registro: [], movimientos: [], consumo: [], referencias: [], binance: [] },
   precios: null,          // { serie, actualizado, fuente, error? }
   venice: { estado: 'falta', pista: null },
   saldoVenice: null,      // { usd, diemHoy, diemPorDia }
   billetera: { configurada: false },
   saldosBilletera: null,  // { eth, diem }
+  binance: { estado: 'falta' }, // { estado, pista, falta?, permisos? }
   errores: {},            // por fuente: precios, venice, billetera, movimientos
   cargando: new Set(),
 };
@@ -27,6 +28,7 @@ export const precios = () => s.precios;
 export const serie = () => s.precios?.serie ?? [];
 export const venice = () => s.venice;
 export const billetera = () => s.billetera;
+export const binance = () => s.binance;
 export const errores = () => s.errores;
 export const cargando = (que) => s.cargando.has(que);
 export const saldoVenice = () => s.saldoVenice;
@@ -81,9 +83,19 @@ export async function recargarBilletera() {
   ]);
 }
 
+// Binance: los depósitos de pesos, las compras y los retiros. Sin las dos
+// llaves en las variables de usuario no se llama a nadie.
+export async function recargarBinance() {
+  await con('binance', async () => {
+    const r = await rad.invoke('binance:sincronizar');
+    s.binance = r;
+    if (r.depositos || r.completados || r.operaciones) s.tablas = await rad.invoke('datos:todo');
+  });
+}
+
 /** Todo de nuevo. `forzar` baja los precios aunque la caché tenga menos de una hora. */
 export async function recargarTodo(forzar = false) {
-  await Promise.all([recargarDatos(), recargarPrecios(forzar), recargarVenice(), recargarBilletera()]);
+  await Promise.all([recargarDatos(), recargarPrecios(forzar), recargarVenice(), recargarBilletera(), recargarBinance()]);
 }
 
 export async function abrir() {
@@ -95,6 +107,7 @@ export async function abrir() {
   recargarPrecios();
   recargarVenice();
   recargarBilletera();
+  recargarBinance();
   // Lo que escriben otros (la tarea del domingo, Claude, Fran a mano).
   rad.on('datos:cambio', () => { recargarDatos(); emitir('informes'); });
 }
@@ -111,5 +124,6 @@ export async function borrar(tabla, indice) {
 
 export async function guardarVenice(key) { s.venice = await rad.invoke('venice:guardar', key); await recargarVenice(); }
 export async function borrarVenice() { s.venice = await rad.invoke('venice:borrar'); s.saldoVenice = null; cambio(); }
-export async function guardarBilletera(dir) { s.billetera = await rad.invoke('billetera:guardar', dir); await recargarBilletera(); }
+// Con la dirección nueva, Binance sabe qué retiros fueron a la billetera.
+export async function guardarBilletera(dir) { s.billetera = await rad.invoke('billetera:guardar', dir); await Promise.all([recargarBilletera(), recargarBinance()]); }
 export async function borrarBilletera() { s.billetera = await rad.invoke('billetera:borrar'); s.saldosBilletera = null; cambio(); }

@@ -16,6 +16,7 @@ const datos = require('./main/datos.cjs');
 const precios = require('./main/precios.cjs');
 const venice = require('./main/venice.cjs');
 const billetera = require('./main/billetera.cjs');
+const binance = require('./main/binance.cjs');
 // El ícono de la bandeja: claro u oscuro según la barra de Windows.
 const bandeja = require('./main/bandeja.cjs').crear({ dir: path.join(__dirname, 'build'), alCambiar: () => rad.tray?.refresh() });
 
@@ -66,6 +67,17 @@ rad.handle('billetera:borrar', () => { billetera.borrar(rad.store); return bille
 rad.handle('billetera:saldos', () => billetera.saldos(rad.store));
 // Lo que pasó en la billetera desde la última vez, a movimientos_onchain.csv.
 rad.handle('billetera:sincronizar', () => escribiendo(billetera.sincronizar(rad.store, { desde: DESDE, poner: datos.ponerMovimientos })));
+
+// Binance: las llaves salen de las variables de usuario (ver main/binance.cjs).
+rad.handle('binance:estado', () => binance.estado());
+rad.handle('binance:sincronizar', () => escribiendo((async () => {
+  const e = await binance.estado();
+  if (e.estado === 'incompleta') throw new Error(`falta la variable de usuario ${e.falta}`);
+  if (e.estado !== 'lista') return { ...e };
+  const r = await binance.leer({ desde: DESDE, direccion: billetera.direccion(rad.store) });
+  const hecho = await datos.ponerBinance(r);
+  return { ...e, permisos: r.permisos, ...hecho };
+})()));
 
 // La bandeja: cerrar la ventana la esconde (la app sigue al día, con los
 // precios de cada hora); se sale desde el menú del ícono. El humo la mira y la

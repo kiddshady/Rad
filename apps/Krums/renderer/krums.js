@@ -39,6 +39,8 @@ function barra() {
   const leyendo = estado.cargando('billetera') || estado.cargando('movimientos');
   const fallo = estado.errores().billetera || estado.errores().movimientos;
   partes.push(leyendo ? 'Billetera: leyendo…' : b.configurada ? (fallo ? 'Billetera: error' : 'Billetera: al día') : 'Billetera: sin dirección');
+  const bn = estado.binance();
+  if (bn.estado !== 'falta') partes.push(estado.cargando('binance') ? 'Binance: leyendo…' : estado.errores().binance || bn.estado !== 'lista' ? 'Binance: error' : 'Binance: al día');
   shell.status.set('right', partes.join(' · '));
 }
 estado.on('cambio', barra);
