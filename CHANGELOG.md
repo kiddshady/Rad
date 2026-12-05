@@ -18,6 +18,10 @@ celu (`renderer/movil.js`); el celu lo usa desde BlackCodeMobile del mismo día.
 - **Pruebas:** en el humo, el tipo de cada chat de canal contra el de la PC, y
   OpenRouter con buscador, fijados (fijar en la PC llega al celu) y
   fabricante y fecha en cada modelo.
+- **Ollama Cloud** (f399c1f, de la sesión de Ollama, salió en esta versión): la
+  dirección ya no se toma de `OLLAMA_BASE_URL`, que Open WebUI y otras
+  herramientas apuntan a un Ollama local (con ella puesta, la llave se
+  comprobaba contra localhost); el test y el humo usan `BLACKCODE_OLLAMA_URL`.
 
 ## BlackCode 1.47.0 (2026-12-05): Ollama Cloud como proveedor
 
