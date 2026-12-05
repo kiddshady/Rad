@@ -1,5 +1,5 @@
-// Krums · Registro: lo puesto en pesos, los movimientos de la billetera y el
-// consumo de la API. Se agrega con un formulario y se borra con clic derecho.
+// Krums · Registro: lo puesto en pesos, Binance, los movimientos de las dos
+// billeteras (Base y Bitcoin) y el consumo de la API. Se agrega con un formulario y se borra con clic derecho.
 // Todo va a los CSV de la carpeta de datos (ver main/datos.cjs).
 
 import { openModal, confirm } from '/@core/modal.js';
@@ -10,6 +10,7 @@ import * as estado from './estado.js';
 import { crearTabla } from './tabla.js';
 import { h, nf, ars, usd, fecha } from './formato.js';
 import { icono } from './iconos.js';
+import { verEnMempool } from './bitcoin.js';
 
 const hoyLocal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const ahoraHora = () => new Date().toTimeString().slice(0, 5);
@@ -64,6 +65,22 @@ const FORMULARIOS = {
       campo('nota', 'Nota'),
     ],
     validar: (f) => (Number(f.eth) || Number(f.diem) ? null : ['eth', 'Poné cuánto ETH o cuánto DIEM se movió.']),
+  },
+  bitcoin: {
+    titulo: 'Agregar un movimiento de la billetera de Bitcoin',
+    campos: () => [
+      selector('accion', 'Qué pasó', ['Recibido', 'Enviado'].map((v) => ({ value: v, label: v })), 'Recibido'),
+      campo('fecha', 'Fecha', { tipo: 'date', valor: hoyLocal(), ancho: 'medio' }),
+      campo('hora', 'Hora', { tipo: 'time', valor: ahoraHora(), ancho: 'medio' }),
+      campo('btc', 'BTC', { tipo: 'number', pista: 'Negativo si salió (con la comisión de la red).', ancho: 'medio' }),
+      campo('nota', 'Nota', { ancho: 'medio' }),
+    ],
+    validar: (f) => {
+      const n = Number(f.btc);
+      if (!n) return ['btc', 'Poné cuánto BTC se movió.'];
+      if ((f.accion === 'Recibido') !== (n > 0)) return ['btc', f.accion === 'Recibido' ? 'Lo recibido va en positivo.' : 'Lo enviado va en negativo.'];
+      return null;
+    },
   },
   consumo: {
     titulo: 'Agregar el consumo de un día',
@@ -185,7 +202,20 @@ export function montarRegistro(el) {
     ],
     clave: (x) => x.ref || `${x.fecha} ${x.hora} ${x._i}`,
     vacio: 'Sin operaciones. Con las llaves de Binance en las variables de usuario se leen solas.',
-    menu: (item) => (/^0x[0-9a-f]{64}$/i.test(item.tx ?? '') ? [{ id: 'ver', label: 'Ver en Basescan', onSelect: () => window.rad.openExternal(`https://basescan.org/tx/${item.tx}`) }] : []),
+    // (un retiro por Base trae 0x…; uno de BTC, la tx de Bitcoin sin 0x)
+    menu: (item) => (/^0x[0-9a-f]{64}$/i.test(item.tx ?? '') ? [{ id: 'ver', label: 'Ver en Basescan', onSelect: () => window.rad.openExternal(`https://basescan.org/tx/${item.tx}`) }] : verEnMempool(item)),
+  });
+  const btcs = crearTabla({
+    columnas: [
+      { t: 'Fecha', ancho: 'minmax(0, .8fr)', f: (x) => fecha(x.fecha) },
+      { t: 'Hora', ancho: 'minmax(0, .5fr)', f: (x) => x.hora },
+      { t: 'Qué pasó', ancho: 'minmax(0, 1.2fr)', f: (x) => x.accion },
+      { t: 'BTC', num: true, ancho: 'minmax(0, 1.1fr)', f: (x) => (Number(x.btc) ? (Number(x.btc) > 0 ? '+' : '') + nf(Number(x.btc), 8) : '') },
+      { t: 'Nota', ancho: 'minmax(0, 1.6fr)', f: (x) => x.nota },
+    ],
+    clave: (x) => x.tx || `${x.fecha} ${x.hora} ${x.btc} ${x._i}`,
+    vacio: 'Sin movimientos.',
+    menu: (item, i) => [...verEnMempool(item), ...menuBorrar('bitcoin', 'este movimiento')(item, i)],
   });
   const consumo = crearTabla({
     columnas: [
@@ -211,6 +241,7 @@ export function montarRegistro(el) {
     seccion('Lo que pusiste (bruto)', 'registro', aportes, 'Los pesos para cripto y los créditos de Venice van por separado.'),
     seccion('Binance', null, ops, 'Las compras con pesos (al precio exacto) y los retiros, leídos de la API de Binance con una key solo de lectura. Los depósitos de pesos van arriba, con lo que pusiste.'),
     seccion('Movimientos en la billetera (Base)', 'movimientos', movs, 'Lo recibido, los swaps y el staking. Con la dirección en Ajustes se leen solos de la red de Base, y lo cargado a mano no se duplica. Clic derecho para verlo en Basescan.'),
+    seccion('Movimientos en la billetera de Bitcoin', 'bitcoin', btcs, 'Con la dirección en Ajustes se leen solos de la red de Bitcoin (mempool.space), y lo cargado a mano no se duplica. Clic derecho para verlo en mempool.space.'),
     seccion('Consumo de la API', 'consumo', consumo, 'Con la API key de Venice en Ajustes, cada día se lee solo y pisa lo cargado a mano.'),
   );
 
@@ -220,6 +251,7 @@ export function montarRegistro(el) {
     swapText(ruta, estado.info()?.raiz ?? '');
     aportes.poner(conIndice(t.registro));
     movs.poner(conIndice(t.movimientos));
+    btcs.poner(conIndice(t.bitcoin ?? []));
     ops.poner(conIndice(t.binance ?? []));
     consumo.poner(conIndice(t.consumo));
   }

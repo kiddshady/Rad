@@ -1,9 +1,9 @@
-// Krums · Ajustes, en un modal: la API key de Venice, la dirección de la
-// billetera y dónde viven los datos.
+// Krums · Ajustes, en un modal: la API key de Venice, las direcciones de las
+// billeteras (Base y Bitcoin) y dónde viven los datos.
 //
 // La llave se pega acá y viaja una sola vez al main, que la cifra; nunca
-// vuelve en claro. La dirección es la PÚBLICA: el main rechaza lo que tenga
-// forma de clave privada o de frase semilla.
+// vuelve en claro. Las direcciones son las PÚBLICAS: el main rechaza lo que
+// tenga forma de clave privada o de frase semilla.
 
 import { openModal } from '/@core/modal.js';
 import { setFieldError, wireControls } from '/@core/controls.js';
@@ -105,7 +105,7 @@ export function abrirAjustes() {
 
   const billetera = tarjeta({
     k: 'billetera',
-    etiqueta: 'Dirección pública de la billetera (Base)',
+    etiqueta: 'Dirección pública de la billetera de Base',
     tipo: 'text',
     placeholder: '0x…',
     pista: 'La pública: empieza con 0x y tiene 42 caracteres. Nunca la clave privada ni la frase semilla. Se guarda en la app, no en la carpeta de notas.',
@@ -115,6 +115,20 @@ export function abrirAjustes() {
     },
     guardar: (x) => estado.guardarBilletera(x),
     sacar: () => estado.borrarBilletera(),
+  });
+
+  const btc = tarjeta({
+    k: 'bitcoin',
+    etiqueta: 'Direcciones públicas de la billetera de Bitcoin',
+    tipo: 'text',
+    placeholder: 'bc1…',
+    pista: 'Las públicas: empiezan con bc1, 1 o 3. Si tu billetera usa una nueva por cada cobro, pegalas todas separadas por comas. Nunca la clave privada ni la frase semilla.',
+    estadoTexto: () => {
+      const b = estado.bitcoin();
+      return { hay: b.configurada, texto: b.configurada ? `Guardada${b.cantidad > 1 ? 's' : ''} (${b.pista})` : 'Sin dirección' };
+    },
+    guardar: (x) => estado.guardarBitcoin(x),
+    sacar: () => estado.borrarBitcoin(),
   });
 
   // Binance: las llaves van en las variables de usuario (no se pegan acá).
@@ -134,7 +148,8 @@ export function abrirAjustes() {
 
   const cuerpo = h('div', 'kr-ajustes', {},
     grupo('Venice', llave.el),
-    grupo('Billetera', billetera.el),
+    grupo('Billetera de Base', billetera.el),
+    grupo('Billetera de Bitcoin', btc.el),
     grupo('Binance',
       h('div', 'kr-aj-fila', {}, estadoBinance),
       h('p', 'rad-field-hint', {}, 'Las llaves se leen de las variables de usuario BINANCE_API_KEY y BINANCE_API_SECRET (con env, en tu perfil), en cada lectura: si las rotás, la próxima ya usa las nuevas. La key, solo con «Habilitar lectura».')),
@@ -146,7 +161,7 @@ export function abrirAjustes() {
 
   const m = openModal({ title: 'Ajustes', body: cuerpo, className: 'kr-modal-ajustes', actions: [{ label: 'Listo', variant: 'primary' }] });
   abierto = m;
-  const off = estado.on('cambio', () => { llave.poner(); billetera.poner(); ponerBinance(); });
+  const off = estado.on('cambio', () => { llave.poner(); billetera.poner(); btc.poner(); ponerBinance(); });
   m.closed.then(() => { abierto = null; off(); });
   return m;
 }

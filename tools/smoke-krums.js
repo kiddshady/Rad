@@ -1,7 +1,7 @@
 // Guion del humo de Krums. Corre adentro de la página (con await) y mide lo que
 // se ve. Devuelve { failures, data }. Lo lanza tools/smoke-krums.mjs sobre una
 // carpeta de datos descartable, precios simulados y un Venice de mentira, con
-// PASADA, EMPAQUETADA, LLAVE y DIRECCION adelante.
+// PASADA, EMPAQUETADA, LLAVE, DIRECCION y DIR_BTC adelante.
 
 const failures = [];
 const data = {};
@@ -47,23 +47,56 @@ const revisarDesbordes = (raiz, donde) => {
 };
 
 if (PASADA === 1) {
-  /* 1. La piel classic y el Resumen con los números del 2/12. */
+  /* 1. La piel classic, las pestañas de la 0.5.0 y el Resumen con los números del 2/12. */
+  const orden = [...document.querySelectorAll('.rad-tab')].map((t) => t.dataset.view);
+  data.pestañas = orden;
+  if (orden.join() !== 'resumen,diem,bitcoin,relaciones,registro,informes,ajustes') fail(`las pestañas son ${orden.join(', ')}`);
   const acento = getComputedStyle(document.documentElement).getPropertyValue('--rad-accent').trim().toLowerCase();
   data.acento = acento;
   if (acento !== '#7c9fe0') fail(`el acento no es el de classic: ${acento}`);
   if (!document.querySelector('.rad-tab[data-view="resumen"][aria-current="page"]')) fail('la pestaña Resumen no está activa al abrir');
   if (!(await until(() => estado.serie().length > 0 && !estado.cargando('precios'), 8000))) fail('los precios simulados no llegaron');
   await settle();
-  const tile = (k) => shown(vista('resumen').querySelector(`.kr-tile[data-k="${k}"] .kr-tile-v`));
+  const tileEn = (v, k) => shown(vista(v)?.querySelector(`.kr-tile[data-k="${k}"] .kr-tile-v`));
+  const tile = (k) => tileEn('resumen', k);
   if (tile('cripto') !== '$ 75.000') fail(`la tarjeta de cripto dice «${tile('cripto')}», no $ 75.000`);
-  if (tile('creditos') !== '$ 9.000') fail(`la tarjeta de créditos dice «${tile('creditos')}»`);
-  if (tile('staking') !== '0,0225') fail(`la tarjeta de staking dice «${tile('staking')}», no 0,0225`);
-  const pos = filas(vista('resumen').querySelector('.kr-tabla'));
-  if (pos.length !== 4) fail(`la tabla de posición tiene ${pos.length} filas, no 4`);
+  if (!/^\$ [\d.]+$/.test(tile('vale'))) fail(`la tarjeta de «Vale hoy» dice «${tile('vale')}»`);
+  // Qué tenés y dónde: el DIEM en staking, el ETH de Base y lo de Binance (BTC, pesos sin usar, USDT de Fondos)
+  if (!(await until(() => estado.binance()?.saldos && !estado.cargando('binance'), 10000))) fail(`no se leyó cuánto hay en Binance: ${JSON.stringify(estado.errores())}`);
+  await settle();
+  const donde = vista('resumen').querySelector('.kr-tabla-donde');
+  const filasDonde = filas(donde).map((f) => f.textContent);
+  data.donde = filasDonde;
+  if (!filasDonde.some((t) => t.includes('Bitcoin') && t.includes('En Binance'))) fail(`«Qué tenés y dónde» no muestra el BTC de Binance: ${filasDonde.join(' | ')}`);
+  if (!filasDonde.some((t) => t.includes('En Binance, sin usar') && t.includes('$ 5.000'))) fail('«Qué tenés y dónde» no muestra los pesos sin usar');
+  if (!filasDonde.some((t) => t.includes('USDT'))) fail('«Qué tenés y dónde» no muestra el USDT de Fondos');
+  if (!filasDonde.at(-1)?.startsWith('Total')) fail('«Qué tenés y dónde» no cierra con el total');
+  const c = estado.cartera();
+  if (Math.abs(c.totalArs - c.filas.reduce((a, f) => a + (f.ars ?? 0), 0)) > 0.5) fail('el total de la cartera no es la suma de las filas');
+  if (filas(vista('resumen').querySelector('.kr-tabla-reparto')).length < 4) fail('«Cómo se reparte» tiene menos de 4 monedas');
+  revisarDesbordes(vista('resumen'), 'Resumen');
+
+  /* 1a. DIEM: lo que era el Resumen hasta la 0.4 (las tarjetas y el camino de la compra). */
+  await ir('diem');
+  if (tileEn('diem', 'creditos') !== '$ 9.000') fail(`la tarjeta de créditos dice «${tileEn('diem', 'creditos')}»`);
+  if (tileEn('diem', 'staking') !== '0,0225') fail(`la tarjeta de staking dice «${tileEn('diem', 'staking')}», no 0,0225`);
+  const pos = filas(vista('diem').querySelector('.kr-tabla'));
+  if (pos.length !== 4) fail(`la tabla del camino de la compra tiene ${pos.length} filas, no 4`);
   const r = estado.resumen();
   data.resumen = { puestoUsd: +r.puestoUsd.toFixed(2), llegadaUsd: +r.llegadaUsd.toFixed(2), dolarEfectivo: Math.round(r.dolarEfectivo) };
   if (Math.abs(r.puestoUsd - 75000 / 1750) > 0.01) fail(`lo puesto en USD da ${r.puestoUsd}, no 42,86`);
-  revisarDesbordes(vista('resumen'), 'Resumen');
+  revisarDesbordes(vista('diem'), 'DIEM');
+
+  /* 1c. Bitcoin, todavía sin la dirección: la compra de Binance y lo que quedó ahí. */
+  await ir('bitcoin');
+  const bt0 = estado.bitcoinResumen();
+  if (bt0.compras !== 1 || bt0.pagadoArs !== 45000) fail(`Bitcoin no ve la compra de Binance: ${JSON.stringify({ compras: bt0.compras, pagado: bt0.pagadoArs })}`);
+  if (Math.abs((bt0.enBinance ?? 0) - 0.0001) > 1e-12) fail(`Bitcoin no ve lo que quedó en Binance: ${bt0.enBinance}`);
+  if (tileEn('bitcoin', 'btc-pagado') !== '$ 45.000') fail(`«Lo que pagaste» dice «${tileEn('bitcoin', 'btc-pagado')}»`);
+  if (!vista('bitcoin').querySelector('.kr-vacio-btc')?.hasAttribute('data-vacio')) fail('con una compra a la vista, la nota de «todavía no hay bitcoin» sigue abierta');
+  const comprasBtc = filas(vista('bitcoin').querySelectorAll('.kr-tabla')[0]);
+  if (comprasBtc.length !== 2) fail(`la tabla de compras y retiros de BTC tiene ${comprasBtc.length} filas, no 2`);
+  revisarDesbordes(vista('bitcoin'), 'Bitcoin sin dirección');
 
   /* 1b. El ícono de la app antes del nombre, cargado, del tamaño del token y centrado con el nombre. */
   const ico = document.querySelector('.rad-titlebar-head > .rad-titlebar-icon');
@@ -94,10 +127,10 @@ if (PASADA === 1) {
     }
   }
 
-  /* 2. Relaciones: cuatro gráficos con su línea, el cambio de período funde y el globo sale al pasar. */
+  /* 2. Relaciones: seis gráficos (los cuatro de antes y dos de BTC) con su línea, el cambio de período funde y el globo sale al pasar. */
   await ir('relaciones');
   const graficos = vista('relaciones').querySelectorAll('.kr-grafico');
-  if (graficos.length !== 4) fail(`Relaciones tiene ${graficos.length} gráficos, no 4`);
+  if (graficos.length !== 6) fail(`Relaciones tiene ${graficos.length} gráficos, no 6`);
   const sinLinea = [...graficos].filter((g) => !g.querySelector('.kr-g-linea')?.getAttribute('d'));
   if (sinLinea.length) fail(`${sinLinea.length} gráficos sin línea`);
   if (![...graficos].every((g) => g.querySelector('.kr-g-compra'))) fail('algún gráfico no marca la compra');
@@ -122,7 +155,10 @@ if (PASADA === 1) {
   lienzo.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }));
   await sleep(dur('fast') + 120);
   if (op(globo) > 0.05) fail('el globo no se va al salir');
-  if (filas(vista('relaciones').querySelector('.kr-tabla')).length < 3) fail('la tabla de relaciones está casi vacía');
+  const tablasRel = vista('relaciones').querySelectorAll('.kr-tabla');
+  if (filas(tablasRel[0]).length < 3) fail('la tabla de relaciones está casi vacía');
+  if (!tablasRel[1] || filas(tablasRel[1]).length < 3) fail('la tabla de Bitcoin en Relaciones está casi vacía');
+  else if (!filas(tablasRel[1])[0].textContent.includes('USD 90.000')) fail(`la tabla de Bitcoin no dice el precio de hoy: «${filas(tablasRel[1])[0].textContent}»`);
 
   /* 3. Registro: agregar un consumo (con el error si falta el monto) y borrarlo con clic derecho. */
   await ir('registro');
@@ -235,7 +271,28 @@ if (PASADA === 1) {
     if (aj.querySelector('[data-k="venice"]').value) fail('el campo de la llave no se vació al guardar');
     const estadoVen = shown(tarjeta('venice').querySelector('.kr-aj-estado'));
     if (estadoVen !== `Guardada (…${LLAVE.slice(-4)})`) fail(`el estado de la llave dice «${estadoVen}»`);
-    if (!barra().includes('Venice: conectada') || !barra().includes('Billetera: al día')) fail(`la barra dice «${barra()}»`);
+    if (!barra().includes('Venice: conectada') || !barra().includes('Base: al día')) fail(`la barra dice «${barra()}»`);
+
+    // Bitcoin: una clave privada (WIF de ejemplo, de nadie) y una dirección de Base se rechazan; la pública se guarda y se lee.
+    escribir(aj.querySelector('[data-k="bitcoin"]'), '5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ');
+    guardarEn('bitcoin').click();
+    await until(() => errorDe('bitcoin').includes('CLAVE PRIVADA'), 3000);
+    if (!errorDe('bitcoin').includes('CLAVE PRIVADA')) fail('una clave privada de Bitcoin no se rechazó con el aviso');
+    escribir(aj.querySelector('[data-k="bitcoin"]'), DIRECCION);
+    guardarEn('bitcoin').click();
+    await until(() => errorDe('bitcoin').includes('Base'), 3000);
+    if (!errorDe('bitcoin').includes('Base')) fail('una dirección de Base en el campo de Bitcoin no se explicó');
+    if (estado.bitcoin().configurada) fail('se guardó algo que no es una dirección de Bitcoin');
+    escribir(aj.querySelector('[data-k="bitcoin"]'), DIR_BTC);
+    guardarEn('bitcoin').click();
+    if (!(await until(() => estado.saldosBitcoin()?.btc === 0.0002 && estado.tablas().bitcoin?.length === 1 && !estado.cargando('movimientosBtc'), 8000))) fail(`la billetera de Bitcoin no se leyó: ${JSON.stringify({ saldos: estado.saldosBitcoin(), filas: estado.tablas().bitcoin?.length, errores: estado.errores() })}`);
+    // Al guardarla, el retiro de BTC de Binance pasa a decir «tu billetera».
+    if (!(await until(() => estado.tablas().binance?.some((x) => x.ref === 'W-HUMO-3' && x.destino.startsWith('tu billetera')) && !estado.cargando('binance'), 8000))) fail('el retiro de BTC no pasó a «tu billetera» al guardar la dirección');
+    await settle();
+    const estadoBtc = shown(tarjeta('bitcoin').querySelector('.kr-aj-estado'));
+    if (estadoBtc !== 'Guardada (bc1qhu…umhu)') fail(`el estado de la billetera de Bitcoin dice «${estadoBtc}»`);
+    if (JSON.stringify(estado.bitcoin()).includes(DIR_BTC)) fail('la dirección de Bitcoin entera volvió al renderer');
+    if (!barra().includes('Bitcoin: al día')) fail(`la barra no dice que Bitcoin está al día: «${barra()}»`);
 
     // «Buscar actualizaciones»: la de desarrollo lo dice y el rótulo vuelve UNA vez.
     const busca = aj.querySelector('[data-accion="actualizar"]');
@@ -269,32 +326,56 @@ if (PASADA === 1) {
     await until(() => !document.querySelector('.rad-overlays .kr-ajustes'), 2500);
   }
 
-  /* 6. Lo leído llega al Resumen: el saldo, el staking según Venice y el consumo sincronizado. */
-  await ir('resumen');
-  if (tile('saldo') !== 'USD 4,25') fail(`la tarjeta de saldo dice «${tile('saldo')}»`);
-  const detalleStaking = shown(vista('resumen').querySelector('.kr-tile[data-k="staking"] .kr-tile-d'));
+  /* 6. Lo leído llega a DIEM (el saldo, el staking según Venice y el consumo) y a Bitcoin. */
+  await ir('diem');
+  if (tileEn('diem', 'saldo') !== 'USD 4,25') fail(`la tarjeta de saldo dice «${tileEn('diem', 'saldo')}»`);
+  const detalleStaking = shown(vista('diem').querySelector('.kr-tile[data-k="staking"] .kr-tile-d'));
   if (!detalleStaking.includes('Venice')) fail(`el staking no dice que viene de Venice: «${detalleStaking}»`);
-  const consumoRes = filas(vista('resumen').querySelectorAll('.kr-tabla')[1]);
-  if (!consumoRes.some((f) => f.textContent.includes('API de Venice'))) fail('el consumo del Resumen no muestra lo que trajo Venice');
+  const consumoRes = filas(vista('diem').querySelectorAll('.kr-tabla')[1]);
+  if (!consumoRes.some((f) => f.textContent.includes('API de Venice'))) fail('el consumo de la vista DIEM no muestra lo que trajo Venice');
+  revisarDesbordes(vista('diem'), 'DIEM con Venice');
+  await ir('bitcoin');
+  const bt1 = estado.bitcoinResumen();
+  data.bitcoin = { total: bt1.total, enBilletera: bt1.enBilletera, enBinance: bt1.enBinance, hoyArs: bt1.hoyArs };
+  if (Math.abs(bt1.total - 0.0003) > 1e-12) fail(`el total de BTC da ${bt1.total}, no 0,0003 (0,0002 en la billetera + 0,0001 en Binance)`);
+  if (tileEn('bitcoin', 'btc-total') !== '0,00030000 BTC') fail(`«Bitcoin que tenés» dice «${tileEn('bitcoin', 'btc-total')}»`);
+  if (tileEn('bitcoin', 'btc-precio') !== 'USD 90.000') fail(`«Precio de 1 BTC» dice «${tileEn('bitcoin', 'btc-precio')}»`);
+  const movsBtc = filas(vista('bitcoin').querySelectorAll('.kr-tabla')[1]);
+  if (movsBtc.length !== 1 || !movsBtc[0].textContent.includes('+0,00020000 BTC')) fail(`la tabla de la billetera de Bitcoin no muestra lo recibido: ${movsBtc.map((f) => f.textContent).join(' | ')}`);
+  revisarDesbordes(vista('bitcoin'), 'Bitcoin con la billetera');
   // Los movimientos de la red llegan solos al Registro, con la hora.
   if (!(await until(() => estado.tablas().movimientos.length === 7 && !estado.cargando('movimientos'), 10000))) fail(`los movimientos de la red no llegaron: ${estado.tablas().movimientos.length} filas, ${JSON.stringify(estado.errores())}`);
   if (estado.errores().movimientos) fail(`los movimientos dieron error: ${estado.errores().movimientos}`);
   await ir('registro');
-  const tablaMovs = tablaDe('Movimientos');
+  const tablaMovs = tablaDe('Movimientos en la billetera (Base)');
   const swap = filas(tablaMovs).find((f) => f.textContent.includes('(1inch)'));
   if (!swap) fail('el swap de la red no se ve en el Registro');
   else if (!swap.textContent.includes('09:40')) fail(`el swap no muestra su hora: «${swap.textContent}»`);
   // Binance: la tabla con la compra y los retiros, y el aviso en la barra.
-  if (!(await until(() => (estado.tablas().binance ?? []).length === 3 && !estado.cargando('binance'), 10000))) fail(`lo de Binance no llegó: ${(estado.tablas().binance ?? []).length} filas, ${JSON.stringify(estado.errores())}`);
+  if (!(await until(() => (estado.tablas().binance ?? []).length === 5 && !estado.cargando('binance'), 10000))) fail(`lo de Binance no llegó: ${(estado.tablas().binance ?? []).length} filas, ${JSON.stringify(estado.errores())}`);
   const tablaBn = tablaDe('Binance');
   if (!tablaBn) fail('no hay sección de Binance en el Registro');
   else {
-    const compra = filas(tablaBn).find((f) => f.textContent.includes('Compra'));
+    const compra = filas(tablaBn).find((f) => f.textContent.includes('Compra') && f.textContent.includes('ETH'));
     if (!compra?.textContent.includes('0,008900 ETH')) fail(`la compra de Binance no se ve bien: «${compra?.textContent}»`);
     if (!filas(tablaBn).some((f) => f.textContent.includes('tu billetera'))) fail('el retiro a la billetera no dice «tu billetera»');
     if (tablaBn.closest('.kr-seccion').querySelector('.rad-button[data-tabla]')) fail('la sección de Binance tiene botón Agregar (la escribe solo la app)');
   }
   if (!barra().includes('Binance: al día')) fail(`la barra no dice que Binance está al día: «${barra()}»`);
+  const tablaBtc = tablaDe('Movimientos en la billetera de Bitcoin');
+  if (!tablaBtc) fail('no hay sección de Bitcoin en el Registro');
+  else if (filas(tablaBtc).length !== 1) fail(`la sección de Bitcoin del Registro tiene ${filas(tablaBtc).length} filas, no 1`);
+  else {
+    // El clic derecho la abre en mempool.space (y deja borrar)
+    const f = filas(tablaBtc)[0];
+    const c = f.getBoundingClientRect();
+    f.dispatchEvent(new MouseEvent('contextmenu', { clientX: c.left + 20, clientY: c.top + 8, bubbles: true, cancelable: true }));
+    await until(() => document.querySelector('.rad-menu-item'), 2000);
+    const items = [...document.querySelectorAll('.rad-menu-item')].map((m) => m.textContent);
+    if (!items.some((t) => t.includes('mempool.space')) || !items.some((t) => t.includes('Borrar'))) fail(`el menú de un movimiento de Bitcoin ofrece: ${items.join(', ')}`);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+  }
   revisarDesbordes(vista('registro'), 'Registro con movimientos');
   await ir('resumen');
   data.barra = barra();
@@ -326,12 +407,14 @@ if (PASADA === 1) {
   }
   revisarSueltas('pasada 1');
   revisarDesbordes(vista('resumen'), 'Resumen con Venice');
+  if (VISTA_FINAL) await ir(VISTA_FINAL);
 }
 
 if (PASADA === 2) {
   /* Lo de la primera sigue, y lo que escribe otro entra solo. */
   if (estado.venice().estado !== 'lista') fail(`la llave no sobrevivió al reabrir: ${estado.venice().estado}`);
   if (!estado.billetera().configurada) fail('la dirección no sobrevivió al reabrir');
+  if (!estado.bitcoin().configurada) fail('la dirección de Bitcoin no sobrevivió al reabrir');
   if (!(await until(() => estado.tablas().registro.some((x) => x.concepto === 'De afuera'), 15000))) fail('el aporte que escribió otro no apareció solo');
   else {
     await until(() => !estado.cargando('venice') && !estado.cargando('precios'), 8000);

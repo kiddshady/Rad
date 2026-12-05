@@ -3,16 +3,19 @@
 //   - KRUMS_DATA: una carpeta de CSV descartable, con un caso inventado
 //     (no son los números de nadie) y dos informes;
 //   - KRUMS_PRECIOS=simulado: la serie de precios fija de main/precios.cjs;
-//   - VENICE_BASE_URL y KRUMS_RPC_URL: un servidor falso acá mismo que hace de
-//     Venice (saldo y consumo, con cursor) y de nodo de Base;
+//   - VENICE_BASE_URL, KRUMS_RPC_URL, BINANCE_BASE_URL y KRUMS_BTC_URL: un
+//     servidor falso acá mismo que hace de Venice (saldo y consumo, con
+//     cursor), de nodo de Base, de Binance y de mempool.space;
 //   - RAD_DATA: el store de Rad descartable (ahí queda la llave cifrada).
 // Dos pasadas:
-//   1. el guion (tools/smoke-krums.js): las cuatro vistas, un registro que se
-//      agrega y se borra, los gráficos, los informes y Ajustes con la llave y
-//      la dirección de prueba (y la clave privada que se rechaza);
+//   1. el guion (tools/smoke-krums.js): las vistas (Resumen, DIEM, Bitcoin,
+//      Relaciones, Registro, Informes), un registro que se agrega y se borra,
+//      los gráficos, los informes y Ajustes con la llave y las dos direcciones
+//      de prueba (y las claves privadas que se rechazan);
 //   2. vuelve a abrir: la llave y la dirección siguen, y una fila que escribe
 //      otro (la tarea de los domingos) aparece sola.
-// Uso: node tools/smoke-krums.mjs [--exe <ruta>] [--una]
+// Uso: node tools/smoke-krums.mjs [--exe <ruta>] [--una] [--vista <id>]
+// (--vista: la primera pasada termina en esa vista, para la captura)
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -39,6 +42,8 @@ if (EXE && !fs.existsSync(EXE)) {
 }
 const TAG = EXE ? 'empaquetada-' : '';
 const UNA = process.argv.includes('--una');
+const vistaArg = process.argv.indexOf('--vista');
+const VISTA_FINAL = vistaArg > 0 ? process.argv[vistaArg + 1] : null;
 const command = EXE ? [EXE, []] : [electron, [APP]];
 
 // Valores de prueba: ni la llave ni la dirección son de nadie.
@@ -46,6 +51,8 @@ const LLAVE = 'humo-llave-de-prueba-0123456789abcdef';
 // Una de inferencia: sirve para la API pero la facturación le contesta 401.
 const LLAVE_INF = 'VENICE-INFERENCE-KEY-humo-0123456789abcdef';
 const DIRECCION = '0x1111111111111111111111111111111111111111';
+// Bitcoin: con la forma de una bech32 (solo letras del alfabeto), de nadie.
+const DIR_BTC = 'bc1qhumhumhumhumhumhumhumhumhumhumhumhumhu';
 // Las llaves de Binance de mentira: el servidor verifica la firma con este secreto.
 const BN_KEY = 'humo-binance-key-0123456789';
 const BN_SECRET = 'humo-binance-secreto-abcdef';
@@ -138,7 +145,19 @@ const CADENA = (() => {
   };
 })();
 
-const pedidos = { balance: 0, historia: [], rpc: [], sinLlave: 0, limites: 0, logs: [], binance: [], firmaMala: 0 };
+const pedidos = { balance: 0, historia: [], rpc: [], sinLlave: 0, limites: 0, logs: [], binance: [], firmaMala: 0, btc: [] };
+
+// mempool.space de mentira: a la dirección de Bitcoin le llegan 0,0002 BTC el
+// 3/12 (el retiro de Binance) y hay una vieja de noviembre que no tiene que
+// entrar (es de antes del 1/12).
+const TX_BTC = 'ab'.repeat(32);
+const MEMPOOL = {
+  [`/address/${DIR_BTC}`]: () => ({ chain_stats: { funded_txo_sum: 30000, spent_txo_sum: 10000 }, mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 } }),
+  [`/address/${DIR_BTC}/txs/chain`]: () => [
+    { txid: TX_BTC, fee: 300, status: { confirmed: true, block_time: Date.parse('2026-12-03T15:40:00Z') / 1000 }, vin: [{ prevout: { scriptpubkey_address: 'bc1qbinancebinance', value: 20300 } }], vout: [{ scriptpubkey_address: DIR_BTC, value: 20000 }] },
+    { txid: 'cd'.repeat(32), fee: 300, status: { confirmed: true, block_time: Date.parse('2026-11-20T15:00:00Z') / 1000 }, vin: [{ prevout: { scriptpubkey_address: 'bc1qotro', value: 10300 } }], vout: [{ scriptpubkey_address: DIR_BTC, value: 10000 }] },
+  ],
+};
 
 // Binance de mentira: el 2/12 entran 25 000 y 50 000 pesos (son los dos aportes
 // cargados a mano: se completan con la ref, no se duplican), una compra de ETH
@@ -154,9 +173,14 @@ const BINANCE = {
   ] } : { data: [] }),
   '/sapi/v1/fiat/payments': () => ({ data: [
     { orderNo: 'N-HUMO-1', sourceAmount: '25000.0', fiatCurrency: 'ARS', obtainAmount: '0.0089', cryptoCurrency: 'ETH', totalFee: '0', price: '2808988.76', status: 'Completed', createTime: ms('2026-12-02T13:20:00Z') },
+    { orderNo: 'N-HUMO-2', sourceAmount: '45000.0', fiatCurrency: 'ARS', obtainAmount: '0.0003', cryptoCurrency: 'BTC', totalFee: '0', price: '150000000', status: 'Completed', createTime: ms('2026-12-03T15:00:00Z') },
   ] }),
+  // Lo que queda en Binance: algo de BTC y de pesos en Spot, USDT en Fondos.
+  '/api/v3/account': () => ({ balances: [{ asset: 'BTC', free: '0.0001', locked: '0' }, { asset: 'ARS', free: '5000', locked: '0' }, { asset: 'ETH', free: '0', locked: '0' }] }),
+  '/sapi/v1/asset/get-funding-asset': () => [{ asset: 'USDT', free: '2', locked: '0', freeze: '0' }],
   '/sapi/v1/capital/withdraw/history': () => [
     { id: 'W-HUMO-1', amount: '0.0088', transactionFee: '0.00005', coin: 'ETH', status: 6, address: DIRECCION, txId: `0x${'e5'.repeat(32)}`, applyTime: '2026-12-02 13:30:00', network: 'BASE' },
+    { id: 'W-HUMO-3', amount: '0.0002', transactionFee: '0.000003', coin: 'BTC', status: 6, address: DIR_BTC, txId: TX_BTC, applyTime: '2026-12-03 15:30:00', network: 'BTC' },
     { id: 'W-HUMO-2', amount: '0.001', transactionFee: '0.00005', coin: 'ETH', status: 6, address: '0x9e79000000000000000000000000000000ae94f0', txId: `0x${'f6'.repeat(32)}`, applyTime: '2026-12-02 13:35:00', network: 'BASE' },
   ],
   '/sapi/v1/capital/deposit/hisrec': () => [],
@@ -201,6 +225,11 @@ const servidor = http.createServer((req, res) => {
     if (firma !== crypto.createHmac('sha256', BN_SECRET).update(resto).digest('hex')) { pedidos.firmaMala++; return json(400, { code: -1022, msg: 'Signature for this request is not valid.' }); }
     return BINANCE[ruta] ? json(200, BINANCE[ruta](url.searchParams)) : json(404, {});
   }
+  if (url.pathname.startsWith('/btc/')) {
+    const ruta = url.pathname.slice('/btc'.length);
+    pedidos.btc.push(ruta);
+    return MEMPOOL[ruta] ? json(200, MEMPOOL[ruta]()) : json(404, {});
+  }
   if (url.pathname === '/rpc') {
     let cuerpo = '';
     req.on('data', (c) => { cuerpo += c; });
@@ -225,7 +254,7 @@ const PUERTO = servidor.address().port;
 
 function armarGuion(pasada) {
   const destino = path.join(BASE, `guion-${pasada}.js`);
-  fs.writeFileSync(destino, `const PASADA = ${pasada};\nconst EMPAQUETADA = ${Boolean(EXE)};\nconst LLAVE = ${JSON.stringify(LLAVE)};\nconst LLAVE_INF = ${JSON.stringify(LLAVE_INF)};\nconst DIRECCION = ${JSON.stringify(DIRECCION)};\n${fs.readFileSync(SCRIPT, 'utf8')}`);
+  fs.writeFileSync(destino, `const PASADA = ${pasada};\nconst EMPAQUETADA = ${Boolean(EXE)};\nconst LLAVE = ${JSON.stringify(LLAVE)};\nconst LLAVE_INF = ${JSON.stringify(LLAVE_INF)};\nconst DIRECCION = ${JSON.stringify(DIRECCION)};\nconst DIR_BTC = ${JSON.stringify(DIR_BTC)};\nconst VISTA_FINAL = ${JSON.stringify(VISTA_FINAL)};\n${fs.readFileSync(SCRIPT, 'utf8')}`);
   return destino;
 }
 
@@ -244,6 +273,7 @@ function run(pasada, { durante } = {}) {
     VENICE_BASE_URL: `http://127.0.0.1:${PUERTO}/api/v1`,
     KRUMS_RPC_URL: `http://127.0.0.1:${PUERTO}/rpc`,
     BINANCE_BASE_URL: `http://127.0.0.1:${PUERTO}/binance`,
+    KRUMS_BTC_URL: `http://127.0.0.1:${PUERTO}/btc`,
     KRUMS_BINANCE_KEY: BN_KEY,
     KRUMS_BINANCE_SECRET: BN_SECRET,
   };
@@ -293,6 +323,7 @@ const todoElTexto = (dir) => fs.existsSync(dir) ? fs.readdirSync(dir, { recursiv
 if (todoElTexto(RAD).includes(LLAVE) || todoElTexto(RAD).includes(LLAVE_INF)) fallas.push('seguridad: la API key está en claro en el store');
 if (todoElTexto(DATOS).includes(LLAVE)) fallas.push('seguridad: la API key está en la carpeta de datos');
 if (todoElTexto(DATOS).toLowerCase().includes(DIRECCION.toLowerCase())) fallas.push('seguridad: la dirección quedó en la carpeta de datos');
+if (todoElTexto(DATOS).includes(DIR_BTC)) fallas.push('seguridad: la dirección de Bitcoin quedó en la carpeta de datos');
 if (fs.readdirSync(DATOS).some((f) => f.endsWith('.tmp'))) fallas.push('disco: quedaron .tmp en la carpeta de datos');
 
 // Los movimientos de la cadena de mentira: el recibido completó la fila a mano,
@@ -317,7 +348,18 @@ if (!registro1.includes('2026-12-02,10:15,cripto,Pesos para comprar cripto,Trans
 if (!registro1.some((l) => l.endsWith(',OF-HUMO-2'))) fallas.push('registro: el aporte de 50 000 no ganó su ref');
 const bnPath = path.join(DATOS, 'binance.csv');
 const bn1 = fs.existsSync(bnPath) ? fs.readFileSync(bnPath, 'utf8').trim().split(/\r?\n/) : [];
-if (bn1.length !== 4) fallas.push(`binance.csv: hay ${bn1.length - 1} filas, no 3:\n${bn1.join('\n')}`);
+if (bn1.length !== 6) fallas.push(`binance.csv: hay ${bn1.length - 1} filas, no 5:\n${bn1.join('\n')}`);
+if (!bn1.includes('2026-12-03,12:00,Compra,45000.0,BTC,0.0003,150000000,0,,N-HUMO-2,')) fallas.push(`binance.csv: la compra de BTC no quedó bien:\n${bn1.join('\n')}`);
+if (!bn1.includes(`2026-12-03,12:30,Retiro,,BTC,0.0002,,0.000003 BTC,tu billetera (BTC),W-HUMO-3,${TX_BTC}`)) fallas.push(`binance.csv: el retiro de BTC no dice «tu billetera» (al guardar la dirección se pone al día):\n${bn1.join('\n')}`);
+if (!pedidos.binance.includes('/api/v3/account') || !pedidos.binance.includes('/sapi/v1/asset/get-funding-asset')) fallas.push('binance: no leyó cuánto hay (Spot y Fondos)');
+
+// Bitcoin: el recibido del 3/12 entró con su hora de Argentina; el de noviembre, no.
+const btcPath = path.join(DATOS, 'movimientos_bitcoin.csv');
+const leerBtc = () => (fs.existsSync(btcPath) ? fs.readFileSync(btcPath, 'utf8').trim().split(/\r?\n/) : []);
+const btc1 = leerBtc();
+if (btc1[0] !== 'fecha,hora,accion,btc,nota,tx') fallas.push(`movimientos_bitcoin.csv: la cabecera es «${btc1[0]}»`);
+if (btc1.length !== 2 || btc1[1] !== `2026-12-03,12:40,Recibido,0.0002,,${TX_BTC}`) fallas.push(`movimientos_bitcoin.csv no quedó bien:\n${btc1.join('\n')}`);
+if (!pedidos.btc.includes(`/address/${DIR_BTC}`)) fallas.push('bitcoin: no leyó el saldo de la dirección');
 if (!bn1.includes('2026-12-02,10:20,Compra,25000.0,ETH,0.0089,2808988.76,0,,N-HUMO-1,')) fallas.push(`binance.csv: la compra no quedó bien:\n${bn1.join('\n')}`);
 if (!bn1.includes(`2026-12-02,10:30,Retiro,,ETH,0.0088,,0.00005 ETH,tu billetera (BASE),W-HUMO-1,0x${'e5'.repeat(32)}`)) fallas.push(`binance.csv: el retiro a la billetera no quedó bien:\n${bn1.join('\n')}`);
 if (!bn1.some((l) => l.includes('0x9e79…94f0 (BASE)'))) fallas.push('binance.csv: el retiro a otra dirección no la muestra corta');
@@ -336,6 +378,7 @@ if (!UNA) {
   // Con el cursor guardado, reabrir no vuelve a leer la historia ni duplica nada.
   const movs2 = leerMovs();
   if (movs2.length !== movs1.length) fallas.push(`movimientos: al reabrir quedaron ${movs2.length - 1} filas, no ${movs1.length - 1}`);
+  if (leerBtc().length !== btc1.length) fallas.push(`movimientos_bitcoin.csv: al reabrir quedaron ${leerBtc().length - 1} filas, no ${btc1.length - 1}`);
   const bn2 = fs.readFileSync(bnPath, 'utf8').trim().split(/\r?\n/);
   if (bn2.length !== bn1.length) fallas.push(`binance.csv: al reabrir quedaron ${bn2.length - 1} filas, no ${bn1.length - 1}`);
   const registro2 = fs.readFileSync(path.join(DATOS, 'registro.csv'), 'utf8').trim().split(/\r?\n/);

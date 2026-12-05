@@ -58,12 +58,13 @@ const MENSAJES = {
   '-1021': 'el reloj de la PC está corrido respecto de Binance',
 };
 
-async function pedir(ruta, params = {}, { key, secret } = {}) {
+async function pedir(ruta, params = {}, { key, secret } = {}, { metodo = 'GET' } = {}) {
   if (!key || !secret) ({ key, secret } = await llaves());
   if (!key || !secret) throw new Error('faltan las llaves de Binance (BINANCE_API_KEY y BINANCE_API_SECRET)');
   const q = new URLSearchParams({ ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])), recvWindow: '10000', timestamp: String(Date.now()) }).toString();
   const firma = crypto.createHmac('sha256', secret).update(q).digest('hex');
   const r = await fetch(`${BASE()}${ruta}?${q}&signature=${firma}`, {
+    method: metodo,
     headers: { 'X-MBX-APIKEY': key },
     signal: AbortSignal.timeout(20000),
   });
@@ -83,6 +84,29 @@ async function permisos(ll) {
   const peligrosos = ['enableWithdrawals', 'enableSpotAndMarginTrading', 'enableMargin', 'enableFutures', 'enableInternalTransfer', 'permitsUniversalTransfer', 'enableVanillaOptions']
     .filter((k) => r?.[k] === true);
   return { lectura: r?.enableReading === true, peligrosos };
+}
+
+// ---- Lo que hay ahora ----
+
+/**
+ * Cuánto hay de cada moneda en Binance, sumando la billetera Spot (donde
+ * caen las compras) y la de Fondos. Lo bloqueado (una orden abierta) cuenta.
+ * Lo que esté en Earn (staking de Binance) NO se ve acá.
+ * Devuelve { BTC: 0.0012, ETH: 0.00005, ARS: 704.89, … } sin los ceros.
+ */
+async function saldos(ll) {
+  const [spot, fondos] = await Promise.all([
+    pedir('/api/v3/account', { omitZeroBalances: true }, ll),
+    pedir('/sapi/v1/asset/get-funding-asset', {}, ll, { metodo: 'POST' }).catch(() => []),
+  ]);
+  const out = {};
+  const sumar = (moneda, ...partes) => {
+    const v = partes.reduce((a, x) => a + (Number(x) || 0), 0);
+    if (v > 0) out[moneda] = (out[moneda] ?? 0) + v;
+  };
+  for (const b of spot?.balances ?? []) sumar(b.asset, b.free, b.locked);
+  for (const b of Array.isArray(fondos) ? fondos : []) sumar(b.asset, b.free, b.locked, b.freeze);
+  return out;
 }
 
 // ---- El historial ----
@@ -127,10 +151,12 @@ async function porVentanas(ruta, desdeMs, ll) {
  * Devuelve los depósitos de pesos (para registro.csv), las operaciones (para
  * binance.csv) y los permisos de la key.
  */
-async function leer({ desde, direccion = null }) {
+async function leer({ desde, direccion = null, bitcoin = [] }) {
   const ll = await llaves();
   const desdeMs = Date.parse(`${desde}T03:00:00.000Z`);
   const p = await permisos(ll);
+  // Los saldos aparte: si fallan, el historial llega igual.
+  const tenencia = saldos(ll).then((s) => ({ s }), (e) => ({ e: e.message }));
   const [depPesos, retPesos, compras, retiros, depCripto] = await Promise.all([
     paginas('/sapi/v1/fiat/orders', { transactionType: 0, beginTime: desdeMs }, ll),
     paginas('/sapi/v1/fiat/orders', { transactionType: 1, beginTime: desdeMs }, ll),
@@ -138,7 +164,7 @@ async function leer({ desde, direccion = null }) {
     porVentanas('/sapi/v1/capital/withdraw/history', desdeMs, ll),
     porVentanas('/sapi/v1/capital/deposit/hisrec', desdeMs, ll),
   ]);
-  const propia = (d) => direccion && String(d).toLowerCase() === direccion.toLowerCase();
+  const propia = (d) => (direccion && String(d).toLowerCase() === direccion.toLowerCase()) || bitcoin.includes(String(d));
 
   const depositos = depPesos.filter((d) => d.status === 'Successful' && d.createTime >= desdeMs).map((d) => ({
     ...fechaHora(d.createTime),
@@ -203,7 +229,8 @@ async function leer({ desde, direccion = null }) {
       tx: d.txId ?? '',
     })),
   ];
-  return { depositos, operaciones, permisos: p };
+  const t = await tenencia;
+  return { depositos, operaciones, permisos: p, saldos: t.s ?? null, errorSaldos: t.e ?? null };
 }
 
 // ---- Juntar con lo que ya hay ----
@@ -256,4 +283,4 @@ function juntarOperaciones(filas, ops) {
   return { filas: out, sumadas, cambiadas };
 }
 
-module.exports = { llaves, estado, pedir, permisos, leer, juntarRegistro, juntarOperaciones };
+module.exports = { llaves, estado, pedir, permisos, saldos, leer, juntarRegistro, juntarOperaciones };

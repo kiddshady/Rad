@@ -91,12 +91,119 @@ export function resumir({ registro = [], movimientos = [], consumo = [], referen
   };
 }
 
-/** Las relaciones de un punto de la serie. */
+// ---- La cartera entera (desde la 0.5.0) ----
+
+// A cuánto está cada moneda en dólares. Las estables van a 1; los pesos, al
+// dólar cripto del día. Lo que no está acá se muestra sin precio.
+const ESTABLES = new Set(['USDT', 'USDC', 'FDUSD', 'DAI']);
+function precioUsd(moneda, hoy) {
+  if (!hoy) return null;
+  if (moneda === 'DIEM') return hoy.diem_usd ?? null;
+  if (moneda === 'ETH') return hoy.eth_usd ?? null;
+  if (moneda === 'BTC') return hoy.btc_usd ?? null;
+  if (moneda === 'ARS') return hoy.dolar ? 1 / hoy.dolar : null;
+  if (ESTABLES.has(moneda)) return 1;
+  return null;
+}
+const ORDEN_MONEDAS = ['BTC', 'ETH', 'DIEM', 'ARS'];
+export const NOMBRES = { BTC: 'Bitcoin', ETH: 'Ethereum', DIEM: 'DIEM', ARS: 'Pesos' };
+
+/**
+ * Qué tenés, dónde y cuánto vale hoy. `vivo` suma a lo de resumir():
+ *   binance: { BTC, ETH, ARS, … } (los saldos de Binance; null = sin leer),
+ *   btc: lo que hay en la billetera de Bitcoin (null = sin leer).
+ * Sin lo vivo, la billetera de Bitcoin sale de sus movimientos.
+ */
+export function cartera(tablas, serie, vivo = {}) {
+  const r = resumir(tablas, serie, vivo);
+  const hoy = r.hoy;
+  const movsBtc = tablas.bitcoin ?? [];
+  const btcBilletera = vivo.btc ?? (movsBtc.length ? Math.max(0, suma(movsBtc, (m) => num(m.btc))) : 0);
+  const lugares = [
+    { moneda: 'DIEM', lugar: `En staking (según ${r.fuenteStaking === 'Venice' ? 'Venice' : 'tus movimientos'})`, cantidad: r.staking },
+    { moneda: 'DIEM', lugar: 'Suelto en la billetera de Base', cantidad: r.diemSuelto },
+    { moneda: 'ETH', lugar: 'En la billetera de Base', cantidad: r.ethSuelto },
+    { moneda: 'BTC', lugar: vivo.btc != null ? 'En la billetera de Bitcoin' : 'En la billetera de Bitcoin (según tus movimientos)', cantidad: btcBilletera },
+  ];
+  for (const [moneda, cantidad] of Object.entries(vivo.binance ?? {})) {
+    lugares.push({ moneda, lugar: moneda === 'ARS' ? 'En Binance, sin usar' : 'En Binance', cantidad: num(cantidad) });
+  }
+  const filas = lugares
+    .filter((l) => l.cantidad > 0)
+    .map((l) => {
+      const p = precioUsd(l.moneda, hoy);
+      const usd = p == null ? null : l.cantidad * p;
+      return { ...l, k: `${l.moneda} ${l.lugar}`, usd, ars: usd == null ? null : usd * hoy.dolar };
+    })
+    .sort((a, b) => {
+      const ia = ORDEN_MONEDAS.indexOf(a.moneda);
+      const ib = ORDEN_MONEDAS.indexOf(b.moneda);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (b.usd ?? 0) - (a.usd ?? 0);
+    });
+  const porMoneda = {};
+  for (const f of filas) {
+    const m = (porMoneda[f.moneda] ??= { cantidad: 0, usd: 0, ars: 0, conPrecio: true });
+    m.cantidad += f.cantidad;
+    if (f.usd == null) m.conPrecio = false;
+    else { m.usd += f.usd; m.ars += f.ars; }
+  }
+  const totalUsd = suma(filas, (f) => f.usd ?? 0);
+  const totalArs = suma(filas, (f) => f.ars ?? 0);
+  return {
+    hoy,
+    filas,
+    porMoneda,
+    sinPrecio: filas.filter((f) => f.usd == null).map((f) => f.moneda),
+    binanceLeido: vivo.binance != null,
+    puestoCripto: r.puestoCripto,
+    puestoUsd: r.puestoUsd,
+    totalUsd, totalArs,
+    difUsd: totalUsd - r.puestoUsd,
+    difArs: totalArs - r.puestoCripto,
+  };
+}
+
+/**
+ * Lo de Bitcoin: cuánto hay y dónde, lo que costaron las compras en Binance y
+ * lo que vale hoy. Las compras al precio exacto de binance.csv; la billetera,
+ * lo vivo o sus movimientos.
+ */
+export function resumenBitcoin(tablas, serie, vivo = {}) {
+  const hoy = serie.at(-1) ?? null;
+  const compras = (tablas.binance ?? []).filter((b) => b.moneda === 'BTC' && b.operacion === 'Compra');
+  const pagadoArs = suma(compras, (b) => num(b.ars));
+  const comprado = suma(compras, (b) => num(b.cantidad));
+  const movs = tablas.bitcoin ?? [];
+  const enBilletera = vivo.btc ?? (movs.length ? Math.max(0, suma(movs, (m) => num(m.btc))) : 0);
+  const enBinance = vivo.binance ? num(vivo.binance.BTC) : null;
+  const total = enBilletera + (enBinance ?? 0);
+  const precio = hoy?.btc_usd ?? null;
+  const hoyUsd = precio == null ? null : total * precio;
+  const compradoHoyArs = precio == null ? null : comprado * precio * hoy.dolar;
+  return {
+    hoy, precio,
+    precioArs: precio == null ? null : precio * hoy.dolar,
+    compras: compras.length, pagadoArs, comprado,
+    precioPromedioArs: comprado ? pagadoArs / comprado : null,
+    enBilletera, enBinance, total,
+    fuenteBilletera: vivo.btc != null ? 'red' : movs.length ? 'movimientos' : null,
+    pendiente: vivo.btcPendiente ?? 0,
+    hoyUsd, hoyArs: hoyUsd == null ? null : hoyUsd * hoy.dolar,
+    compradoHoyArs,
+    difCompras: compradoHoyArs == null || !comprado ? null : compradoHoyArs - pagadoArs,
+    movimientos: movs,
+  };
+}
+
+/** Las relaciones de un punto de la serie (BTC puede faltar: null). */
 export const relaciones = (p) => p && ({
   diem_usd: p.diem_usd,
   diem_ars: p.diem_usd * p.dolar,
   diem_eth: p.diem_usd / p.eth_usd,
   eth_ars: p.eth_usd * p.dolar,
+  btc_usd: p.btc_usd ?? null,
+  btc_ars: p.btc_usd == null ? null : p.btc_usd * p.dolar,
+  eth_btc: p.btc_usd == null ? null : p.eth_usd / p.btc_usd,
   dolar: p.dolar,
 });
 
@@ -109,7 +216,7 @@ export function tablaRelaciones(serie, referencias = [], swapEthPorDiem = null) 
   const ref = referencias[0];
   if (ref) {
     const dia = enFecha(serie, ref.fecha);
-    filas.push({ nombre: `Al comprar (${fechaCorta(ref.fecha)})`, ...relaciones({ diem_usd: num(ref.diem_usd), eth_usd: num(ref.eth_usd), dolar: dia?.dolar ?? hoy.dolar }) });
+    filas.push({ nombre: `Al comprar (${fechaCorta(ref.fecha)})`, ...relaciones({ diem_usd: num(ref.diem_usd), eth_usd: num(ref.eth_usd), btc_usd: num(ref.btc_usd) || dia?.btc_usd || null, dolar: dia?.dolar ?? hoy.dolar }) });
   }
   for (const [d, n] of [[30, 'Hace 1 mes'], [90, 'Hace 3 meses'], [180, 'Hace 6 meses'], [364, 'Hace 1 año']]) {
     const p = atras(d);

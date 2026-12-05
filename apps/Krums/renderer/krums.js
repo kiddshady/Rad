@@ -1,11 +1,14 @@
 // Krums: arma el shell de Rad (piel classic, pestañas en la titlebar) con sus
-// cuatro vistas y Ajustes.
+// vistas y Ajustes. Desde la 0.5.0: Resumen (la cartera entera), DIEM,
+// Bitcoin, Relaciones, Registro e Informes.
 
 import { createShell } from '/@core/shell.js';
 import { hold } from '/@core/ready.js';
 import { wireUpdates } from '/@core/updates.js';
 import * as estado from './estado.js';
 import { montarResumen } from './resumen.js';
+import { montarDiem } from './diem.js';
+import { montarBitcoin } from './bitcoin.js';
 import { montarRelaciones } from './relaciones.js';
 import { montarRegistro } from './registro.js';
 import { montarInformes } from './informes.js';
@@ -18,6 +21,8 @@ await estado.abrir();
 
 const views = [
   { id: 'resumen', label: 'Resumen', icon: ICONOS.resumen, mount: (el) => montarResumen(el) },
+  { id: 'diem', label: 'DIEM', icon: ICONOS.diem, mount: (el) => montarDiem(el) },
+  { id: 'bitcoin', label: 'Bitcoin', icon: ICONOS.bitcoin, mount: (el) => montarBitcoin(el) },
   { id: 'relaciones', label: 'Relaciones', icon: ICONOS.relaciones, mount: (el) => montarRelaciones(el) },
   { id: 'registro', label: 'Registro', icon: ICONOS.registro, mount: (el) => montarRegistro(el) },
   { id: 'informes', label: 'Informes', icon: ICONOS.informes, scroll: false, mount: (el) => { el.classList.add('kr-vista-informes'); montarInformes(el); } },
@@ -40,7 +45,13 @@ function barra() {
   partes.push(estado.cargando('venice') ? 'Venice: leyendo…' : v.estado === 'lista' ? (estado.errores().venice ? 'Venice: error' : 'Venice: conectada') : 'Venice: sin llave');
   const leyendo = estado.cargando('billetera') || estado.cargando('movimientos');
   const fallo = estado.errores().billetera || estado.errores().movimientos;
-  partes.push(leyendo ? 'Billetera: leyendo…' : b.configurada ? (fallo ? 'Billetera: error' : 'Billetera: al día') : 'Billetera: sin dirección');
+  partes.push(leyendo ? 'Base: leyendo…' : b.configurada ? (fallo ? 'Base: error' : 'Base: al día') : 'Base: sin dirección');
+  const btc = estado.bitcoin();
+  if (btc?.configurada) {
+    const leyendoBtc = estado.cargando('bitcoin') || estado.cargando('movimientosBtc');
+    const falloBtc = estado.errores().bitcoin || estado.errores().movimientosBtc;
+    partes.push(leyendoBtc ? 'Bitcoin: leyendo…' : falloBtc ? 'Bitcoin: error' : 'Bitcoin: al día');
+  }
   const bn = estado.binance();
   if (bn.estado !== 'falta') partes.push(estado.cargando('binance') ? 'Binance: leyendo…' : estado.errores().binance || bn.estado !== 'lista' ? 'Binance: error' : 'Binance: al día');
   shell.status.set('right', partes.join(' · '));

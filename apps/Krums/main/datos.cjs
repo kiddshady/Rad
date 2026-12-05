@@ -18,6 +18,7 @@ const path = require('node:path');
 const csv = require('./csv.cjs');
 const binance = require('./binance.cjs');
 const onchain = require('./onchain.cjs');
+const bitcoin = require('./bitcoin.cjs');
 
 const ROOT = process.env.KRUMS_DATA || path.join(os.homedir(), '.claude', 'fran', 'diem');
 
@@ -46,9 +47,17 @@ const TABLAS = {
     archivo: 'binance.csv',
     columnas: ['fecha', 'hora', 'operacion', 'ars', 'moneda', 'cantidad', 'precio_ars', 'comision', 'destino', 'ref', 'tx'],
   },
+  // La billetera de Bitcoin (otra red: mempool.space). btc es lo que entró
+  // (positivo) o salió (negativo) de las direcciones propias; un envío ya
+  // incluye la comisión de la red. hora y tx las pone la lectura de la red.
+  bitcoin: {
+    archivo: 'movimientos_bitcoin.csv',
+    columnas: ['fecha', 'hora', 'accion', 'btc', 'nota', 'tx'],
+  },
+  // btc_usd se sumó en la 0.5.0: en un archivo viejo se lee vacía.
   referencias: {
     archivo: 'precios_referencia.csv',
-    columnas: ['fecha', 'diem_usd', 'eth_usd', 'fuente'],
+    columnas: ['fecha', 'diem_usd', 'eth_usd', 'fuente', 'btc_usd'],
   },
 };
 
@@ -80,7 +89,7 @@ async function todo() {
   return out;
 }
 
-const NUMERICAS = new Set(['ars', 'cantidad', 'precio_ars', 'monto_ars', 'usd_credito', 'eth', 'diem', 'consumo_usd', 'credito_diem_usd', 'diem_usd', 'eth_usd', 'orden']);
+const NUMERICAS = new Set(['ars', 'cantidad', 'precio_ars', 'monto_ars', 'usd_credito', 'eth', 'diem', 'consumo_usd', 'credito_diem_usd', 'diem_usd', 'eth_usd', 'orden', 'btc', 'btc_usd']);
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 // Lo que llega del renderer se limpia acá: solo columnas conocidas, texto
@@ -163,6 +172,15 @@ async function ponerMovimientosYa(nuevos) {
   return { sumadas: r.sumadas, completadas: r.completadas };
 }
 
+// Lo que trajo la red de Bitcoin, igual: por tx, completando lo cargado a mano.
+const ponerBitcoin = (nuevos) => enFila('bitcoin', () => ponerBitcoinYa(nuevos));
+async function ponerBitcoinYa(nuevos) {
+  const { columnas, filas } = await leerTabla('bitcoin');
+  const r = bitcoin.juntar(filas, nuevos.map((m) => limpiar('bitcoin', m)));
+  if (r.sumadas || r.completadas) await escribirTabla('bitcoin', columnas, r.filas);
+  return { sumadas: r.sumadas, completadas: r.completadas };
+}
+
 // Lo que trajo Binance: los depósitos de pesos a registro.csv (completando
 // los cargados a mano) y lo demás a binance.csv.
 async function ponerBinance({ depositos, operaciones }) {
@@ -206,4 +224,4 @@ function vigilar(alCambiar) {
   return () => { clearTimeout(espera); vigia.close(); };
 }
 
-module.exports = { ROOT, TABLAS, todo, agregar, borrar, ponerConsumo, ponerMovimientos, ponerBinance, informes, informe, vigilar, limpiar };
+module.exports = { ROOT, TABLAS, todo, agregar, borrar, ponerConsumo, ponerMovimientos, ponerBitcoin, ponerBinance, informes, informe, vigilar, limpiar };

@@ -1,13 +1,14 @@
 'use strict';
 
-// Krums: los datos de Fran sobre el DIEM de Venice, ordenados en tablas y
-// gráficos. Solo datos: la app no recomienda comprar, vender ni guardar.
+// Krums: los datos de Fran sobre su cripto (el DIEM de Venice, el ETH del
+// camino y, desde la 0.5.0, Bitcoin), ordenados en tablas y gráficos. Solo
+// datos: la app no recomienda comprar, vender ni guardar.
 // El nombre: Kr (kriptón: lo cripto y lo críptico) + UMS (Umbrovex Systems).
 //
 // Los datos NO van en el store de Rad: son CSV en ~/.claude/fran/diem, que
 // leen igual la app, la tarea programada de los domingos y Claude (ver
 // main/datos.cjs). El store guarda solo lo de la app: la caché de precios,
-// la API key de Venice (cifrada) y la dirección de la billetera.
+// la API key de Venice (cifrada) y las direcciones de las billeteras.
 
 const path = require('node:path');
 const { app, shell } = require('electron');
@@ -17,6 +18,7 @@ const precios = require('./main/precios.cjs');
 const venice = require('./main/venice.cjs');
 const billetera = require('./main/billetera.cjs');
 const binance = require('./main/binance.cjs');
+const bitcoin = require('./main/bitcoin.cjs');
 // El ícono de la bandeja: claro u oscuro según la barra de Windows.
 const bandeja = require('./main/bandeja.cjs').crear({ dir: path.join(__dirname, 'build'), alCambiar: () => rad.tray?.refresh() });
 
@@ -68,15 +70,22 @@ rad.handle('billetera:saldos', () => billetera.saldos(rad.store));
 // Lo que pasó en la billetera desde la última vez, a movimientos_onchain.csv.
 rad.handle('billetera:sincronizar', () => escribiendo(billetera.sincronizar(rad.store, { desde: DESDE, poner: datos.ponerMovimientos })));
 
+// La billetera de Bitcoin (otra red: ver main/bitcoin.cjs).
+rad.handle('bitcoin:estado', () => bitcoin.estado(rad.store));
+rad.handle('bitcoin:guardar', (texto) => { bitcoin.guardar(rad.store, texto); return bitcoin.estado(rad.store); });
+rad.handle('bitcoin:borrar', () => { bitcoin.borrar(rad.store); return bitcoin.estado(rad.store); });
+rad.handle('bitcoin:saldos', () => bitcoin.saldos(rad.store));
+rad.handle('bitcoin:sincronizar', () => escribiendo(bitcoin.sincronizar(rad.store, { desde: DESDE, poner: datos.ponerBitcoin })));
+
 // Binance: las llaves salen de las variables de usuario (ver main/binance.cjs).
 rad.handle('binance:estado', () => binance.estado());
 rad.handle('binance:sincronizar', () => escribiendo((async () => {
   const e = await binance.estado();
   if (e.estado === 'incompleta') throw new Error(`falta la variable de usuario ${e.falta}`);
   if (e.estado !== 'lista') return { ...e };
-  const r = await binance.leer({ desde: DESDE, direccion: billetera.direccion(rad.store) });
+  const r = await binance.leer({ desde: DESDE, direccion: billetera.direccion(rad.store), bitcoin: bitcoin.direcciones(rad.store) });
   const hecho = await datos.ponerBinance(r);
-  return { ...e, permisos: r.permisos, ...hecho };
+  return { ...e, permisos: r.permisos, saldos: r.saldos, errorSaldos: r.errorSaldos, ...hecho };
 })()));
 
 // La bandeja: cerrar la ventana la esconde (la app sigue al día, con los

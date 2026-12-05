@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { resumir, tablaRelaciones, enFecha } from '../apps/Krums/renderer/calculo.js';
+import { resumir, tablaRelaciones, enFecha, cartera, resumenBitcoin, relaciones } from '../apps/Krums/renderer/calculo.js';
 
 const require = createRequire(import.meta.url);
 const csv = require('../apps/Krums/main/csv.cjs');
@@ -152,6 +152,124 @@ const dias = venice.agrupar([
 ]);
 assert.deepEqual(dias.map((d) => [d.fecha, d.consumo_usd, d.credito_diem_usd]), [['2026-12-01', '0.5000', '0.0000'], ['2026-12-02', '0.3200', '0.0200']]);
 n++; console.log('  ok  el consumo de Venice, por día de Argentina y sin las compras');
+
+// ---- Bitcoin y la cartera entera (0.5.0) ----
+
+const serieBtc = [
+  { f: '2026-12-02', diem_usd: 1800, eth_usd: 1600, btc_usd: 88000, dolar: 1500 },
+  { f: '2026-12-05', diem_usd: 2000, eth_usd: 2000, btc_usd: 90000, dolar: 1500 },
+];
+const tablasBtc = {
+  ...tablas,
+  binance: [
+    { fecha: '2026-12-03', hora: '12:00', operacion: 'Compra', moneda: 'BTC', ars: '132000', cantidad: '0.001', precio_ars: '132000000' },
+    { fecha: '2026-12-03', hora: '12:30', operacion: 'Retiro', moneda: 'BTC', cantidad: '0.0006', destino: 'bc1…' },
+    { fecha: '2026-12-03', hora: '13:00', operacion: 'Compra', moneda: 'ETH', ars: '30000', cantidad: '0.01' },
+  ],
+  bitcoin: [{ fecha: '2026-12-03', hora: '12:45', accion: 'Recibido', btc: '0.0006', nota: '', tx: 'a'.repeat(64) }],
+};
+
+prueba('Bitcoin: compras, dónde está y lo que vale', () => {
+  const b = resumenBitcoin(tablasBtc, serieBtc, { binance: { BTC: '0.0004' } });
+  assert.equal(b.compras, 1);
+  assert.equal(b.pagadoArs, 132000);
+  cerca(b.enBilletera, 0.0006, 1e-12, 'billetera por movimientos');
+  assert.equal(b.fuenteBilletera, 'movimientos');
+  cerca(b.enBinance, 0.0004, 1e-12, 'en Binance');
+  cerca(b.total, 0.001, 1e-12, 'total');
+  cerca(b.hoyArs, 0.001 * 90000 * 1500, 1e-6, 'vale hoy');
+  cerca(b.difCompras, 135000 - 132000, 1e-6, 'diferencia de las compras');
+  cerca(b.precioPromedioArs, 132000000, 1e-3, 'precio promedio');
+  // Lo leído de la red le gana a los movimientos
+  const r = resumenBitcoin(tablasBtc, serieBtc, { btc: 0.0005, btcPendiente: 0.0001 });
+  assert.equal(r.enBilletera, 0.0005);
+  assert.equal(r.fuenteBilletera, 'red');
+  assert.equal(r.enBinance, null);
+  // Sin nada, todo en cero y sin dividir por cero
+  const v = resumenBitcoin({}, serieBtc);
+  assert.equal(v.total, 0);
+  assert.equal(v.precioPromedioArs, null);
+  assert.equal(v.difCompras, null);
+});
+
+prueba('la cartera suma Base, Bitcoin y Binance (con los pesos sin usar)', () => {
+  const c = cartera(tablasBtc, serieBtc, { binance: { BTC: '0.0004', ARS: '15000', USDT: '2', XYZ: '5' } });
+  const de = (m) => c.filas.filter((f) => f.moneda === m);
+  assert.deepEqual([...new Set(c.filas.map((f) => f.moneda))].slice(0, 3), ['BTC', 'ETH', 'DIEM'], 'orden de las monedas: Bitcoin primero');
+  cerca(de('BTC').reduce((a, f) => a + f.cantidad, 0), 0.001, 1e-12, 'BTC en dos lugares');
+  assert.ok(de('BTC').some((f) => f.lugar === 'En Binance'));
+  const ars = de('ARS')[0];
+  assert.equal(ars.lugar, 'En Binance, sin usar');
+  cerca(ars.ars, 15000, 1e-6, 'los pesos valen lo que son');
+  cerca(de('USDT')[0].usd, 2, 1e-9, 'una stablecoin a 1 dólar');
+  assert.deepEqual(c.sinPrecio, ['XYZ'], 'lo que no tiene precio se marca y no suma');
+  const sumaUsd = c.filas.reduce((a, f) => a + (f.usd ?? 0), 0);
+  cerca(c.totalUsd, sumaUsd, 1e-9, 'el total es la suma de las filas');
+  cerca(c.difArs, c.totalArs - c.puestoCripto, 1e-6, 'la diferencia contra lo puesto');
+  assert.equal(c.binanceLeido, true);
+  assert.equal(cartera(tablasBtc, serieBtc).binanceLeido, false);
+  // Sin precio de BTC (un día viejo), BTC queda sin precio y no rompe
+  const sinBtc = cartera(tablasBtc, [{ f: '2026-12-05', diem_usd: 2000, eth_usd: 2000, dolar: 1500 }]);
+  assert.ok(sinBtc.sinPrecio.includes('BTC'));
+});
+
+prueba('las relaciones con BTC (y sin él)', () => {
+  const r = relaciones(serieBtc[1]);
+  assert.equal(r.btc_usd, 90000);
+  assert.equal(r.btc_ars, 90000 * 1500);
+  cerca(r.eth_btc, 2000 / 90000, 1e-12, 'ETH en BTC');
+  const sin = relaciones({ diem_usd: 1, eth_usd: 1, dolar: 1 });
+  assert.equal(sin.btc_usd, null);
+  assert.equal(sin.btc_ars, null);
+  const t = tablaRelaciones(serieBtc, [{ fecha: '2026-12-02', diem_usd: '1800', eth_usd: '1600' }]);
+  assert.equal(t[1].btc_usd, 88000, 'al comprar, el BTC de ese día si la referencia no lo trae');
+});
+
+const bitcoin = require('../apps/Krums/main/bitcoin.cjs');
+prueba('las direcciones de Bitcoin: las públicas sí, lo demás no', () => {
+  const dir = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+  assert.deepEqual(bitcoin.validar(` ${dir} `), [dir]);
+  assert.deepEqual(bitcoin.validar(`${dir}, 1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2 ${dir}`), [dir, '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2'], 'varias, sin repetir');
+  assert.throws(() => bitcoin.validar('5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ'), /CLAVE PRIVADA/);
+  assert.throws(() => bitcoin.validar(`xprv${'9'.repeat(107)}`), /CLAVE PRIVADA/);
+  assert.throws(() => bitcoin.validar('abandon ability able about above absent absorb abstract absurd abuse access accident'), /frase semilla/);
+  assert.throws(() => bitcoin.validar(`0x${'ab'.repeat(20)}`), /Base/);
+  assert.throws(() => bitcoin.validar(`xpub${'9'.repeat(107)}`), /xpub/);
+  assert.throws(() => bitcoin.validar('hola'), /no es una dirección/);
+  assert.throws(() => bitcoin.validar('  '), /Pegá/);
+});
+
+prueba('una transacción de Bitcoin, vista desde las direcciones propias', () => {
+  const mias = new Set(['bc1mia', 'bc1vuelto']);
+  const t = (vin, vout, fee = 500) => ({ txid: 'f'.repeat(64), fee, status: { confirmed: true, block_time: Date.parse('2026-12-04T15:30:00Z') / 1000 }, vin: vin.map(([a, v]) => ({ prevout: { scriptpubkey_address: a, value: v } })), vout: vout.map(([a, v]) => ({ scriptpubkey_address: a, value: v })) });
+  const recibido = bitcoin.aMovimiento(t([['bc1otro', 100500]], [['bc1mia', 60000], ['bc1otro2', 40000]]), mias);
+  assert.deepEqual([recibido.fecha, recibido.hora, recibido.accion, recibido.btc, recibido.nota], ['2026-12-04', '12:30', 'Recibido', '0.0006', '']);
+  const enviado = bitcoin.aMovimiento(t([['bc1mia', 60000]], [['bc1otro', 30000], ['bc1vuelto', 29500]]), mias);
+  assert.deepEqual([enviado.accion, enviado.btc, enviado.nota], ['Enviado', '-0.000305', 'incluye 0.000005 BTC de comisión de la red']);
+  const propio = bitcoin.aMovimiento(t([['bc1mia', 60000]], [['bc1vuelto', 59500]]), mias);
+  assert.deepEqual([propio.accion, propio.btc], ['Entre tus direcciones', '-0.000005']);
+  assert.equal(bitcoin.aTexto(100000000), '1');
+  assert.equal(bitcoin.aTexto(-1), '-0.00000001');
+});
+
+prueba('juntar movimientos de Bitcoin: sin duplicar y completando lo cargado a mano', () => {
+  const amano = [{ fecha: '2026-12-04', hora: '20:00', accion: 'Recibido', btc: '0.0006', nota: 'de Binance', tx: '' }];
+  const leido = [{ fecha: '2026-12-04', hora: '12:30', accion: 'Recibido', btc: '0.0006', nota: '', tx: 'f'.repeat(64) }, { fecha: '2026-12-05', hora: '09:00', accion: 'Enviado', btc: '-0.0001', nota: '', tx: 'e'.repeat(64) }];
+  const r = bitcoin.juntar(amano, leido);
+  assert.equal(r.completadas, 1);
+  assert.equal(r.sumadas, 1);
+  assert.equal(r.filas[0].nota, 'de Binance', 'lo cargado a mano conserva su nota');
+  assert.equal(r.filas[0].tx, 'f'.repeat(64));
+  const otra = bitcoin.juntar(r.filas, leido);
+  assert.equal(otra.sumadas + otra.completadas, 0, 'leerlo de nuevo no cambia nada');
+});
+
+await datos.ponerBitcoin([{ fecha: '2026-12-04', hora: '12:30', accion: 'Recibido', btc: '0.0006', nota: '', tx: 'f'.repeat(64) }]);
+await datos.ponerBitcoin([{ fecha: '2026-12-04', hora: '12:30', accion: 'Recibido', btc: '0.0006', nota: '', tx: 'f'.repeat(64) }]);
+todo = await datos.todo();
+assert.equal(todo.bitcoin.length, 1, 'movimientos_bitcoin.csv sin duplicados');
+assert.ok(fs.readFileSync(path.join(tmp, 'movimientos_bitcoin.csv'), 'utf8').startsWith('fecha,hora,accion,btc,nota,tx'));
+n++; console.log('  ok  movimientos_bitcoin.csv en disco');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`test de Krums: ${n} en verde`);

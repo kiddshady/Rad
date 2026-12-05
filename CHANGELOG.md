@@ -1,5 +1,41 @@
 # Changelog
 
+## Krums 0.5.0 (2026-12-05): Bitcoin y la cartera entera
+
+Pedido de Fran: «suponete que pase todo a bitcoin, como para que me queden los
+datos y que la lectura se haga sobre eso. Sería agregar, no sacar nada, pero
+hay que reestructurar la app para que quede entendible».
+
+- **Pestañas nuevas:** Resumen · DIEM · Bitcoin · Relaciones · Registro ·
+  Informes · Ajustes. Lo que era el Resumen (staking, crédito diario, saldo de
+  Venice, el camino de la compra y el consumo) pasa entero a **DIEM**. El
+  **Resumen** ahora es la cartera entera: lo puesto, lo que vale hoy, «Qué
+  tenés y dónde» (moneda por lugar: staking, billetera de Base, billetera de
+  Bitcoin, Binance) y «Cómo se reparte».
+- **Bitcoin:** cuánto hay y dónde, el precio, lo que pagaste (y la diferencia
+  de esas compras a precio de hoy), las compras y retiros de BTC en Binance y
+  los movimientos de la billetera propia. Las direcciones públicas van en
+  Ajustes (varias, separadas por comas, porque muchas billeteras usan una por
+  cobro); saldo y movimientos salen de mempool.space, sin llave, y van a
+  `movimientos_bitcoin.csv`. Se rechaza lo que tenga forma de clave privada
+  (WIF, xprv), de frase semilla o de dirección de Base; una xpub todavía no se
+  lee. Las direcciones viven en el store, no en la carpeta de notas.
+- **Binance:** además del historial, lee cuánto hay (Spot y Fondos; Earn no) y
+  eso entra en «Vale hoy»: la diferencia del Resumen ahora cuenta también lo
+  que quedó en Binance, pesos sin usar incluidos. Un retiro a tu dirección de
+  Bitcoin dice «tu billetera (BTC)».
+- **Precios:** la serie suma `btc_usd` (CoinGecko). Relaciones suma los
+  gráficos «BTC en USD» y «BTC en pesos» y una tabla de Bitcoin (con ETH en
+  BTC); `precios_referencia.csv` acepta `btc_usd`.
+- **Registro:** sección «Movimientos en la billetera de Bitcoin», con Agregar a
+  mano (lo leído de la red no lo duplica: lo completa) y clic derecho a
+  mempool.space.
+- **Pruebas:** test de las cuentas de la cartera y de Bitcoin, de las
+  direcciones y de las transacciones (14 en verde); el humo suma un
+  mempool.space y saldos de Binance de mentira, la compra y el retiro de BTC,
+  las tres vistas nuevas y la dirección en Ajustes. `--vista <id>` deja la
+  primera pasada en esa vista para la captura.
+
 ## Krums 0.4.2 e Idiolect 0.5.0 (2026-12-05): el ícono de la titlebar, sin baldosa
 
 Regla de Fran: la baldosa es solo del ícono del escritorio (siempre) y de la

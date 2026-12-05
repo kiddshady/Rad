@@ -1,6 +1,6 @@
 'use strict';
 
-// Los precios: DIEM y ETH en dólares (CoinGecko, un año de diarios más el de
+// Los precios: DIEM, ETH y BTC en dólares (CoinGecko, un año de diarios más el de
 // ahora) y el dólar cripto (ArgentinaDatos para la historia, DolarApi para el
 // de hoy). Los pesos se calculan con el dólar cripto de cada día, que es lo
 // que se paga en un exchange, y no con el ARS de CoinGecko, que usa un dólar
@@ -47,16 +47,18 @@ async function bajar() {
   await dormir(2500);
   const eth = porDia((await json(`${CG}/coins/ethereum/market_chart?vs_currency=usd&days=365&interval=daily`)).prices);
   await dormir(2500);
-  const ahora = await json(`${CG}/simple/price?ids=diem,ethereum&vs_currencies=usd`);
+  const btc = porDia((await json(`${CG}/coins/bitcoin/market_chart?vs_currency=usd&days=365&interval=daily`)).prices);
+  await dormir(2500);
+  const ahora = await json(`${CG}/simple/price?ids=diem,ethereum,bitcoin&vs_currencies=usd`);
   const historia = await json('https://api.argentinadatos.com/v1/cotizaciones/dolares/cripto');
   const dolar = Object.fromEntries(historia.map((r) => [r.fecha, Number(r.venta)]));
   const hoyDolar = await json('https://dolarapi.com/v1/dolares/cripto', { intentos: 2 }).then((r) => Number(r.venta)).catch(() => null);
-  return armar({ diem, eth, dolar, hoy: { diem_usd: ahora.diem.usd, eth_usd: ahora.ethereum.usd, dolar: hoyDolar } });
+  return armar({ diem, eth, btc, dolar, hoy: { diem_usd: ahora.diem.usd, eth_usd: ahora.ethereum.usd, btc_usd: ahora.bitcoin.usd, dolar: hoyDolar } });
 }
 
-// Une las tres series por fecha. El dólar cripto no cotiza los fines de semana
+// Une las series por fecha (BTC desde la 0.5.0: si un día no lo tiene, va null). El dólar cripto no cotiza los fines de semana
 // en todas las fuentes: se arrastra el último conocido.
-function armar({ diem, eth, dolar, hoy }) {
+function armar({ diem, eth, btc = {}, dolar, hoy }) {
   const fechas = Object.keys(diem).filter((f) => eth[f] != null).sort();
   const fechasDolar = Object.keys(dolar).sort();
   let ultimo = null;
@@ -66,18 +68,20 @@ function armar({ diem, eth, dolar, hoy }) {
   for (const f of fechas) {
     while (j < fechasDolar.length && fechasDolar[j] <= f) ultimo = dolar[fechasDolar[j++]];
     if (ultimo == null || f >= hoyF) continue;
-    serie.push({ f, diem_usd: diem[f], eth_usd: eth[f], dolar: ultimo });
+    serie.push({ f, diem_usd: diem[f], eth_usd: eth[f], btc_usd: btc[f] ?? null, dolar: ultimo });
   }
   const dolarHoy = hoy.dolar ?? ultimo;
-  serie.push({ f: hoyF, diem_usd: hoy.diem_usd, eth_usd: hoy.eth_usd, dolar: dolarHoy });
+  serie.push({ f: hoyF, diem_usd: hoy.diem_usd, eth_usd: hoy.eth_usd, btc_usd: hoy.btc_usd ?? null, dolar: dolarHoy });
   return { serie, actualizado: Date.now(), fuente: 'CoinGecko · ArgentinaDatos · DolarApi' };
 }
 
-// La serie del humo: fija, sin red. Termina hoy con DIEM 1700, ETH 1600 y el
-// dólar a 1740, y el 2 de diciembre de 2026 tiene los de la compra del humo.
+// La serie del humo: fija, sin red. Termina hoy con DIEM 1700, ETH 1600, BTC
+// 90 000 y el dólar a 1740, y el 2 de diciembre de 2026 tiene los de la compra
+// del humo.
 function simulada() {
   const diem = {};
   const eth = {};
+  const btc = {};
   const dolar = {};
   const hoy = new Date(`${hoyLocal()}T00:00:00Z`);
   for (let i = 365; i >= 1; i--) {
@@ -85,12 +89,14 @@ function simulada() {
     const k = i / 365;
     diem[d] = 1700 - 1500 * k + 90 * Math.sin(i / 9);
     eth[d] = 1600 + 1500 * k + 120 * Math.sin(i / 13);
+    btc[d] = 90000 + 20000 * k + 4000 * Math.sin(i / 11);
     dolar[d] = 1740 - 240 * k;
   }
   diem['2026-12-02'] = 1800;
   eth['2026-12-02'] = 1600;
+  btc['2026-12-02'] = 88000;
   dolar['2026-12-02'] = 1750;
-  return armar({ diem, eth, dolar, hoy: { diem_usd: 1700, eth_usd: 1600, dolar: 1740 } });
+  return armar({ diem, eth, btc, dolar, hoy: { diem_usd: 1700, eth_usd: 1600, btc_usd: 90000, dolar: 1740 } });
 }
 
 let enCurso = null;
@@ -99,7 +105,8 @@ let enCurso = null;
 async function obtener(store, { forzar = false } = {}) {
   if (SIMULADO) return { ...simulada(), simulado: true };
   const guardado = store.read('_precios');
-  const vigente = guardado?.serie?.length && Date.now() - guardado.actualizado < VIGENCIA_MS && guardado.serie.at(-1).f === hoyLocal();
+  // (una caché de antes de la 0.5.0 no trae BTC: se baja de nuevo)
+  const vigente = guardado?.serie?.length && Date.now() - guardado.actualizado < VIGENCIA_MS && guardado.serie.at(-1).f === hoyLocal() && guardado.serie.at(-1).btc_usd != null;
   if (vigente && !forzar) return guardado;
   if (!enCurso) {
     enCurso = bajar()

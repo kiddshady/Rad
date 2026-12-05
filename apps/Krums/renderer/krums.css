@@ -47,6 +47,16 @@
   .kr-avisos[data-vacio] { grid-template-rows: 0fr; margin-bottom: 0; }
   .kr-avisos > * { min-height: 0; overflow: hidden; }
 
+  /* La nota de «todavía no hay bitcoin»: se pliega cuando ya hay algo */
+  .kr-vacio-btc {
+    display: grid;
+    grid-template-rows: 1fr;
+    margin: 0 0 var(--rad-space-3);
+    transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-in-out), margin var(--rad-dur-base) var(--rad-ease-in-out);
+  }
+  .kr-vacio-btc[data-vacio] { grid-template-rows: 0fr; margin-bottom: 0; }
+  .kr-vacio-btc > * { min-height: 0; overflow: hidden; }
+
   /* ---------- Tarjetas ---------- */
 
   .kr-tiles {
