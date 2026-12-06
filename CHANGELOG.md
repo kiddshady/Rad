@@ -1,5 +1,23 @@
 # Changelog
 
+## BlackCode 1.48.0 (2026-12-06): zoom en la terminal y la mascota de Claude Code entera
+
+Fran: que la letra de la terminal se agrande y se achique «como tiene NTX», y
+que la mascota de Claude Code deje de salir rayada («en NTX no me pasa»).
+
+- **Zoom de la letra:** Ctrl + y Ctrl -, o Ctrl+rueda, de a 1 px entre 8 y 24;
+  Ctrl+0 vuelve a 11. Se recuerda (`letraTerminal`, en el documento `ui`). Vale
+  con el foco en el panel: ni la shell recibe la tecla ni se agranda la app.
+- **Bloques y marcos enteros:** Roboto Mono no trae █ ▛ │ ┌ y los ponía
+  Windows, con otra medida. Salen de `renderer/vendor/terminal-blocks`, la
+  fuente de NTX con más solape entre vecinos (`scripts/terminal-blocks.py`): a
+  11 px el de NTX dejaba costuras. El interlineado pasa de 1,25 a 1, como en
+  NTX: con aire entre renglones ningún dibujo se une. El cursor llena la celda.
+- **Fondos de 24 bits debajo del texto** (`bajarFondos`, de NTX): el fondo
+  negro de la mascota tapaba el solape del bloque de al lado.
+- **Pruebas:** en el humo, la fuente, que un █ cubra el renglón, el fondo y el
+  zoom entero; la escena `terminal-bloques` en las capturas.
+
 ## BlackCode 1.47.3 (2026-12-06): el original de una foto, para guardarla en el celu
 
 Fran: «poder abrir un visor de fotos en la app del celu que me dé la opción de

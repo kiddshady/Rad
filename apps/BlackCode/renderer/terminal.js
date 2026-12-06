@@ -19,6 +19,7 @@
 import { toast } from '/@core/toast.js';
 import { swapText, ms } from '/@core/motion.js';
 import { h, icono } from './piezas.js';
+import { letraTerminal, ponerLetraTerminal } from './datos.js';
 
 const pedir = (canal, ...args) => window.rad.invoke(canal, ...args);
 
@@ -58,7 +59,16 @@ if (!customElements.get('dm-estilo')) customElements.define('dm-estilo', Estilo)
 // El tamaño de la letra (Fran eligió 11, nov 2026): a 13 el panel, de 560 px
 // como mucho, daba unas 56 columnas y la tabla de un `ls` de PowerShell partía
 // los nombres letra por letra; a 11 entran unas 13 columnas más.
+// Es el de fábrica: el zoom (Ctrl + y -, Ctrl+rueda) lo cambia entre los
+// mismos topes que NTX, se recuerda, y Ctrl+0 vuelve acá.
 const TAMANO = 11;
+const TAMANO_MIN = 8;
+const TAMANO_MAX = 24;
+const enTopes = (px) => Math.min(TAMANO_MAX, Math.max(TAMANO_MIN, px));
+// Los bloques (█ ▛ ▜) y los marcos (│ ┌ ─): Roboto Mono no los trae, y los que
+// ponía Windows no llenan su celda (la mascota de Claude Code salía rayada).
+// Es la fuente de NTX; la @font-face, con su rango, está en blackcode.css.
+const BLOQUES = "'BlackCode Blocks'";
 const NOMBRES = { pwsh: 'PowerShell 7', powershell: 'Windows PowerShell 5.1', cmd: 'cmd', sh: 'sh' };
 
 // La paleta. Un tema de xterm son colores en un objeto, no CSS, así que se
@@ -100,6 +110,32 @@ function tema() {
   };
 }
 
+// Los fondos de celda, debajo de todo el texto (cellBackgrounds.ts de NTX).
+// xterm pinta cada tramo de un mismo estilo como un span, fondo y letra de una
+// vez: el fondo de un tramo tapa lo poquito que el bloque de al lado asoma a
+// propósito para que no quede una costura. La mascota de Claude Code lleva
+// fondo negro y le quedaba una raya vertical. A cada span con fondo de 24 bits
+// se le pasa el color a --dm-celda y lo pinta su ::before, en z -1. El
+// observador corre antes del pintado: no hay un cuadro con el fondo viejo. El
+// cursor queda afuera: su ::before es el bloque.
+function bajarFondos(filas) {
+  const bajar = (span) => {
+    const fondo = span.style.backgroundColor;
+    if (!fondo || span.classList.contains('xterm-cursor')) return;
+    span.style.setProperty('--dm-celda', fondo);
+    span.style.backgroundColor = '';
+    span.classList.add('dm-celda');
+  };
+  new MutationObserver((cambios) => {
+    for (const { addedNodes } of cambios) {
+      for (const nodo of addedNodes) {
+        if (nodo instanceof HTMLSpanElement) bajar(nodo);
+        else if (nodo instanceof HTMLElement) nodo.querySelectorAll('span').forEach(bajar);
+      }
+    }
+  }).observe(filas, { childList: true, subtree: true });
+}
+
 /**
  * Arma la terminal adentro de la vista de chat.
  *   escena   el contenedor de la conversación y el panel
@@ -113,6 +149,7 @@ export function montarTerminal({ escena, turnos, router, carpeta = () => '' }) {
   let fit = null;
   let viva = false;     // ¿hay una shell del otro lado?
   let cargando = null;
+  let letra = enTopes(letraTerminal() ?? TAMANO);
 
   // ---------- El panel ----------
   const boton = h('button', 'rad-iconbutton dm-term-boton', { type: 'button', 'data-accion': 'terminal', 'aria-label': 'Terminal', 'aria-pressed': 'false', 'data-rad-tip': 'Terminal', 'data-rad-tip-key': 'Ctrl+T', 'data-rad-tip-side': 'bottom' }, icono('terminal'));
@@ -172,15 +209,19 @@ export function montarTerminal({ escena, turnos, router, carpeta = () => '' }) {
     if (term) return Promise.resolve(term);
     cargando ??= (async () => {
       const [{ Terminal }, { FitAddon }] = await Promise.all([import('/vendor/xterm/xterm.mjs'), import('/vendor/xterm/addon-fit.mjs')]);
-      const familia = getComputedStyle(document.documentElement).getPropertyValue('--rad-font-mono').trim() || 'monospace';
-      // xterm mide el ancho de una celda al abrirse: la fuente tiene que estar
-      try { await document.fonts.load(`${TAMANO}px ${familia}`); } catch { /* mide con la que haya */ }
+      const mono = getComputedStyle(document.documentElement).getPropertyValue('--rad-font-mono').trim() || 'monospace';
+      const familia = `${BLOQUES}, ${mono}`;
+      // xterm mide el ancho de una celda al abrirse, y el de cada carácter la
+      // primera vez que lo ve (y se lo guarda): las fuentes tienen que estar
+      try { await Promise.all([document.fonts.load(`${TAMANO}px ${mono}`), document.fonts.load(`${TAMANO}px ${BLOQUES}`, '█')]); } catch { /* mide con la que haya */ }
       const nuevo = new Terminal({
         allowTransparency: true,
         theme: tema(),
         fontFamily: familia,
-        fontSize: TAMANO,
-        lineHeight: 1.25,
+        fontSize: letra,
+        // 1, como en NTX: los bloques y los marcos llenan la celda justa, y con
+        // más interlineado (era 1.25) queda una franja entre renglón y renglón.
+        lineHeight: 1,
         cursorStyle: 'block',
         cursorBlink: true,
         // el de fábrica (1000) se queda corto apenas corre algo que escupe
@@ -194,6 +235,7 @@ export function montarTerminal({ escena, turnos, router, carpeta = () => '' }) {
       fit = new FitAddon();
       nuevo.loadAddon(fit);
       nuevo.open(caja);
+      bajarFondos(caja.querySelector('.xterm-rows'));
       term = nuevo;
       // lo que se teclea va derecho a la shell; acá no se interpreta nada
       term.onData((d) => { pedir('term:input', d); });
@@ -225,6 +267,19 @@ export function montarTerminal({ escena, turnos, router, carpeta = () => '' }) {
     if (cols !== term.cols || d.rows !== term.rows) term.resize(cols, d.rows);
     if (viva) pedir('term:resize', { cols: term.cols, rows: term.rows });
   }
+
+  // El zoom de la letra, como en NTX: de a 1 px. Cambia la celda y no la caja,
+  // así que el observador no se entera: las columnas se recalculan acá.
+  function ponerLetra(px) {
+    const nueva = enTopes(px);
+    if (!term || nueva === letra) return;
+    letra = nueva;
+    ponerLetraTerminal(letra === TAMANO ? null : letra);
+    term.options.fontSize = letra;
+    ajustar();
+  }
+  // (el + sale con Shift o sin él según el teclado: los dos valen)
+  const ZOOM = { '+': () => letra + 1, '=': () => letra + 1, '-': () => letra - 1, _: () => letra - 1, 0: () => TAMANO };
 
   async function arrancar(canal = 'term:start') {
     // (abre en la carpeta del chat que se está viendo; reiniciarla la lleva ahí)
@@ -290,6 +345,21 @@ export function montarTerminal({ escena, turnos, router, carpeta = () => '' }) {
   boton.addEventListener('click', () => (abierto() ? cerrar() : abrir()));
   bCerrar.addEventListener('click', cerrar);
   bReiniciar.addEventListener('click', reiniciar);
+  // El zoom, con el foco en cualquier parte del panel. En captura: ni la shell
+  // lo recibe ni Chromium agranda la app entera.
+  panel.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || !Object.hasOwn(ZOOM, e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ponerLetra(ZOOM[e.key]());
+  }, true);
+  // (y Ctrl+rueda; en captura, o xterm además scrollea)
+  cuerpo.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey || !e.deltaY) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ponerLetra(letra + (e.deltaY < 0 ? 1 : -1));
+  }, { capture: true, passive: false });
   // Con el foco adentro de la shell, los atajos de la app no se disparan
   // (xterm frena lo que manda a la shell, pero eso no corta el burbujeo).
   panel.addEventListener('keydown', (e) => { if (!deSalida(e)) e.stopPropagation(); });

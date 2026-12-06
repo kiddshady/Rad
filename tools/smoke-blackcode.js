@@ -2870,7 +2870,7 @@ else {
       const conFoco = bloque.backgroundColor;
       if (bloque.backgroundColor !== blanco || !bloque.boxShadow.startsWith(blanco) || cs.color !== colorDe('--rad-surface-0')) fail('terminal: el cursor con foco es ' + bloque.backgroundColor + ' con aureola «' + bloque.boxShadow + '» y letra ' + cs.color + ', no el bloque blanco de la app (' + blanco + ') con aureola y la letra en el fondo');
       if (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.outlineStyle !== 'none') fail('terminal: la celda del cursor sigue pintada (' + cs.backgroundColor + ', contorno ' + cs.outlineStyle + '): el bloque es el ::before');
-      if (cr.width < 5 || Math.abs(alto / cr.height - 0.8) > 0.02) fail('terminal: el bloque del cursor mide ' + Math.round(cr.width) + '×' + Math.round(alto) + ' en una celda de ' + Math.round(cr.height) + ' de alto: tiene que ser el alto de la letra (80 %)');
+      if (cr.width < 5 || Math.abs(alto / cr.height - 1) > 0.02) fail('terminal: el bloque del cursor mide ' + Math.round(cr.width) + '×' + Math.round(alto) + ' en una celda de ' + Math.round(cr.height) + ' de alto: tiene que ser el de la celda entera');
       // Sin foco: el mismo bloque, apagado, en vez del contorno hueco de xterm.
       cursor.classList.remove('xterm-cursor-block');
       cursor.classList.add('xterm-cursor-outline');
@@ -2889,6 +2889,61 @@ else {
       const cabeza = term.querySelector('header');
       const textos = [cabeza.innerText, ...[...cabeza.querySelectorAll('[aria-label], [data-rad-tip]')].flatMap((n) => [n.getAttribute('aria-label') ?? '', n.getAttribute('data-rad-tip') ?? ''])];
       if (textos.some((t) => CASTELLANO.test(t)) || term.getAttribute('aria-label') !== 'Terminal') fail('terminal: quedó texto en castellano en su cabecera: ' + textos.join(' · '));
+    }
+
+    // Los bloques (la mascota de Claude Code salía rayada): salen de su fuente,
+    // miden una celda, el renglón no deja aire (interlineado 1), y un fondo de
+    // 24 bits se pinta debajo del texto (si no, deja una costura).
+    {
+      const filas = cuerpoT.querySelector('.xterm-rows');
+      const familia = getComputedStyle(filas).fontFamily;
+      const px = parseFloat(getComputedStyle(filas).fontSize);
+      if (px !== 11) fail('terminal: la letra arranca en ' + px + ' px, no en 11');
+      const cara = [...document.fonts].filter((f) => f.family.includes('BlackCode Blocks') && f.status === 'loaded');
+      if (!familia.includes('BlackCode Blocks') || !cara.length) fail('terminal: los bloques no salen de su fuente (' + familia + ', ' + cara.length + ' caras cargadas)');
+      const lienzo = document.createElement('canvas').getContext('2d');
+      lienzo.font = '100px ' + familia;
+      const bloque = lienzo.measureText('█'), w = lienzo.measureText('W');
+      if (Math.abs(bloque.width - w.width) > 0.5) fail('terminal: un █ mide ' + bloque.width + ' y una W ' + w.width);
+      const fila = filas.firstElementChild.getBoundingClientRect().height;
+      const cubre = (bloque.actualBoundingBoxAscent + bloque.actualBoundingBoxDescent) / 100 * px;
+      if (cubre < fila + 0.5) fail('terminal: un █ mide ' + cubre.toFixed(1) + ' px de alto y el renglón ' + fila + ': quedan rayas entre renglones');
+      await teclear('prompt $E[48;2;10;20;30mfondo$E[0m$G\r');
+      await until(() => renglones().some((t) => t.startsWith('fondo>')), 6000);
+      const conFondo = [...filas.querySelectorAll('span')].find((n) => n.textContent === 'fondo');
+      if (!conFondo || getComputedStyle(conFondo).backgroundColor !== 'rgba(0, 0, 0, 0)' || getComputedStyle(conFondo, '::before').backgroundColor !== 'rgb(10, 20, 30)') fail('terminal: un fondo de 24 bits no se pinta debajo del texto');
+      data.terminalBloques = 'un █ de ' + cubre.toFixed(1) + ' px en un renglón de ' + fila;
+
+      // El zoom de la letra, como en NTX: Ctrl + y -, Ctrl+rueda, Ctrl+0. Ni la
+      // shell ni la app reciben la tecla, y se recuerda.
+      const entrada = cuerpoT.querySelector('.xterm-helper-textarea');
+      const tam = () => parseFloat(getComputedStyle(filas).fontSize);
+      const datosT = await import('/datos.js');
+      const tecla = (k) => { const e = new KeyboardEvent('keydown', { key: k, ctrlKey: true, bubbles: true, cancelable: true }); entrada.dispatchEvent(e); return e.defaultPrevented; };
+      let afuera = 0;
+      const contar = () => { afuera++; };
+      document.addEventListener('keydown', contar);
+      const antes = filas.childElementCount;
+      const frenada = tecla('+') && tecla('+') && tecla('+');
+      await until(() => tam() === 14, 2000);
+      await sleep(120);
+      if (!frenada || tam() !== 14 || datosT.letraTerminal() !== 14) fail('terminal: tres Ctrl++ dejaron la letra en ' + tam() + ' px (guardado: ' + datosT.letraTerminal() + ', frenada: ' + frenada + ')');
+      const pantallaR = cuerpoT.querySelector('.xterm-screen').getBoundingClientRect();
+      if (filas.childElementCount >= antes || pantallaR.height > cuerpoT.clientHeight + 1 || pantallaR.width > cuerpoT.clientWidth + 1) fail('terminal: con la letra más grande no se reajustó a su caja (' + antes + ' → ' + filas.childElementCount + ' renglones)');
+      const rueda = new WheelEvent('wheel', { deltaY: 100, ctrlKey: true, bubbles: true, cancelable: true });
+      cuerpoT.querySelector('.xterm-screen').dispatchEvent(rueda);
+      await until(() => tam() === 13, 2000);
+      if (tam() !== 13 || !rueda.defaultPrevented) fail('terminal: Ctrl+rueda dejó la letra en ' + tam() + ' px');
+      for (let i = 0; i < 30; i++) tecla('-');
+      await until(() => tam() === 8, 2000);
+      if (tam() !== 8) fail('terminal: el tope de abajo del zoom es 8 px y quedó en ' + tam());
+      tecla('0');
+      await until(() => tam() === 11, 2000);
+      await sleep(120);
+      if (tam() !== 11 || datosT.letraTerminal() !== null || filas.childElementCount !== antes) fail('terminal: Ctrl+0 no volvió a 11 px (' + tam() + ', ' + filas.childElementCount + ' renglones de ' + antes + ')');
+      document.removeEventListener('keydown', contar);
+      if (afuera) fail('terminal: el zoom dejó pasar ' + afuera + ' teclas a la app');
+      data.terminalZoom = '11 → 14 → 13 con la rueda → 8 (tope) → 11 con Ctrl+0';
     }
 
     // Con el foco adentro, las teclas son de la shell: no llegan a la app. Las

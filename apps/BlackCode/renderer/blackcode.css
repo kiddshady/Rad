@@ -9,6 +9,26 @@
    Registrada para que se pueda fundir: el pulgar es un pseudo-elemento y no
    acepta transiciones propias, pero sí toma el valor andando de su dueño. */
 @property --dm-pulgar { syntax: '<percentage>'; inherits: true; initial-value: 100%; }
+/* Los bloques y los marcos de la terminal, a la medida de la celda de Roboto
+   Mono (terminal.js, BLOQUES). Sin las tramas ░▒▓, que no los trae. Familia
+   aparte y con rango: el texto sigue saliendo de la mono de la app. La cara
+   cubre todos los pesos, para que Chromium no invente una negrita. */
+@font-face {
+  font-family: 'BlackCode Blocks';
+  src: url('vendor/terminal-blocks/blocks.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+  unicode-range: U+2500-2590, U+2594-259F;
+}
+@font-face {
+  font-family: 'BlackCode Blocks';
+  src: url('vendor/terminal-blocks/blocks.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: block;
+  unicode-range: U+2500-2590, U+2594-259F;
+}
 @layer app {
   /* ---------- La letra ----------
      Elegida por Fran en el typo lab (26/11/2026) junto con Inter (va en
@@ -1752,16 +1772,24 @@
   .dm-term-cuerpo .xterm-viewport::-webkit-scrollbar { display: none; }
   /* Lo marcado en la terminal se copia con Ctrl+C: es selección de xterm, no del documento. */
   .dm-term-cuerpo .xterm-rows { user-select: none; }
+  /* Los fondos de celda, debajo de todo el texto (ver bajarFondos en
+     terminal.js). Se aísla la pantalla y no las filas: la selección de xterm
+     vive en z 1 y 2, y adentro de las filas quedaría tapando la letra. */
+  .dm-term-cuerpo .xterm-screen { isolation: isolate; }
+  .dm-term-cuerpo .xterm-rows .dm-celda { position: relative; }
+  .dm-term-cuerpo .xterm-rows .dm-celda::before { content: ''; position: absolute; inset: 0; z-index: -1; background-color: var(--dm-celda); }
+  /* La última letra de un renglón lleno se puede pasar hasta 2 px de su div,
+     que recorta (según el tamaño de letra, y ahora hay zoom). El recorte es en
+     el borde del relleno: una letra de relleno le da lugar sin mover nada. */
+  .dm-term-cuerpo .xterm-rows > div { box-sizing: content-box; padding-right: 1ch; }
   /* El cursor, como el de NTX (Fran, 1.8.1; ver .xterm-cursor-block en
      S:\tools\NTX\src\renderer\src\styles\base.css): con foco, un bloque con
      aureola, que parpadea apagando el bloque y la aureola juntos; sin foco, el
      mismo bloque apagado (no el contorno hueco de xterm), que dice «esta shell
      está viva, pero no es acá donde escribís».
-     El tamaño: xterm le da a cada celda el alto entero del renglón, y acá el
-     renglón es 1,25 veces la letra (NTX va a 1). Para que el bloque sea el de
-     NTX sin apretar el interlineado de la terminal, el bloque no es la celda:
-     es un ::before del alto de la letra, centrado (10 % arriba y abajo =
-     1 / 1,25). La letra queda encima (`isolation` + z-index -1).
+     El bloque es un ::before del alto de la celda, que es el de la letra (el
+     interlineado es 1, como en NTX). La letra queda encima (`isolation` +
+     z-index -1).
      xterm escribe sus reglas sin capa, y le ganan a las de esta: lo que pisa
      las suyas (el fondo y el contorno de la celda) va con !important. La
      letra la sigue manejando xterm: oscura sobre el bloque y clara en la
@@ -1777,7 +1805,7 @@
   .dm-term-cuerpo .xterm-rows .xterm-cursor.xterm-cursor-outline::before {
     content: '';
     position: absolute;
-    inset: 10% 0;
+    inset: 0;
     z-index: -1;
     background-color: var(--rad-text-1);
     box-shadow: 0 0 7px var(--rad-text-1);

@@ -10,6 +10,7 @@ and under which license.
 | KaTeX fonts | `renderer/vendor/katex/fonts/` | OFL-1.1 — © Khan Academy and other contributors |
 | [Inter](https://github.com/rsms/inter) | `@rad/fonts` | OFL-1.1 — © The Inter Project Authors |
 | [Roboto Mono](https://github.com/googlefonts/RobotoMono) | `@rad/fonts` | OFL-1.1 — © The Roboto Mono Project Authors |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | `renderer/vendor/terminal-blocks/` (block elements and box drawing only), modified | OFL-1.1 — © The JetBrains Mono Project Authors |
 | [xterm.js](https://xtermjs.org) | `renderer/vendor/xterm/` (module, fit addon, stylesheet), modified | MIT — © The xterm.js authors, © Christopher Jeffrey |
 | [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk) | `node_modules/@modelcontextprotocol/sdk` and its dependencies | MIT — © Anthropic, PBC |
 | [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) | `node_modules/@noble/ciphers` | MIT — © 2022 Paul Miller |
@@ -32,6 +33,11 @@ it fills by hand became `<dm-estilo>` elements, and the one place that set a
 `style` attribute now uses `style.setProperty`. The versions are in
 `renderer/vendor/xterm/VERSION` and the license text in
 `renderer/vendor/xterm/LICENSE`.
+
+`renderer/vendor/terminal-blocks/blocks.woff2` holds the block elements and box
+drawing characters of JetBrains Mono, stretched to Roboto Mono's cell and
+renamed. `scripts/terminal-blocks.py` generates it; the license text is in
+`renderer/vendor/terminal-blocks/OFL.txt`.
 
 Electron, Chromium and their third-party components ship their own notices
 inside the installer as `LICENSE.electron.txt` and `LICENSES.chromium.html`.

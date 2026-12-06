@@ -228,6 +228,11 @@ export const pestanaAjustes = () => (typeof ui.get().ajustes === 'string' ? ui.g
 export function ponerPestanaAjustes(id) {
   if (ui.get().ajustes !== id) ui.patch({ ajustes: String(id) });
 }
+/** El tamaño de letra de la terminal, si se cambió con el zoom (null: el de fábrica). */
+export const letraTerminal = () => (Number.isFinite(ui.get().letraTerminal) ? ui.get().letraTerminal : null);
+export function ponerLetraTerminal(px) {
+  if (letraTerminal() !== px) ui.patch({ letraTerminal: px });
+}
 /** El grupo «Channels» de la lista de chats, ¿está desplegado? (se recuerda) */
 export const canalesAbiertos = () => ui.get().canales !== false;
 export function ponerCanalesAbiertos(si) {
