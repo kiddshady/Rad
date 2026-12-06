@@ -23,7 +23,11 @@
 //     «llego pero la clave no sirve»;
 //   - sin clave la API está CERRADA, y el puente viene apagado de fábrica;
 //   - escucha en 0.0.0.0 para que llegue el celu por la malla de Tailscale: va
-//     detrás de Tailscale, nunca de un port-forward. No habla TLS.
+//     detrás de Tailscale, nunca de un port-forward. No habla TLS. Y le contesta
+//     SOLO a la malla (100.64.0.0/10, fd7a:115c:a1e0::/48) y a la misma PC: por
+//     la IP del Wi-Fi la clave viajaría en claro, y cualquiera en esa red podría
+//     probar claves (auditoría del 05/12/2026). El celu, además, no la manda
+//     a una dirección que no sea de la malla (Puente.kt).
 //
 // Lo que guarda: `movil` { activo, puerto } (lo ve la interfaz) y `_movil_llave`
 // { blob } con la clave cifrada (safeStorage). La interfaz nunca ve la clave:
@@ -50,6 +54,18 @@ const DOC_LLAVE = '_movil_llave';
 
 class Fallo extends Error {
   constructor(status, message) { super(message); this.status = status; }
+}
+
+/** ¿Esta IP de origen es de Tailscale o de la misma PC? (Node da las IPv4 como ::ffff:a.b.c.d) */
+function deLaMalla(ip) {
+  const x = String(ip ?? '').toLowerCase().replace(/^::ffff:/, '');
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(x);
+  if (v4) {
+    const a = Number(v4[1]);
+    const b = Number(v4[2]);
+    return a === 127 || (a === 100 && b >= 64 && b < 128);
+  }
+  return x === '::1' || x.startsWith('fd7a:115c:a1e0:');
 }
 
 /**
@@ -324,6 +340,8 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS, copi
   });
 
   async function atender(req, res) {
+    // (antes que nada, ni la ruta: por fuera de la malla no se contesta)
+    if (!deLaMalla(req.socket?.remoteAddress)) throw new Fallo(403, 'This bridge only answers over Tailscale. Connect the phone with the PC’s Tailscale name or its 100.x address.');
     const u = new URL(req.url ?? '/', 'http://x');
     const camino = u.pathname.replace(/\/+$/, '') || '/';
     const metodo = (req.method ?? 'GET').toUpperCase();
@@ -387,4 +405,4 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS, copi
   return { aplicar, parar, estado };
 }
 
-module.exports = { crear, PUERTO };
+module.exports = { crear, PUERTO, deLaMalla };

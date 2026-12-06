@@ -191,7 +191,7 @@ ok('confirmar pasa el callId, y solo un true es true', conf.que === 'confirmar' 
   const rend = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'renderer', 'movil.js'), 'utf8');
   ok('la interfaz rechaza un permiso sin callId (una app del celu vieja) o de otra tarjeta', rend.includes("'Update BlackCode Mobile to answer permissions from the phone.'") && rend.includes("'That permission was already answered. Look at the chat again.'"));
   const apk = path.join(ROOT, '..', 'BlackCodeMobile', 'app', 'src', 'main', 'assets', 'app', 'movil.js');
-  if (fs.existsSync(apk)) ok('la app del celu manda el callId de la tarjeta que mostró', /const \{ callId \} = hilo\.confirmacion;/.test(fs.readFileSync(apk, 'utf8')) && fs.readFileSync(apk, 'utf8').includes('{ callId, permitir: si }'));
+  if (fs.existsSync(apk)) ok('la app del celu manda el callId de la tarjeta que mostró', /const \{ callId \} = hilo\.confirmacion;/.test(fs.readFileSync(apk, 'utf8')) && /\{ callId, permitir: si(, confiar)? \}/.test(fs.readFileSync(apk, 'utf8')));
 }
 const colgada = await pedir('POST', '/api/chats/c1/stop', { clave });
 ok('si la interfaz no contesta, 503 (y no se cuelga)', colgada.status === 503, colgada.texto);
@@ -379,6 +379,17 @@ estado = await invocar('movil:poner', { activo: false });
 ok('al apagarlo deja de escuchar', estado.escuchando === false && (await pedir('GET', '/api/ping')).status === 0);
 ok('apagarlo no borra la clave', estado.conLlave === true);
 
+// ---------- Solo por la malla ----------
+// (auditoría del 05/12/2026: por la IP del Wi-Fi la clave viajaría en claro)
+{
+  const si = ['127.0.0.1', '::ffff:127.0.0.1', '::1', '100.64.0.1', '::ffff:100.101.2.3', '100.127.255.255', 'fd7a:115c:a1e0:ab12::1'];
+  const no = ['192.168.0.10', '::ffff:192.168.1.5', '10.0.0.2', '172.16.3.4', '100.63.9.9', '100.128.0.1', 'fe80::1', '2800:810::1', '', undefined];
+  ok('le contesta a Tailscale y a la misma PC', si.every((ip) => movil.deLaMalla(ip)), si.filter((ip) => !movil.deLaMalla(ip)).join(', '));
+  ok('no le contesta a la red local ni a otras', no.every((ip) => !movil.deLaMalla(ip)), no.filter((ip) => movil.deLaMalla(ip)).join(', '));
+  const src = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'main', 'movil.cjs'), 'utf8');
+  ok('lo mira antes que la ruta y la clave', /async function atender\(req, res\) \{[^}]*?deLaMalla\(req\.socket\?\.remoteAddress\)/.test(src));
+}
+
 // ---------- El cableado ----------
 const main = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'main.cjs'), 'utf8');
 ok('main.cjs crea el puente y lo aplica al arrancar', main.includes("require('./main/movil.cjs').crear(rad)") && main.includes('movil.aplicar();'));
@@ -393,5 +404,5 @@ if (failures.length) {
   for (const f of failures) console.log('  ' + f);
   process.exit(1);
 }
-console.log(`test-blackcode-movil: ok (${hechas} comprobaciones: apagado de fábrica, la clave al prender y cifrada, ping abierto y lo demás con clave, la clave nunca en la interfaz, los pedidos por la interfaz y sus errores, una interfaz colgada, borrar un chat, canvases, tareas, notas, agentes, memoria y skills (y que un dato llamado id no pise el pedido), las imágenes y la carpeta de la app, el canal de eventos y la clave nueva, apagarlo, y el cableado)`);
+console.log(`test-blackcode-movil: ok (${hechas} comprobaciones: apagado de fábrica, la clave al prender y cifrada, ping abierto y lo demás con clave, la clave nunca en la interfaz, los pedidos por la interfaz y sus errores, una interfaz colgada, borrar un chat, canvases, tareas, notas, agentes, memoria y skills (y que un dato llamado id no pise el pedido), las imágenes y la carpeta de la app, el canal de eventos y la clave nueva, apagarlo, solo por la malla, y el cableado)`);
 process.exit(0);

@@ -20,7 +20,7 @@ import { wireControls, setFieldError } from '/@core/controls.js';
 import { wireScroll } from '/@core/scroll.js';
 import { toast } from '/@core/toast.js';
 import { h, icono } from './piezas.js';
-import { vistaDe } from './tools.js';
+import { vistaDe } from './vista-permiso.js';
 
 const pedir = (canal, ...args) => window.rad.invoke(canal, ...args);
 const VACIO = '_vacio';

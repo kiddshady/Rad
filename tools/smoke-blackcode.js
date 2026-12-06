@@ -1254,6 +1254,7 @@ else {
   // Contesta cada tarjeta que aparezca hasta que pase `listo`: la tilda
   // («Don’t ask again for X in this chat») y la aprueba. Devuelve, en orden,
   // las tools que preguntaron.
+  let celuVio = null; // la tarjeta de fs_edit según el puente del celu
   const aprobandoTodo = async (listo, ms) => {
     const preguntaron = [];
     const vistas = new Set();
@@ -1263,6 +1264,14 @@ else {
       if (p && !vistas.has(p.dataset.permiso)) {
         vistas.add(p.dataset.permiso);
         preguntaron.push(/Allow (\S+)\?/.exec(p.textContent)?.[1] ?? '?');
+        // La misma tarjeta, como la ve el celu (auditoría del 05/12/2026, punto
+        // 3): con la vista previa (el diff de fs_edit) y si vale «Don't ask again».
+        if (preguntaron.at(-1) === 'fs_edit' && !celuVio) {
+          const datosP = await import('/datos.js');
+          const { atender } = await import('/movil.js');
+          const r = await atender({ que: 'chat', chat: datosP.chatActual()?.id });
+          celuVio = r?.datos?.confirmacion ?? { fallo: r };
+        }
         p.querySelector('.rad-check input')?.click();
         primary()?.click();
         await closed();
@@ -1289,6 +1298,8 @@ else {
   {
     const preguntaron = await aprobandoTodo(() => ultimo()?.dataset.estado === 'ok' && msgs().length === 10, 30000);
     if (preguntaron.join() !== 'fs_read,fs_edit,shell_exec,code_search') fail('«no preguntar más» por tool: preguntaron ' + preguntaron.join(', ') + ' (tenían que preguntar las cuatro, una vez cada una)');
+    const renglones = (celuVio?.vista?.hunks ?? []).flatMap((t) => t.lines ?? []);
+    if (celuVio?.name !== 'fs_edit' || celuVio.vista?.mode !== 'diff' || !renglones.some((l) => l.t === '-' && l.s.includes('two')) || !renglones.some((l) => l.t === '+' && l.s.includes('2')) || celuVio.sinConfiar !== false) fail('celu: la tarjeta de permiso no le llega con el diff y «Don’t ask again»: ' + JSON.stringify(celuVio)?.slice(0, 300));
   }
   if (cuenta() !== '4 tools · 4 done') fail(`con cuatro llamadas en dos rondas el contador dice «${cuenta()}»`);
   if (!fila('code_search')?.querySelector('.dm-tool-pre').textContent.includes('note.txt')) fail(`code_search no encontró el archivo: ${fila('code_search')?.querySelector('.dm-tool-pre').textContent.slice(0, 120)}`);

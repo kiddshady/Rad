@@ -47,7 +47,31 @@ function tarjeta(chatId) {
   if (!c) return null;
   let args = '';
   try { args = JSON.stringify(c.args ?? {}, null, 1); } catch { /* algo circular: no se muestra */ }
-  return { callId: c.callId, name: c.name, label: c.label ?? '', args: args.length > ARGS_MAX ? `${args.slice(0, ARGS_MAX)}…` : args, sub: c.sub ?? null };
+  return {
+    callId: c.callId, name: c.name, label: c.label ?? '', args: args.length > ARGS_MAX ? `${args.slice(0, ARGS_MAX)}…` : args, sub: c.sub ?? null,
+    // Lo mismo que ve la tarjeta de la PC (auditoría del 05/12/2026, punto 3):
+    // qué va a cambiar (el diff, o la frase), si se puede «Don't ask again» y
+    // la alarma de credenciales. El celu lo dibuja con vista-permiso.js, el de acá.
+    vista: vistaAlCelu(c.vista), sinConfiar: c.sinConfiar === true, ...(c.sensible ? { sensible: c.sensible } : {}),
+  };
+}
+
+const RENGLONES_MAX = 400; // de un diff, lo que viaja al celu (la PC ya corta los muy grandes)
+/** La vista previa de un permiso, con un tope de renglones: un diff enorme no viaja entero por la malla. */
+function vistaAlCelu(v) {
+  if (!v || typeof v !== 'object') return null;
+  if (!Array.isArray(v.hunks)) return v;
+  let quedan = RENGLONES_MAX;
+  let cortados = 0;
+  const hunks = [];
+  for (const t of v.hunks) {
+    const lines = Array.isArray(t?.lines) ? t.lines : [];
+    if (quedan <= 0) { cortados += lines.filter((l) => l.t !== ' ').length; continue; }
+    hunks.push({ ...t, lines: lines.slice(0, quedan) });
+    cortados += lines.slice(quedan).filter((l) => l.t !== ' ').length;
+    quedan -= lines.length;
+  }
+  return { ...v, hunks, ...(cortados ? { truncated: (Number(v.truncated) || 0) + cortados } : {}) };
 }
 
 const nombreDe = (id) => datos.agente(id)?.nombre ?? '';

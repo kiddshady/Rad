@@ -1,5 +1,30 @@
 # Changelog
 
+## BlackCode 1.47.2 (2026-12-06): el puente solo por Tailscale y la tarjeta de permiso entera en el celu
+
+Los puntos 3 y 5 de la auditoría de BlackCode Mobile del 05/12/2026 (Fran:
+«arreglá todísimo»). El celu los usa desde BlackCodeMobile del mismo día; uno
+más viejo sigue andando como antes.
+
+- **El puente le contesta solo a Tailscale:** sigue escuchando en 0.0.0.0 (así
+  llega por la malla), pero un pedido que no viene de 100.64.0.0/10,
+  fd7a:115c:a1e0::/48 o de la misma PC recibe un 403 antes de mirar la ruta o
+  la clave. Por la IP del Wi-Fi la clave viajaba en claro, y cualquiera en esa
+  red podía probar claves. El celu, por su lado, ya no manda la clave a una
+  dirección que no sea de la malla (salvo https).
+- **La tarjeta de permiso del celu, como la de la PC:** el puente le manda la
+  vista previa (el diff de un archivo, o la frase de qué va a pasar), si vale
+  «Don't ask again» (`sinConfiar`) y la alarma de credenciales (`sensible`).
+  Un diff viaja con un tope de 400 renglones. La vista previa se dibuja con
+  `renderer/vista-permiso.js`, que sale de `tools.js` para que el celu use el
+  mismo archivo (lo trae en cada build, como `piezas.js`).
+- **Memory cambia de agente sin rebote** (36c5d14, de otra sesión): la lista
+  del agente nuevo nace entera en vez de relevar fila por fila, el alto de la
+  tarjeta desliza junto con el color y el relevo pasa de ~830 a ~360 ms.
+- **Pruebas:** en test-blackcode-movil, qué IPs atiende el puente y que lo mire
+  antes que la ruta y la clave; en el humo, que la tarjeta de `fs_edit` le
+  llegue al celu con el diff y con «Don't ask again».
+
 ## BlackCode 1.47.1 (2026-12-05): el celu al día con OpenRouter y Channels
 
 Salido de la auditoría de BlackCode Mobile del 05/12/2026 (Fran eligió los
