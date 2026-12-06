@@ -56,6 +56,16 @@ class Fallo extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+/** El tipo de una imagen por sus primeros bytes (PNG, JPEG, GIF o WebP); null si no es ninguna. */
+function tipoImagen(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf.toString('latin1', 1, 4) === 'PNG') return 'image/png';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.toString('latin1', 0, 4) === 'GIF8') return 'image/gif';
+  if (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
 /** ¿Esta IP de origen es de Tailscale o de la misma PC? (Node da las IPv4 como ::ffff:a.b.c.d) */
 function deLaMalla(ip) {
   const x = String(ip ?? '').toLowerCase().replace(/^::ffff:/, '');
@@ -321,6 +331,14 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS, copi
       buf = await fs.promises.readFile(abs).catch(() => null);
     }
     if (!buf) throw new Fallo(404, 'no such image');
+    // ?original=1: los bytes tal cual (el visor del celu la guarda en la galería
+    // así, sin achicarla ni pasarla a JPEG). Lo que no se reconoce como imagen
+    // sigue por el camino de siempre, que lo rechaza.
+    const tipo = q.get('original') === '1' ? tipoImagen(buf) : null;
+    if (tipo) {
+      res.writeHead(200, { 'Content-Type': tipo, 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=86400' });
+      return res.end(buf);
+    }
     const max = Number(q.get('max')) || MINIATURA;
     let img = nativeImage.createFromBuffer(buf);
     if (img.isEmpty()) throw new Fallo(415, 'not an image');
@@ -405,4 +423,4 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS, copi
   return { aplicar, parar, estado };
 }
 
-module.exports = { crear, PUERTO, deLaMalla };
+module.exports = { crear, PUERTO, deLaMalla, tipoImagen };

@@ -1,5 +1,20 @@
 # Changelog
 
+## BlackCode 1.47.3 (2026-12-06): el original de una foto, para guardarla en el celu
+
+Fran: «poder abrir un visor de fotos en la app del celu que me dé la opción de
+descargar la imagen». El visor y el guardado están en BlackCodeMobile (83caf57);
+la PC solo pone el original.
+
+- **`GET /api/image/...?original=1`:** el puente manda los bytes tal cual, con
+  su tipo (PNG, JPEG, GIF o WebP, reconocido por los primeros bytes), sin
+  achicarla ni pasarla a JPEG. Lo que no se reconoce sigue por el camino de
+  siempre. Una PC anterior ignora el parámetro, y el celu pide `max=8192`, así
+  que igual recibe la foto entera, en JPEG.
+- **Pruebas:** en test-blackcode-movil, el original de una foto del chat y de
+  una generada, que no salte la carpeta de la app y `tipoImagen` con cada tipo
+  y con lo que no es imagen.
+
 ## BlackCode 1.47.2 (2026-12-06): el puente solo por Tailscale y la tarjeta de permiso entera en el celu
 
 Los puntos 3 y 5 de la auditoría de BlackCode Mobile del 05/12/2026 (Fran:

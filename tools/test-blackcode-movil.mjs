@@ -325,6 +325,21 @@ ok('una generada sale de su archivo', arch.status === 200 && arch.texto.startsWi
 fs.writeFileSync(path.join(tmp, 'secreto.png'), Buffer.from(PNG_1x1, 'base64'));
 ok('un archivo fuera de la carpeta de la app no sale', (await pedir('GET', '/api/image/c1/afuera/0', { clave })).status === 403);
 ok('una imagen que no existe da 404', (await pedir('GET', '/api/image/c1/ninguna/0', { clave })).status === 404);
+// ?original=1 (el visor del celu la guarda en la galería): los bytes tal cual, con su tipo
+{
+  const antes = achicados.length;
+  const orig = await pedir('GET', '/api/image/c1/data/0?max=8192&original=1', { clave });
+  ok('el original sale tal cual, sin achicar ni pasar a JPEG', orig.status === 200 && orig.tipo === 'image/png' && orig.texto.includes('IHDR') && achicados.length === antes, `${orig.status} ${orig.tipo} ${orig.texto.slice(0, 20)}`);
+  const origArch = await pedir('GET', '/api/image/c1/archivo/0?original=1', { clave });
+  ok('el original de una generada sale de su archivo', origArch.status === 200 && origArch.tipo === 'image/png', `${origArch.status} ${origArch.tipo}`);
+  ok('el original no salta la carpeta de la app', (await pedir('GET', '/api/image/c1/afuera/0?original=1', { clave })).status === 403);
+  const t = movil.tipoImagen;
+  const b = (s) => Buffer.from(s, 'latin1');
+  ok('reconoce PNG, JPEG, GIF y WebP por sus bytes',
+    t(Buffer.from(PNG_1x1, 'base64')) === 'image/png' && t(b('\xff\xd8\xff\xe0aaaaaaaa')) === 'image/jpeg'
+    && t(b('GIF89aaaaaaaa')) === 'image/gif' && t(b('RIFF\0\0\0\0WEBPVP8 ')) === 'image/webp');
+  ok('lo demás no es una imagen', t(b('<svg xmlns="x"/>')) === null && t(b('RIFF\0\0\0\0WAVEfmt ')) === null && t(b('\x89PN')) === null && t(null) === null);
+}
 
 // ---------- El canal de eventos ----------
 const recibido = [];
