@@ -16,7 +16,8 @@
 // conversación), y viaja al proveedor de ese agente con cada mensaje.
 //
 // Al cambiar de agente, lo de adentro de las tarjetas se funde por color (no
-// por opacity, que pierde ClearType), cambia y vuelve: en orden, nunca de golpe.
+// por opacity, que pierde ClearType), cambia, la tarjeta de la lista desliza
+// hasta su alto nuevo y lo de adentro vuelve: en orden, nunca de golpe.
 //
 // El único que escribe la memoria es el proceso principal. La lista se cambia
 // de a una entrada, así que no hay nada que pisar. El texto de «About you» sí
@@ -26,7 +27,7 @@
 
 import { openModal, confirm } from '/@core/modal.js';
 import { reconcile } from '/@core/list.js';
-import { swapText, ms } from '/@core/motion.js';
+import { swapText, ms, token, SAFETY_MS } from '/@core/motion.js';
 import { onFlush } from '/@core/store.js';
 import { wireControls, setFieldError, createSelect } from '/@core/controls.js';
 import { toast } from '/@core/toast.js';
@@ -46,6 +47,15 @@ export function montarMemoria(el) {
   // de qué agente es lo que se ve (arranca en el del chat)
   let agente = datos.agenteActual()?.id ?? '';
   const nombreDe = (id) => datos.agente(id)?.nombre ?? 'this agent';
+  // Mientras se cambia de agente, lo de adentro no se ve: los textos de las
+  // celdas .rad-swap se escriben en seco y vuelven con el color (ver `cargar`).
+  let seco = false;
+  const poner = (celda, texto) => {
+    if (!seco) { swapText(celda, texto); return; }
+    const s = document.createElement('span');
+    s.textContent = texto;
+    celda.replaceChildren(s);
+  };
 
   // ---------- About you ----------
   const area = h('textarea', 'rad-input dm-memoria-core', { rows: '6', spellcheck: 'false', 'aria-label': 'About you', 'data-campo': 'core', placeholder: 'Who you are, what you work on, how you want to be answered.' });
@@ -60,7 +70,7 @@ export function montarMemoria(el) {
   const sucio = () => area.value !== base;
   function ponerCuentaCore() {
     const n = area.value.length;
-    swapText(cuentaCore, `${n} of ${estado.topes.core} characters · about ${tokens(n)} tokens`);
+    poner(cuentaCore, `${n} of ${estado.topes.core} characters · about ${tokens(n)} tokens`);
     tarjetaCore.toggleAttribute('data-pasado', n > estado.topes.core);
   }
   /** Guarda el texto. Va a la fila: dos guardados seguidos no se pisan. */
@@ -101,7 +111,7 @@ export function montarMemoria(el) {
   // ---------- La lista ----------
   const buscar = h('input', 'rad-input', { type: 'search', placeholder: 'Search', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search memory', 'data-campo': 'buscar' });
   const nueva = h('button', 'rad-button', { type: 'button', 'data-accion': 'memoria-nueva' }, icono('mas'), 'Add');
-  const lista = h('div', 'dm-memoria-lista', { role: 'list' });
+  let lista = h('div', 'dm-memoria-lista', { role: 'list' });
   const cuentaLista = h('span', 'dm-memoria-cuenta rad-mono rad-swap');
   const aviso = h('div', 'dm-memoria-aviso', {}, h('div', 'dm-memoria-aviso-in', {},
     h('p', 'dm-estado', { role: 'status', 'data-tono': 'warning' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), h('span', 'dm-estado-texto rad-swap'))));
@@ -194,9 +204,9 @@ export function montarMemoria(el) {
     const hueco = estado.entradas.length ? 'Nothing matches.' : `Nothing remembered yet. With Memory turned on, ${nombreDe(agente)} notes things as you chat, or add one yourself.`;
     reconcile(lista, visibles.length ? visibles : [{ id: VACIO, texto: hueco }], { key: (e) => e.id, create: fila, update: ponerFila });
     const n = estado.entradas.length;
-    swapText(cuentaLista, `${n} ${n === 1 ? 'entry' : 'entries'} · ${estado.enContexto.usado} of ${estado.topes.lista} characters in context · about ${tokens(estado.enContexto.usado)} tokens`);
+    poner(cuentaLista, `${n} ${n === 1 ? 'entry' : 'entries'} · ${estado.enContexto.usado} of ${estado.topes.lista} characters in context · about ${tokens(estado.enContexto.usado)} tokens`);
     const fuera = estado.enContexto.fuera;
-    if (fuera) swapText(aviso.querySelector('.dm-estado-texto'), `The ${fuera} oldest ${fuera === 1 ? 'entry no longer fits' : 'entries no longer fit'} in context: the agent only finds ${fuera === 1 ? 'it' : 'them'} by searching. Delete what is out of date to make room.`);
+    if (fuera) poner(aviso.querySelector('.dm-estado-texto'), `The ${fuera} oldest ${fuera === 1 ? 'entry no longer fits' : 'entries no longer fit'} in context: the agent only finds ${fuera === 1 ? 'it' : 'them'} by searching. Delete what is out of date to make room.`);
     aviso.toggleAttribute('data-abierto', fuera > 0);
   }
   buscar.addEventListener('input', pintarLista);
@@ -207,20 +217,30 @@ export function montarMemoria(el) {
   /** Trae la memoria del agente que se ve. `nuevo`: es la de otro agente que
    *  la que había, así que el texto fijo se reemplaza aunque estuviera sucio
    *  (lo pendiente del anterior ya se guardó: ver `elegir`). */
-  async function cargar({ nuevo = false } = {}) {
+  async function cargar({ nuevo = false, traido } = {}) {
     const n = ++pedidoN;
     const de = agente;
-    const llego = de ? await pedir('memoria:leer', { agente: de }).catch(() => null) : null;
+    const llego = traido !== undefined ? traido : de ? await pedir('memoria:leer', { agente: de }).catch(() => null) : null;
     if (n !== pedidoN || de !== agente) return;
     estado = llego ?? { ...estado, core: '', entradas: [], enContexto: { usado: 0, fuera: 0 } };
     // el Core que llega es el guardado: si el usuario no tiene nada a medio
     // escribir, se muestra; si lo tiene, su texto queda y la base no se mueve
     // (el próximo guardado conserva lo que haya entrado)
     if (nuevo || !sucio()) { base = estado.core; area.value = estado.core; }
-    if (nuevo) swapText(guardado, '');
-    swapText(tituloLista, `What ${nombreDe(agente)} remembers`);
+    // La memoria de otro agente llega cuando lo de adentro ya no se ve (ver
+    // `elegir`): los textos se escriben en seco y vuelven con el color, todos
+    // juntos. Con relevo, el título y las cuentas entraban por su cuenta,
+    // más tarde que el resto. Y la lista nace entera en una lista limpia: con
+    // reconcile, las filas viejas salían esfumándose y, como el color volvía
+    // a la vez, reaparecían colgando debajo de la tarjeta ya achicada (Fran,
+    // 06/12/2026: «se ve como un rebote»).
+    seco = nuevo;
+    if (nuevo) { const limpia = lista.cloneNode(false); lista.replaceWith(limpia); lista = limpia; }
+    if (nuevo) poner(guardado, '');
+    poner(tituloLista, `What ${nombreDe(agente)} remembers`);
     ponerCuentaCore();
     pintarLista();
+    seco = false;
   }
   window.rad.on('memoria:evento', (ev) => { if (!ev?.agente || ev.agente === agente) cargar(); });
 
@@ -229,24 +249,61 @@ export function montarMemoria(el) {
   const huecoAgente = h('div', 'dm-memoria-agente');
   let select = null;
   let turno = 0;
-  /** Cambia de agente: guarda lo pendiente del que se va, funde lo de adentro,
-   *  trae el otro y lo hace volver. */
+  let alto = null;
+  /** La tarjeta de la lista va de un alto al otro (la otra memoria tiene
+   *  otra cantidad de recuerdos): sin esto se achicaba o crecía de un cuadro
+   *  al otro. Mientras dura, lo que no entra se recorta (no se ve: el texto
+   *  todavía está fundido). Si la corta otro cambio, el que sigue arranca
+   *  desde el alto que se veía. */
+  function deslizarLista(desde, hasta) {
+    alto?.cancel();
+    const dur = ms('dur-base');
+    tarjetaLista.setAttribute('data-deslizando', '');
+    // (al crecer llega rápido y se asienta; al achicarse va parejo)
+    const a = tarjetaLista.animate([{ height: `${desde}px` }, { height: `${hasta}px` }], { duration: dur, easing: token(hasta > desde ? 'ease-out' : 'ease-in-out') });
+    alto = a;
+    return new Promise((listo) => {
+      let hecho = false;
+      const fin = () => {
+        if (hecho) return;
+        hecho = true;
+        if (alto === a) { alto = null; tarjetaLista.removeAttribute('data-deslizando'); }
+        listo();
+      };
+      a.finished.then(fin, fin);
+      setTimeout(fin, dur + SAFETY_MS);
+    });
+  }
+  /** Cambia de agente con los tiempos de un relevo de la casa (swapText,
+   *  relay): lo de adentro se funde en fast, cambia, y vuelve en base A LA
+   *  VEZ que la tarjeta desliza a su alto nuevo. ≈ 370 ms en total. La
+   *  memoria del otro se pide al elegir, mientras se funde: el IPC no suma.
+   *  (Fran, 06/12/2026: la primera versión, con las fases en fila, tardaba
+   *  ~830 ms y se notaba distinta del resto de la app.) */
   async function elegir(id) {
     if (id === agente) return;
     const t = ++turno;
     if (sucio()) guardarCore();
     await cola;
     if (t !== turno) return;
+    const llega = pedir('memoria:leer', { agente: id }).catch(() => null);
     cajon.setAttribute('data-relevo', '');
-    await new Promise((listo) => setTimeout(listo, ms('dur-base')));
+    const [traido] = await Promise.all([llega, new Promise((listo) => setTimeout(listo, ms('dur-fast')))]);
     if (t !== turno) return;
     agente = id;
     buscar.value = '';
-    await cargar({ nuevo: true });
+    const antes = tarjetaLista.getBoundingClientRect().height;
+    await cargar({ nuevo: true, traido });
     if (t !== turno) return;
+    alto?.cancel();
+    const despues = tarjetaLista.getBoundingClientRect().height;
+    if (Math.abs(despues - antes) >= 1) deslizarLista(antes, despues);
+    // al crecer, lo de abajo se destapa mientras la caja se abre: el color
+    // espera un poco para no asomar recortado (CSS, data-creciendo)
+    cajon.toggleAttribute('data-creciendo', despues - antes >= 1);
     cajon.setAttribute('data-volviendo', '');
     cajon.removeAttribute('data-relevo');
-    setTimeout(() => { if (t === turno) cajon.removeAttribute('data-volviendo'); }, ms('dur-slow') + 40);
+    setTimeout(() => { if (t === turno) { cajon.removeAttribute('data-volviendo'); cajon.removeAttribute('data-creciendo'); } }, ms('dur-base') + ms('dur-fast') / 2 + SAFETY_MS);
   }
   function armarSelect() {
     // (si el agente que se veía ya no existe, se pasa al del chat)

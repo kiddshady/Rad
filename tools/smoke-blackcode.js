@@ -3277,6 +3277,12 @@ else {
       const pasos = [];
       const obs = new MutationObserver(() => { const c = vista.querySelector('.dm-memoria-cajon'); pasos.push((c.hasAttribute('data-relevo') ? 'R' : '') + (c.hasAttribute('data-volviendo') ? 'V' : '') + ':' + areaCore.value.length); });
       obs.observe(vista.querySelector('.dm-memoria-cajon'), { attributes: true, attributeFilter: ['data-relevo', 'data-volviendo'] });
+      // Las filas del que se va no salen por el relevo de la lista: con el color
+      // volviendo a la vez, reaparecían colgando debajo de la tarjeta ya achicada
+      // (Fran, 06/12/2026: «se ve como un rebote»). La lista del otro nace entera.
+      let salioFila = false;
+      const obsFilas = new MutationObserver((ms) => { if (ms.some((m) => m.target.classList?.contains('dm-memoria-fila'))) salioFila = true; });
+      obsFilas.observe(vista.querySelector('[data-tarjeta="recuerdos"]'), { subtree: true, attributes: true, attributeFilter: ['data-rad-leaving'] });
       selM.click();
       await until(() => menus().length > 0, 2000);
       const eligio = await pick('No tools model');
@@ -3288,6 +3294,8 @@ else {
         if (!(pasos[0]?.startsWith('R:') && pasos[0] !== 'R:0' && pasos[1] === 'V:0' && pasos[2] === ':0')) fail('memoria: cambiar de agente no hace el relevo en orden (se va con lo viejo, vuelve con lo nuevo): ' + pasos.join(' '));
         await until(() => !vista.querySelector('.dm-memoria-cajon[data-relevo], .dm-memoria-cajon[data-volviendo]') && vista.querySelector('.dm-memoria-vacia'), 3000);
         await settle();
+        obsFilas.disconnect();
+        if (salioFila) fail('memoria: al cambiar de agente, las filas del anterior salieron con el relevo de la lista (vuelven a verse mientras el color regresa)');
         if (filasM().length || areaCore.value !== '' || !shown(vista.querySelector('[data-tarjeta="recuerdos"] .dm-tarjeta-nombre')).includes('No tools model')) fail('memoria: la vista del otro agente muestra lo del primero: ' + hechos().join(' | ') + ' / ' + JSON.stringify(areaCore.value));
         // lo que se agrega a mano ahí es de ese agente y de ningún otro
         vista.querySelector('[data-accion="memoria-nueva"]').click();
