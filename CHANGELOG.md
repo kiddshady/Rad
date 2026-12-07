@@ -1,5 +1,24 @@
 # Changelog
 
+## BlackCode 1.49.0 (2026-12-07): la terminal ancha y sin la raya blanca
+
+Fran: «le aparece una línea blanca rara», y que tenga «como tamaño fijo el del
+browser estirado al máximo»: cuando la usa no usa lo demás.
+
+- **Ancho fijo:** la terminal mide siempre lo que el navegador estirado hasta
+  el tope (deja 120 px de conversación) y sigue a la ventana. Ya no empuja a la
+  conversación: la tapa, así que abrirla y cerrarla no la reacomoda.
+- **En orden:** al abrir, la parte tapada se esfuma y después entra el panel;
+  al cerrar, al revés. Entre paneles que no miden lo mismo (la terminal, el
+  navegador estirado) uno se va del todo antes de que entre el otro
+  (`data-turna`); antes se cruzaban dos vidrios.
+- **La raya blanca:** era el borde de la regla de marcas de xterm. Estaba
+  oculta, pero al salir de un programa a pantalla completa (Claude Code, vim)
+  xterm le escribe `display: block` en línea y volvía. Ahora va con
+  `!important`.
+- **Pruebas:** en el humo, el ancho, que no empuje, el orden al abrir, al
+  cerrar y contra el navegador, y la raya pasando por la pantalla alternativa.
+
 ## BlackCode 1.48.0 (2026-12-06): zoom en la terminal y la mascota de Claude Code entera
 
 Fran: que la letra de la terminal se agrande y se achique «como tiene NTX», y

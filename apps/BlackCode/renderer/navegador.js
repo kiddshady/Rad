@@ -224,6 +224,7 @@ export function montarNavegador({ escena, turnos, router }) {
   // manija es para agrandar. El techo deja un pedazo de conversación a la
   // vista, para que se note que sigue ahí abajo. Viene de NeonCode, con sus
   // números.
+  // (la terminal mide siempre esto: --dm-term-w, en blackcode.css)
   const CHAT_A_LA_VISTA = 120;
   const PASO_TECLA = 32;
   let ancho = 0; // 0 = el de la casa
@@ -438,7 +439,7 @@ export function montarNavegador({ escena, turnos, router }) {
     if (abierto()) return true;
     clearTimeout(cerrando);
     // (relevando a otro panel, su contenido se va primero: ver turnos en chat.js)
-    const releva = escena.hasAttribute('data-releva');
+    const releva = escena.hasAttribute('data-releva') || escena.hasAttribute('data-turna');
     escena.setAttribute('data-panel', 'browser');
     panel.setAttribute('data-abierto', '');
     panel.removeAttribute('aria-hidden');
@@ -474,10 +475,13 @@ export function montarNavegador({ escena, turnos, router }) {
     }, ms('dur-base') + 40 + (releva ? ms('dur-fast') : 0));
     return true;
   }
+  let avisar = null;
   /** Cierra el panel. Si la página se está viendo, primero la foto (unos 30
-   *  ms): la promesa se cumple cuando el panel ya empezó a irse. */
-  function cerrar() {
+   *  ms): la promesa se cumple cuando el panel ya empezó a irse. `alSoltar`
+   *  corre justo en ese paso (ver turnos en chat.js). */
+  function cerrar({ alSoltar = null } = {}) {
     if (!abierto()) return Promise.resolve();
+    avisar = alSoltar ?? avisar;
     if (cierre) return cierre;
     if (!capa) { soltarPanel(); return Promise.resolve(); }
     cierre = sacarFoto(() => !abierto()).then(() => { cierre = null; if (abierto()) soltarPanel(); });
@@ -488,6 +492,8 @@ export function montarNavegador({ escena, turnos, router }) {
     capa = false;
     pedir('browser:panel', false); // también apaga la capa
     panel.removeAttribute('data-abierto');
+    avisar?.(); // (antes de cualquier medida: medir arranca la transición)
+    avisar = null;
     panel.setAttribute('aria-hidden', 'true');
     panel.inert = true;
     boton.setAttribute('aria-pressed', 'false');
@@ -500,7 +506,6 @@ export function montarNavegador({ escena, turnos, router }) {
       if (escena.getAttribute('data-panel') === 'browser') escena.removeAttribute('data-panel');
     }, ms('dur-base') + 40);
   }
-  const estirado = () => ancho > 0;
 
   // ---------- Los controles ----------
   boton.addEventListener('click', () => (abierto() ? cerrar() : abrir()));
@@ -666,5 +671,5 @@ export function montarNavegador({ escena, turnos, router }) {
   // Una tool del navegador lo necesita abierto: lo abre el agente.
   window.rad.on('browser:open', () => { abrir(); });
 
-  return { panel, boton, abierto, abrir, cerrar, estirado };
+  return { panel, boton, abierto, abrir, cerrar };
 }

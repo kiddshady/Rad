@@ -9,6 +9,9 @@
    Registrada para que se pueda fundir: el pulgar es un pseudo-elemento y no
    acepta transiciones propias, pero sí toma el valor andando de su dueño. */
 @property --dm-pulgar { syntax: '<percentage>'; inherits: true; initial-value: 100%; }
+/* Cuánto se ve la parte de la conversación que tapa la terminal (ver «La
+   terminal tapa la conversación»). No se hereda: solo la lee su máscara. */
+@property --dm-tapada { syntax: '<number>'; inherits: false; initial-value: 1; }
 /* Los bloques y los marcos de la terminal, a la medida de la celda de Roboto
    Mono (terminal.js, BLOQUES). Sin las tramas ░▒▓, que no los trae. Familia
    aparte y con rango: el texto sigue saliendo de la mono de la app. La cara
@@ -1517,9 +1520,16 @@
     min-width: 0;
     min-height: 0;
     --dm-panel-w: clamp(320px, 52%, 560px);
+    /* Lo que ocupa la terminal, con su margen: lo mismo que el navegador
+       estirado hasta el tope (techo() en navegador.js, con sus 120 px de
+       conversación a la vista). */
+    --dm-term-w: max(var(--dm-panel-w), 100% - 120px);
   }
   .dm-escena > .dm-conv { grid-area: 1 / 1; }
-  .dm-escena[data-panel] > .dm-conv { padding-right: var(--dm-panel-w); }
+  /* (la terminal no empuja a la conversación: la tapa. Si llega en lugar de
+     otro panel, el hueco de ese se suelta cuando ya no se ve) */
+  .dm-escena[data-panel]:not([data-panel='terminal']) > .dm-conv,
+  .dm-escena[data-panel][data-turna] > .dm-conv { padding-right: var(--dm-panel-w); }
 
   .dm-canvas, .dm-nav, .dm-term {
     position: absolute;
@@ -1556,6 +1566,16 @@
     z-index: 2;
     background: transparent;
     box-shadow: none;
+    transform: none;
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), visibility 0s linear var(--rad-dur-fast);
+  }
+  /* Y si NO miden lo mismo (la terminal con el canvas o el navegador, o el
+     navegador estirado), no hay una sola hoja que pasar: van en orden. El que
+     estaba se va del todo, en su lugar, y después entra el otro. */
+  .dm-escena[data-turna] > :is(.dm-canvas, .dm-nav, .dm-term)[data-abierto] {
+    transition: opacity var(--rad-dur-base) var(--rad-ease-out) var(--rad-dur-fast), transform var(--rad-dur-base) var(--rad-ease-out) var(--rad-dur-fast), visibility 0s;
+  }
+  .dm-escena[data-turna] > :is(.dm-canvas, .dm-nav, .dm-term):not([data-abierto]) {
     transform: none;
     transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), visibility 0s linear var(--rad-dur-fast);
   }
@@ -1748,12 +1768,14 @@
   .dm-llamada-cortar svg { width: 15px; height: 15px; }
 
   /* ---------- La terminal ---------- */
-  /* El mismo panel que el canvas, en el mismo hueco: lo que cambia es lo de
-     adentro. xterm trae su hoja (vendor/xterm/xterm.css, en la subcapa
+  /* El mismo panel que el canvas, pero ancho: siempre como el navegador
+     estirado hasta el tope (Fran, 07/12/2026: cuando la usa no usa lo demás, y
+     abrirla y cerrarla es rápido). xterm trae su hoja (vendor/xterm/xterm.css, en la subcapa
      app.vendor: lo de acá le gana); la paleta se le pasa por JS al crearlo. */
   .dm-nav-boton + .dm-term-boton, .dm-term-boton + .dm-canvas-biblioteca { margin-left: 0; }
   .dm-term-boton { flex: none; align-self: center; margin-left: auto; }
   .dm-term-boton[aria-pressed='true'] { color: var(--rad-text-1); background: var(--rad-tint-press); }
+  .dm-term { width: calc(var(--dm-term-w) - var(--rad-space-3)); }
   .dm-term-cuerpo {
     min-height: 0;
     min-width: 0;
@@ -1837,8 +1859,10 @@
   .dm-term-cuerpo .xterm-scrollable-element > .scrollbar.invisible.fade { transition: opacity var(--rad-dur-slow) var(--rad-ease-in-out); }
   /* El ancho de la barra se le pasa a xterm como `overviewRuler.width`, y con
      eso xterm también arma su regla de marcas, con un borde claro que quedaba
-     como una raya al costado. No hay marcas: la regla no se dibuja. */
-  .dm-term-cuerpo .xterm-decoration-overview-ruler { display: none; }
+     como una raya al costado. No hay marcas: la regla no se dibuja. Con
+     !important: al salir de un programa a pantalla completa (Claude Code, vim)
+     xterm le escribe `display: block` en línea, y la raya volvía. */
+  .dm-term-cuerpo .xterm-decoration-overview-ruler { display: none !important; }
 
   /* ---------- El navegador ---------- */
   /* Sus dos renglones (pestañas y barra) y el hueco. La página NO es DOM: es
@@ -1871,6 +1895,26 @@
      y la conversación se veía a través del vidrio). Al abrir va de un paso,
      sin esto: el panel arranca transparente. */
   .dm-escena[data-relevo] > .dm-conv { transition: clip-path 0s linear var(--rad-dur-base); }
+  /* La terminal tapa la conversación, y es vidrio: lo que queda debajo no se
+     puede ver. Va en orden, sin cortes: al abrir, esa parte se esfuma y recién
+     ahí entra el panel; al cerrar, el panel se va del todo y la conversación
+     vuelve. `data-tapa` (terminal.js) dura ese ida y vuelta: sin la terminal
+     no hay máscara. Ya esfumada, además se recorta, como con el navegador
+     estirado: lo que no se ve tampoco se toca. */
+  .dm-escena { --dm-tapa-sale: 90ms; --dm-tapa-espera: var(--rad-dur-base); }
+  .dm-escena[data-turna] { --dm-tapa-espera: var(--rad-dur-fast); }
+  .dm-escena[data-tapa] > .dm-conv {
+    mask-image: linear-gradient(to left, rgb(0 0 0 / var(--dm-tapada)) var(--dm-term-w), black 0);
+    transition: --dm-tapada var(--rad-dur-fast) var(--rad-ease-out) var(--dm-tapa-espera), clip-path 0s linear var(--dm-tapa-espera);
+  }
+  .dm-escena[data-tapa]:has(> .dm-term[data-abierto]) > .dm-conv {
+    --dm-tapada: 0;
+    clip-path: inset(-100vh var(--dm-term-w) -100vh -100vw);
+    transition: --dm-tapada var(--dm-tapa-sale) var(--rad-ease-in-out), clip-path 0s linear var(--dm-tapa-sale);
+  }
+  .dm-escena:not([data-releva], [data-turna]) > .dm-term[data-abierto] {
+    transition: opacity var(--rad-dur-base) var(--rad-ease-out) var(--dm-tapa-sale), transform var(--rad-dur-base) var(--rad-ease-out) var(--dm-tapa-sale), visibility 0s;
+  }
   /* El pulgar de la conversación, cuando un panel se abre o se cierra (Fran,
      27/11/2026: al cerrar el navegador la barra quedaba flotando en el aire).
      El hueco del panel se suelta recién cuando el panel terminó de irse, y
@@ -1879,7 +1923,8 @@
      a entrar en su lugar cuando la conversación ya se ensanchó. Al abrir, el
      hueco se toma de un paso y el pulgar salta: entra fundiéndose en el lugar
      nuevo. El valor lo toma el pseudo-elemento de su dueño (`--dm-pulgar`,
-     registrada arriba de todo). */
+     registrada arriba de todo). Con la terminal no hace falta: la conversación
+     no se angosta, y su pulgar se esfuma con ella. */
   /* Cuánto tarda en irse y en volver: más corto que los tokens, elegido por
      Fran a ojo el 28/11/2026 (antes base y fast, 230 y 140 ms; probó 140/100
      y se quedó con este). */
@@ -1894,11 +1939,11 @@
     background-clip: content-box;
   }
   /* (cerrándose: el hueco sigue tomado, pero ya no hay ningún panel abierto) */
-  .dm-escena[data-panel]:not(:has(> [data-abierto])) .dm-hilo {
+  .dm-escena[data-panel]:not([data-panel='terminal'], :has(> [data-abierto])) .dm-hilo {
     --dm-pulgar: 0%;
     transition: --dm-pulgar var(--dm-pulgar-sale) var(--rad-ease-in-out);
   }
-  .dm-escena[data-panel]:has(> [data-abierto]) .dm-hilo { animation: dm-pulgar-entra var(--rad-dur-base) var(--rad-ease-out); }
+  .dm-escena[data-panel]:not([data-panel='terminal']):has(> [data-abierto]) .dm-hilo { animation: dm-pulgar-entra var(--rad-dur-base) var(--rad-ease-out); }
   @keyframes dm-pulgar-entra { from { --dm-pulgar: 0%; } }
   /* La manija: una franja angosta sobre el borde izquierdo, con una marca corta
      al medio. Se ve tenue en reposo (un borde que no anuncia que se arrastra no

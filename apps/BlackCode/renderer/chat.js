@@ -293,7 +293,7 @@ export function montarChat(el, { router }) {
   const redactor = h('form', 'dm-redactor', {}, adjuntos.tira, h('div', 'dm-redactor-pliegue', {}, h('div', 'dm-redactor-pliegue-in', {}, sinOjos)), h('div', 'dm-redactor-fila', {}, mas, area, boton), selectorArchivos);
   // La escena: la conversación y, a su derecha, el panel que esté abierto (el
   // canvas, el navegador o la terminal). El panel empuja a la conversación; no
-  // la tapa (salvo el navegador cuando se lo estira).
+  // la tapa (salvo la terminal, y el navegador cuando se lo estira).
   const escena = h('div', 'dm-escena rad-sheet');
   // El hueco de la escena es uno solo: abrir un panel cierra el otro.
   // Un panel que releva a otro del mismo tamaño es UNA sola hoja (auditoría
@@ -302,22 +302,31 @@ export function montarChat(el, { router }) {
   // sobre otra). Con `data-releva` en la escena, la hoja pasa de uno al otro en
   // el mismo cuadro, sin transición, y solo se releva lo de adentro: lo viejo
   // se va y lo nuevo entra cuando terminó (motion-timing §2, superficies de
-  // vidrio). El navegador estirado no mide lo mismo: ahí se cruzan como antes.
+  // vidrio). Si no miden lo mismo (la terminal, el navegador estirado) van en
+  // orden, con `data-turna`: uno se va del todo y después entra el otro.
   // Se espera al navegador: si su página se ve, primero saca la foto.
   let finReleva = null;
   const turnos = {
     async pedir(quien) {
       const yo = { canvas: lienzo, browser: nav, terminal: consola }[quien];
       const otro = [lienzo, nav, consola].find((p) => p !== yo && p.abierto());
-      const mismoTamano = !(nav.estirado() && (otro === nav || yo === nav));
-      // (la marca va DESPUÉS de esperar la foto: puesta antes, el navegador
+      const mismoTamano = otro && Math.abs(otro.panel.offsetWidth - yo.panel.offsetWidth) <= 1;
+      // La marca va DESPUÉS de esperar la foto (puesta antes, el navegador
       // todavía abierto tomaba la entrada del que llega y su barra se apagaba)
-      if (quien !== 'browser') await nav.cerrar();
-      if (otro && mismoTamano) {
-        escena.setAttribute('data-releva', '');
+      // y en el mismo paso en que empieza a irse: la pone él (`alSoltar`). Un
+      // instante más tarde ya salía con sus propios tiempos, y se cruzaban.
+      let marcado = false;
+      const marcar = () => {
+        if (!otro || marcado) return;
+        marcado = true;
+        const soltar = () => { escena.removeAttribute('data-releva'); escena.removeAttribute('data-turna'); };
+        soltar();
+        escena.setAttribute(mismoTamano ? 'data-releva' : 'data-turna', '');
         clearTimeout(finReleva);
-        finReleva = setTimeout(() => escena.removeAttribute('data-releva'), ms('dur-fast') + ms('dur-base') + 80);
-      }
+        finReleva = setTimeout(soltar, ms('dur-fast') + ms('dur-base') + 80);
+      };
+      if (quien !== 'browser') await nav.cerrar({ alSoltar: marcar });
+      marcar();
       if (quien !== 'canvas') lienzo.cerrar({ rescatar: true });
       if (quien !== 'terminal') consola.cerrar();
     },
