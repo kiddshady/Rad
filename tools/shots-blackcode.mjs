@@ -299,7 +299,7 @@ const SCENES = {
     document.querySelector('[data-accion="terminal"]').click();
     for (let i = 0; i < 160 && !document.querySelector('.dm-term-cuerpo .xterm-rows'); i++) await sleep(50);
     await sleep(1500);
-    for (let d = ${Number(process.env.BLOQUES_LETRA) || 11} - 11; d; d -= Math.sign(d)) document.querySelector('.dm-term-cuerpo .xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', { key: d > 0 ? '+' : '-', ctrlKey: true, bubbles: true, cancelable: true }));
+    for (let d = ${Number(process.env.BLOQUES_LETRA) || 14} - 14; d; d -= Math.sign(d)) document.querySelector('.dm-term-cuerpo .xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', { key: d > 0 ? '+' : '-', ctrlKey: true, bubbles: true, cancelable: true }));
     const N = '$E[38;2;215;119;87m', F = '$E[48;2;0;0;0m', S = '$E[49m';
     const dibujo = ['$S' + N + '▐▛' + F + '███' + S + '▜▌$E[0m  Claude Code', N + '▝▜' + F + '█████' + S + '▛▘$E[0m', N + '  ▘▘ ▝▝$E[0m', '┌──────┬─────┐', '│ box  │ ok  │', '└──────┴─────┘', '$G '].join('$_');
     for (const linea of ['chcp 65001', 'prompt ' + dibujo, 'cls']) { await window.rad.invoke('term:input', linea + '\\r'); await sleep(700); }

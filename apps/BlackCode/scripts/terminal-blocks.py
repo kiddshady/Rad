@@ -7,7 +7,7 @@ marcos (│ ┌ ─) de la terminal, a la medida de la celda de Roboto Mono.
 (necesita fontTools y brotli). Parte de la fuente de NTX, que explica de dónde
 salen los dibujos: scripts/make-blocks.py de ese repo. Lo único que cambia acá es
 cuánto asoma cada bloque fuera de su celda para pisarse con el vecino. La de NTX
-asoma 0,024 em, que le alcanza a 13,5 px; a 11, el tamaño de esta terminal, son
+asoma 0,024 em, que le alcanza a 13,5 px; a 11, el tamaño que tenía esta terminal, son
 0,26 px y quedaban costuras. Para que un borde que cae en medio píxel quede
 tapado hace falta asomar medio píxel: a los costados, 0,05 em. Arriba y abajo va
 más, porque ahí además se redondea el alto del renglón, y lo que sobra lo

@@ -1,5 +1,10 @@
 # Changelog
 
+## BlackCode 1.49.1 (2026-12-07): la letra de la terminal, a 14
+
+Fran: con la terminal ancha, tres Ctrl++ «quedó visualmente re cómodo», y que
+ese sea el 0. La letra de fábrica pasa de 11 a 14 px, y Ctrl+0 vuelve ahí.
+
 ## BlackCode 1.49.0 (2026-12-07): la terminal ancha y sin la raya blanca
 
 Fran: «le aparece una línea blanca rara», y que tenga «como tamaño fijo el del

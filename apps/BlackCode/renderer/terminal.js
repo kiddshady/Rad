@@ -57,12 +57,12 @@ class Estilo extends HTMLElement {
 }
 if (!customElements.get('dm-estilo')) customElements.define('dm-estilo', Estilo);
 
-// El tamaño de la letra (Fran eligió 11, nov 2026): a 13 el panel, que era de
-// 560 px como mucho, daba unas 56 columnas y la tabla de un `ls` de PowerShell partía
-// los nombres letra por letra; a 11 entran unas 13 columnas más.
+// El tamaño de la letra: 14, elegido por Fran con el panel ancho (07/12/2026).
+// Antes era 11, porque el panel medía 560 px como mucho y con más la tabla de
+// un `ls` de PowerShell partía los nombres.
 // Es el de fábrica: el zoom (Ctrl + y -, Ctrl+rueda) lo cambia entre los
 // mismos topes que NTX, se recuerda, y Ctrl+0 vuelve acá.
-const TAMANO = 11;
+const TAMANO = 14;
 const TAMANO_MIN = 8;
 const TAMANO_MAX = 24;
 const enTopes = (px) => Math.min(TAMANO_MAX, Math.max(TAMANO_MIN, px));

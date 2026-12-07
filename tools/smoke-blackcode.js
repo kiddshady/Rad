@@ -2898,7 +2898,7 @@ else {
       const filas = cuerpoT.querySelector('.xterm-rows');
       const familia = getComputedStyle(filas).fontFamily;
       const px = parseFloat(getComputedStyle(filas).fontSize);
-      if (px !== 11) fail('terminal: la letra arranca en ' + px + ' px, no en 11');
+      if (px !== 14) fail('terminal: la letra arranca en ' + px + ' px, no en 14');
       const cara = [...document.fonts].filter((f) => f.family.includes('BlackCode Blocks') && f.status === 'loaded');
       if (!familia.includes('BlackCode Blocks') || !cara.length) fail('terminal: los bloques no salen de su fuente (' + familia + ', ' + cara.length + ' caras cargadas)');
       const lienzo = document.createElement('canvas').getContext('2d');
@@ -2925,25 +2925,25 @@ else {
       document.addEventListener('keydown', contar);
       const antes = filas.childElementCount;
       const frenada = tecla('+') && tecla('+') && tecla('+');
-      await until(() => tam() === 14, 2000);
+      await until(() => tam() === 17, 2000);
       await sleep(120);
-      if (!frenada || tam() !== 14 || datosT.letraTerminal() !== 14) fail('terminal: tres Ctrl++ dejaron la letra en ' + tam() + ' px (guardado: ' + datosT.letraTerminal() + ', frenada: ' + frenada + ')');
+      if (!frenada || tam() !== 17 || datosT.letraTerminal() !== 17) fail('terminal: tres Ctrl++ dejaron la letra en ' + tam() + ' px (guardado: ' + datosT.letraTerminal() + ', frenada: ' + frenada + ')');
       const pantallaR = cuerpoT.querySelector('.xterm-screen').getBoundingClientRect();
       if (filas.childElementCount >= antes || pantallaR.height > cuerpoT.clientHeight + 1 || pantallaR.width > cuerpoT.clientWidth + 1) fail('terminal: con la letra más grande no se reajustó a su caja (' + antes + ' → ' + filas.childElementCount + ' renglones)');
       const rueda = new WheelEvent('wheel', { deltaY: 100, ctrlKey: true, bubbles: true, cancelable: true });
       cuerpoT.querySelector('.xterm-screen').dispatchEvent(rueda);
-      await until(() => tam() === 13, 2000);
-      if (tam() !== 13 || !rueda.defaultPrevented) fail('terminal: Ctrl+rueda dejó la letra en ' + tam() + ' px');
+      await until(() => tam() === 16, 2000);
+      if (tam() !== 16 || !rueda.defaultPrevented) fail('terminal: Ctrl+rueda dejó la letra en ' + tam() + ' px');
       for (let i = 0; i < 30; i++) tecla('-');
       await until(() => tam() === 8, 2000);
       if (tam() !== 8) fail('terminal: el tope de abajo del zoom es 8 px y quedó en ' + tam());
       tecla('0');
-      await until(() => tam() === 11, 2000);
+      await until(() => tam() === 14, 2000);
       await sleep(120);
-      if (tam() !== 11 || datosT.letraTerminal() !== null || filas.childElementCount !== antes) fail('terminal: Ctrl+0 no volvió a 11 px (' + tam() + ', ' + filas.childElementCount + ' renglones de ' + antes + ')');
+      if (tam() !== 14 || datosT.letraTerminal() !== null || filas.childElementCount !== antes) fail('terminal: Ctrl+0 no volvió a 14 px (' + tam() + ', ' + filas.childElementCount + ' renglones de ' + antes + ')');
       document.removeEventListener('keydown', contar);
       if (afuera) fail('terminal: el zoom dejó pasar ' + afuera + ' teclas a la app');
-      data.terminalZoom = '11 → 14 → 13 con la rueda → 8 (tope) → 11 con Ctrl+0';
+      data.terminalZoom = '14 → 17 → 16 con la rueda → 8 (tope) → 14 con Ctrl+0';
     }
 
     // Con el foco adentro, las teclas son de la shell: no llegan a la app. Las
