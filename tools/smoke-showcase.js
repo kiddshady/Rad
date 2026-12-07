@@ -684,6 +684,20 @@ await sleep(450);
 capas.querySelector('[data-demo="burst"]').click();
 await sleep(1400);
 if (alive().length > 4) fail(`quedaron ${alive().length} toasts, el tope es 4`);
+// Un nombre de archivo largo, sin espacios, parte renglón adentro del toast
+// (se salía por encima de la cruz y de la ventana: Fran, 7/12/2026).
+{
+  const { toast } = await import('/@core/toast.js');
+  toast({ text: 'Spanish_(Spain)_Conversacional_Casual_Friendly_version_final.pdf: no se puede adjuntar.', kind: 'danger' });
+  await sleep(dur('slow') + 60);
+  const ultimo = alive().at(-1);
+  const r = document.createRange();
+  r.selectNodeContents(ultimo.querySelector('.rad-toast-text'));
+  const pasa = Math.round(r.getBoundingClientRect().right - ultimo.querySelector('.rad-toast-close').getBoundingClientRect().left);
+  if (pasa > 0) fail(`el texto de un toast con un nombre largo pasa ${pasa} px por encima de la cruz`);
+  ultimo.querySelector('.rad-toast-close').click();
+  await sleep(dur('base') + dur('slow'));
+}
 alive().forEach((t) => t._radClose?.());
 await sleep(450);
 if (document.querySelector('.rad-toast')) fail('quedaron toasts en el DOM');

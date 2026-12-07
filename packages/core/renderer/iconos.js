@@ -41,7 +41,9 @@ export const ICONOS = Object.freeze({
   // Idiolect van uno al lado del otro y tienen que distinguirse.
   duplicar: svg('<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5M9.5 7.75v3.5M7.75 9.5h3.5"/>'),
   carpeta: svg('<path d="M2.5 5A1.5 1.5 0 0 1 4 3.5h2.4L8 5h4a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5z"/>'),
-  recargar: svg('<path d="M13 8a5 5 0 1 1-1.5-3.6M13 3v3h-3"/>'),
+  // Recargar: la cola termina bien antes de la punta. Con medio punto de aire
+  // se tocaban a 16 px y parecía un círculo con dos rayitas (Fran, 7/12/2026).
+  recargar: svg('<path d="M13 9.6A5.25 5.25 0 1 1 11.5 4.1L13.25 5.75M13.25 2.75v3h-3"/>'),
   // Exportar: la flecha que sale de la bandeja (la de BlackCode; la vitrina la
   // tenía casi igual como «Compartir»).
   exportar: svg('<path d="M8 10v-7.5M4.5 6 8 2.5 11.5 6M2.5 10.5v3h11v-3"/>'),

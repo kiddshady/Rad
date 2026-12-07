@@ -185,13 +185,14 @@
   .dm-tarjeta-acciones { display: flex; gap: var(--rad-space-1); flex: none; }
   .dm-tarjeta-acciones [aria-disabled='true'] { color: var(--rad-text-3); cursor: default; }
   .dm-tarjeta-acciones [aria-disabled='true']:hover { background-color: transparent; color: var(--rad-text-3); }
-  .dm-tarjeta-instr {
-    color: var(--rad-text-2);
+  .dm-tarjeta-instr { color: var(--rad-text-2); white-space: pre-line; }
+  /* (tres renglones como mucho solo en las tarjetas de los agentes, que son
+     instrucciones largas: en Settings cortaba la explicación por la mitad) */
+  .dm-agentes .dm-tarjeta-instr {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     overflow: hidden;
-    white-space: pre-line;
   }
   .dm-tarjeta-instr[data-vacio] { color: var(--rad-text-3); }
   .dm-tarjeta-pie { display: flex; align-items: center; justify-content: space-between; gap: var(--rad-space-3); }
@@ -592,10 +593,12 @@
     grid-template-rows: auto auto minmax(0, 1fr) auto auto;
     min-width: 0;
     min-height: 0;
+    /* (la cabecera se acomoda al ancho que deja el panel de al lado) */
+    container: dm-conv / inline-size;
   }
   .dm-conv-cabeza {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--rad-space-3);
     min-width: 0;
     padding: var(--rad-space-4) var(--rad-space-6) var(--rad-space-1);
@@ -613,14 +616,41 @@
     flex: none;
     align-self: center;
     margin-left: auto;
-    gap: var(--rad-space-2);
+    gap: 0;
     color: var(--rad-text-3);
     font-size: var(--rad-text-s);
-    transition: color var(--rad-dur-base) var(--rad-ease-out), background-color var(--rad-dur-fast) var(--rad-ease-out);
+    transition: color var(--rad-dur-base) var(--rad-ease-out), background-color var(--rad-dur-fast) var(--rad-ease-out), padding var(--rad-dur-fast) var(--rad-ease-out);
   }
   .dm-conv-tools[data-prendidas] { color: var(--rad-text-2); }
   .dm-conv-tools:hover { color: var(--rad-text-1); }
-  .dm-conv-tools-texto { white-space: nowrap; }
+  .dm-conv-tools-texto { white-space: nowrap; padding-left: var(--rad-space-2); }
+  /* La caja del texto, que se pliega cuando no hay lugar. */
+  .dm-conv-tools-caja {
+    display: grid;
+    grid-template-columns: 1fr;
+    overflow: clip;
+    transition: grid-template-columns var(--rad-dur-fast) var(--rad-ease-out), opacity var(--rad-dur-fast) var(--rad-ease-out);
+  }
+  .dm-conv-tools-caja > * { min-width: 0; }
+  .dm-conv-titulo { transition: opacity var(--rad-dur-fast) var(--rad-ease-out); }
+  /* Con un panel al lado y la ventana angosta, los botones no entraban y el
+     «41 tools» quedaba escrito sobre el canvas (Fran, 7/12/2026). De a pasos:
+     primero las tools quedan en su ícono (la cuenta la dice también la barra
+     de estado), después se va el título, que ya no se leía, y con la ventana
+     en su mínimo los botones van pegados. */
+  @container dm-conv (max-width: 440px) {
+    .dm-conv-cabeza { column-gap: var(--rad-space-1); }
+    .dm-conv-tools { padding-inline: calc((var(--rad-control-height) - var(--rad-icon-size)) / 2); }
+    .dm-conv-tools-caja { grid-template-columns: 0fr; opacity: 0; }
+    .dm-conv-tools-texto { padding-left: 0; }
+  }
+  @container dm-conv (max-width: 360px) {
+    .dm-conv-titulo { opacity: 0; }
+  }
+  @container dm-conv (max-width: 290px) {
+    .dm-conv-cabeza { column-gap: 0; padding-inline: var(--rad-space-3); }
+    .dm-conv-tools, .dm-conv-tools-caja { transition-duration: 0s; }
+  }
 
   /* ---------- La pantalla de inicio ---------- */
   /* Sin chat elegido (así arranca siempre la app), en el lugar de la
@@ -964,9 +994,10 @@
   .dm-mas:disabled { pointer-events: none; }
   .dm-area::placeholder { transition: color var(--rad-dur-fast) var(--rad-ease-in-out); }
   .dm-area[data-cambia]::placeholder { color: transparent; }
-  /* (un nombre largo se corta: no parte el renglón ni saca una scrollbar) */
-  .dm-redactor[data-espejo] .dm-area { overflow: hidden; }
-  .dm-redactor[data-espejo] .dm-area::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* (un nombre largo, o el campo angosto al lado de un panel: el texto de
+     fondo se corta, no parte el renglón ni saca una scrollbar) */
+  .dm-redactor[data-espejo] .dm-area, .dm-redactor .dm-area:placeholder-shown { overflow: hidden; text-overflow: ellipsis; }
+  .dm-redactor .dm-area::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dm-mas:hover, .dm-mas[aria-expanded='true'] { color: var(--rad-text-1); }
   /* Mientras se arrastra un archivo sobre la conversación. */
   .dm-redactor { transition: background-color var(--rad-dur-fast) var(--rad-ease-out), box-shadow var(--rad-dur-fast) var(--rad-ease-out); }
@@ -1349,9 +1380,11 @@
   .dm-tool[data-con-salida] .dm-tool-cabeza:hover { color: var(--rad-text-1); }
   .dm-tool:not([data-con-salida]) .dm-tool-cabeza { cursor: default; }
   .dm-tool-icono { flex: none; color: var(--rad-text-3); transition: color var(--rad-dur-base) var(--rad-ease-in-out); }
-  .dm-tool-nombre { flex: none; font-family: var(--rad-font-mono); color: var(--rad-text-1); }
+  /* (primero se achica sobre qué corrió; el nombre, recién cuando no queda
+     otra: sin eso el estado se salía de la fila) */
+  .dm-tool-nombre { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--rad-font-mono); color: var(--rad-text-1); }
   .dm-tool-que.rad-swap, .dm-tool-estado.rad-swap { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
-  .dm-tool-que { flex: 0 1 auto; }
+  .dm-tool-que { flex: 0 1000 auto; }
   .dm-tool-que > *, .dm-tool-estado > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dm-tool-estado { flex: none; margin-inline-start: var(--rad-space-2); color: var(--rad-text-3); transition: color var(--rad-dur-base) var(--rad-ease-in-out); }
   .dm-tool-chevron {
@@ -1978,7 +2011,7 @@
   .dm-estirando, .dm-estirando * { cursor: ew-resize !important; user-select: none !important; }
 
   .dm-nav-tira, .dm-nav-barra { display: flex; align-items: center; gap: var(--rad-space-1); min-width: 0; padding: var(--rad-space-2) var(--rad-space-2) 0; }
-  .dm-nav-barra { padding-bottom: var(--rad-space-2); }
+  .dm-nav-barra { padding-bottom: var(--rad-space-2); flex-wrap: wrap; container: dm-nav-barra / inline-size; }
   .dm-nav-aire { flex: 1; }
   .dm-nav-tabs { position: relative; display: flex; gap: var(--rad-space-1); min-width: 0; }
   .dm-nav-tab {
@@ -2017,6 +2050,12 @@
     background: color-mix(in srgb, var(--rad-surface-0) 62%, transparent);
     box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line);
     transition: box-shadow var(--rad-dur-fast) var(--rad-ease-out);
+  }
+  /* Con el panel angosto la dirección no entraba entre los botones (quedaba
+     el candado solo): baja a su propio renglón. */
+  @container dm-nav-barra (max-width: 380px) {
+    .dm-nav-direccion { order: 1; flex: 1 0 100%; }
+    .dm-nav-barra > [data-accion='nav-estrella'] { margin-left: auto; }
   }
   .dm-nav-direccion:focus-within { box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong); }
   /* El candado entra y sale plegándose a lo ancho: al llegar una página se
@@ -2094,7 +2133,7 @@
      abre. Las tarjetas son las mismas: cambia lo de adentro. El cajón no es
      una caja: las tarjetas siguen siendo hijas de la página. */
   .dm-memoria-cajon { display: contents; }
-  .dm-memoria-agente { min-width: 200px; }
+  .dm-memoria-agente { flex: none; display: grid; width: 200px; }
   .dm-memoria-cajon[data-relevo] .dm-tarjeta *,
   .dm-memoria-cajon[data-relevo] .dm-tarjeta *::placeholder {
     color: transparent;

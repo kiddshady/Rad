@@ -1543,6 +1543,31 @@ else {
     const tr = thread().getBoundingClientRect();
     if (!(Math.round(thread().getBoundingClientRect().width) < anchoSin - 250) || pr.left < tr.right - 1 || pr.right > escena.getBoundingClientRect().right + 1) fail('canvas: el panel tapa la conversación (hilo ' + Math.round(tr.left) + '–' + Math.round(tr.right) + ', panel ' + Math.round(pr.left) + '–' + Math.round(pr.right) + ')');
     const anchoCon = Math.round(thread().getBoundingClientRect().width);
+    // La cabecera entra en el ancho que le deja el panel, también con la
+    // ventana angosta (556 px de escena es la ventana en su mínimo): el
+    // «41 tools» quedaba escrito sobre el canvas (Fran, 7/12/2026).
+    {
+      const hoja = new CSSStyleSheet();
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, hoja];
+      const llave = chatView.querySelector('[data-accion="tools"]');
+      const texto = llave.querySelector('.dm-conv-tools-caja');
+      const medidas = [];
+      for (const [ancho, plegado] of [[556, true], [656, true], [796, true], [936, false]]) {
+        hoja.replaceSync(`.dm-escena.dm-escena { width: ${ancho}px; }`);
+        await sleep(dur('base') + dur('slow') + 60);
+        const aire = Math.round(panel.getBoundingClientRect().left - llave.getBoundingClientRect().right);
+        const primero = Math.round(chatView.querySelector('.dm-conv-llamada').getBoundingClientRect().left - escena.getBoundingClientRect().left);
+        const anchoTexto = Math.round(texto.getBoundingClientRect().width);
+        medidas.push(`${ancho}: ${aire}`);
+        const area = chatView.querySelector('.dm-redactor .dm-area');
+        if (area.value === '' && area.scrollHeight > area.clientHeight + 1) fail(`canvas: con la escena en ${ancho} px el texto de fondo del campo parte renglón (${area.scrollHeight} px en ${area.clientHeight})`);
+        if (aire < 8 || primero < 8) fail(`canvas: con la escena en ${ancho} px la cabecera no entra (aire hasta el panel ${aire} px, a la izquierda ${primero} px)`);
+        if (plegado ? anchoTexto > 0 : anchoTexto < 30) fail(`canvas: con la escena en ${ancho} px el texto de las tools mide ${anchoTexto} px (${plegado ? 'tenía que plegarse' : 'tenía que verse'})`);
+      }
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== hoja);
+      await sleep(dur('base') + dur('slow') + 60);
+      data.cabeceraAngosta = `aire hasta el panel, por ancho de escena: ${medidas.join(' · ')}`;
+    }
     const idC = tarjetasC()[0].dataset.radKey;
 
     // El agente lo corrige por fragmentos: sube la versión y cambia solo eso.
@@ -3201,6 +3226,27 @@ else {
       await until(() => !composer.querySelector('.rad-busy') && msgs().at(-1)?.dataset.estado === 'ok', 20000);
       await settle();
       if (lejos() > 4 || bF.hasAttribute('data-visible')) fail('ir al final: después de bajar con el botón el chat no quedó pegado a lo que llega (faltan ' + Math.round(lejos()) + ' px)');
+      // Un salto que no hizo nadie no lo despega: al abrirse un panel Chromium
+      // a veces deja el scroll en 0 al remaquetar (acá, a mano: cambia la
+      // medida y el scroll en el mismo paso). Con un gesto del usuario, sí.
+      {
+        const hoja = new CSSStyleSheet();
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, hoja];
+        await sleep(500);
+        hoja.replaceSync('.dm-escena.dm-escena { width: 560px; }');
+        thread().scrollTop = 0;
+        await sleep(400);
+        if (lejos() > 4) fail('el chat dejó de seguir la respuesta porque cambió de ancho, sin que nadie scrolleara (faltan ' + Math.round(lejos()) + ' px)');
+        thread().dispatchEvent(new WheelEvent('wheel', { deltaY: -400 }));
+        hoja.replaceSync('.dm-escena.dm-escena { width: 620px; }');
+        thread().scrollTop = 0;
+        await sleep(400);
+        if (lejos() < 200) fail('subir con la rueda mientras el chat cambia de medida no lo despegó: lo devolvió al final');
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== hoja);
+        await sleep(200);
+        thread().scrollTop = thread().scrollHeight;
+        await sleep(200);
+      }
       data.irAlFinal = 'aparece al subir (' + entrada.size + ' pasos), baja en ' + camino.size + ' posiciones y deja el chat pegado';
     }
     datosM.ponerModoTools('manual');

@@ -31,6 +31,8 @@ import { botonLlamada } from './llamada.js';
 const VACIO = '_vacio';
 // Cuánto se puede estar lejos del fondo y seguir «pegado» a lo que llega.
 const PEGADO_PX = 48;
+// Hasta cuándo un scroll se le atribuye al último gesto (la rueda sigue un rato).
+const GESTO_MS = 400;
 // Cuánto hay que haber subido para que aparezca el botón de ir al final, y
 // cuánto se le da al scroll suave para llegar (después llega de una).
 const LEJOS_PX = 140;
@@ -211,7 +213,7 @@ export function montarChat(el, { router }) {
   // interruptor solo en el formulario del agente no había forma de enterarse,
   // desde el chat, de que el modelo no las tenía.
   const toolsTexto = h('span', 'dm-conv-tools-texto rad-swap');
-  const botonTools = h('button', 'rad-button dm-conv-tools', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'tools', 'data-rad-tip': 'What this agent can do on this PC', 'data-rad-tip-side': 'bottom' }, icono('tool'), toolsTexto);
+  const botonTools = h('button', 'rad-button dm-conv-tools', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'tools', 'data-rad-tip': 'What this agent can do on this PC', 'data-rad-tip-side': 'bottom' }, icono('tool'), h('span', 'dm-conv-tools-caja', {}, toolsTexto));
   menuButton(botonTools, () => {
     const a = datos.agenteActual();
     const tiene = new Set(datos.toolsDe(a));
@@ -782,7 +784,11 @@ export function montarChat(el, { router }) {
     nodo.toggleAttribute('data-vacio', !m.texto && estado !== 'escribiendo' && estado !== 'error');
   };
 
-  const alFondo = () => { if (hilo) hilo.scroller.scrollTop = hilo.scroller.scrollHeight; };
+  // Lleva una conversación al final y anota cómo quedó: con eso se distingue
+  // al usuario que sube a leer de un chat que cambió de medida solo.
+  const medir = (s) => `${s.scrollHeight}/${s.clientHeight}`;
+  const seguir = (este) => { este.scroller.scrollTop = este.scroller.scrollHeight; este.medida = medir(este.scroller); };
+  const alFondo = () => { if (hilo) seguir(hilo); };
   // El botón de ir al final se muestra cuando abajo quedó bastante sin ver.
   // El umbral es más ancho que el de «pegado»: no titila por unos píxeles.
   const lejosDelFinal = (s) => s.scrollHeight - s.clientHeight - s.scrollTop;
@@ -804,7 +810,7 @@ export function montarChat(el, { router }) {
     // Con la ventana tapada no hay cuadros y el scroll suave no avanza: pasado
     // el plazo, llega igual.
     setTimeout(() => {
-      if (este.bajando) { este.bajando = 0; if (este.pegado) s.scrollTop = s.scrollHeight; }
+      if (este.bajando) { este.bajando = 0; if (este.pegado) seguir(este); }
       ponerAlFinal();
     }, BAJADA_MS);
   });
@@ -887,24 +893,37 @@ export function montarChat(el, { router }) {
     const col = h('div', 'dm-col');
     const scroller = h('div', 'dm-hilo rad-scroll', {}, col);
     wireScroll(scroller);
-    hilo = { clave, chatId: c?.id ?? null, doc, scroller, col, pegado: true };
+    hilo = { clave, chatId: c?.id ?? null, doc, scroller, col, pegado: true, medida: '', gesto: -Infinity };
     const este = hilo;
     scroller.addEventListener('scroll', () => {
       const cerca = lejosDelFinal(scroller) <= PEGADO_PX;
       // Mientras baja por el botón sigue pegado aunque todavía esté lejos; al
       // llegar (o si el usuario sube con la rueda a mitad de camino) termina.
-      if (este.bajando) { if (cerca) este.bajando = 0; } else este.pegado = cerca;
+      if (este.bajando) { if (cerca) este.bajando = 0; } else if (cerca) este.pegado = true;
+      // Lejos del final suelta solo si alguien scrolleó: hubo un gesto, o se
+      // movió con todo midiendo lo mismo. Cuando un agente abre el navegador o
+      // el canvas la conversación se angosta, y Chromium, al remaquetarla, a
+      // veces deja el scroll en 0: el chat dejaba de seguir la respuesta.
+      else if (este.medida === medir(scroller) || performance.now() - este.gesto < GESTO_MS) este.pegado = false;
+      else if (este.pegado) seguir(este);
+      este.medida = medir(scroller);
       if (este === hilo) ponerAlFinal();
     }, { passive: true });
     // (la rueda o una tecla a mitad de la bajada: manda el usuario)
     const soltar = () => { if (este.bajando) { este.bajando = 0; este.pegado = lejosDelFinal(scroller) <= PEGADO_PX; } };
     scroller.addEventListener('wheel', soltar, { passive: true });
     scroller.addEventListener('keydown', soltar);
+    // Cuándo fue el último gesto del usuario sobre la conversación (con el
+    // botón apretado, arrastrando la barra o seleccionando, es «ahora»).
+    const gesto = (e) => { este.gesto = e.buttons ? Infinity : performance.now(); };
+    for (const que of ['wheel', 'keydown', 'pointerdown', 'pointerup', 'touchmove']) scroller.addEventListener(que, gesto, { passive: true });
+    // (al soltar la barra de scroll no llega un pointerup)
+    scroller.addEventListener('pointermove', (e) => { if (este.gesto === Infinity && !e.buttons) gesto(e); }, { passive: true });
     // Pegado al final también cuando el contenido cambia de alto sin que nadie
     // scrollee. Los mensajes fuera de la vista tienen un alto estimado (no se
     // maquetan): al abrir un chat largo, «el final» se corre a medida que los
     // de abajo toman su alto de verdad, y sin esto quedaba parado más arriba.
-    new ResizeObserver(() => { if (este.pegado && !este.bajando) scroller.scrollTop = scroller.scrollHeight; if (este === hilo) ponerAlFinal(); }).observe(col);
+    new ResizeObserver(() => { if (este.pegado && !este.bajando) seguir(este); if (este === hilo) ponerAlFinal(); }).observe(col);
     dibujarMensajes();
     // (relevo en orden: la conversación vieja se va del todo y después entra
     // la nueva; el primer llenado aparece sin relevo)

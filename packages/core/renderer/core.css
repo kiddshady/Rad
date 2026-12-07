@@ -696,7 +696,9 @@
     --rad-a-in: rad-slide-in var(--rad-dur-slow) var(--rad-ease-out) both;
     --rad-a-out: rad-slide-out var(--rad-dur-base) var(--rad-ease-in) both;
   }
-  .rad-toast-text { flex: 1; min-width: 0; }
+  /* (un nombre de archivo largo no tiene dónde partir renglón y se salía del
+     toast: ahí se corta en cualquier letra) */
+  .rad-toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .rad-toast-dot { flex: none; }
   .rad-toast-close {
     flex: none;

@@ -1,5 +1,30 @@
 # Changelog
 
+## BlackCode 1.52.1 y Rad core 0.27.1 (2026-12-07): retoques con poco espacio
+
+Los vio Fran con la ventana angosta y un canvas abierto.
+
+- **La cabecera de la conversación** entra siempre: el «41 tools» quedaba
+  escrito sobre el canvas. Con poco lugar, las tools quedan en su ícono (la
+  cuenta sigue en la barra de estado), después se va el título, y con la
+  ventana en su mínimo los botones van más juntos.
+  El título queda a la altura de los botones (estaba 7 px más arriba).
+- **Lo demás que apareció** mirando las 40 escenas con la ventana en su mínimo:
+  «Write a message» se corta en vez de partir renglón y sacar una scrollbar; la
+  dirección del navegador baja a su renglón con el panel angosto; las
+  explicaciones de Settings se leen enteras (se cortaban a los tres renglones,
+  también las de permisos); y el selector de agente de Memory llega al borde. El
+  estado de una tool ya no se sale de su fila.
+- **El chat sigue la respuesta cuando un agente abre un panel.** Al angostarse,
+  a veces lo tomaba como que el usuario había subido a leer, y se quedaba
+  arriba. Ahora suelta solo si hubo un gesto.
+- **Un nombre de archivo largo en un toast** parte renglón en vez de salirse
+  (núcleo: vale para todas las apps).
+- **La flecha de recargar**, redibujada: con la cola pegada a la punta parecía
+  un círculo con dos rayitas. Es la de `/@core/iconos.js`, así que cambia
+  también en el navegador, en los servidores MCP, en Idiolect y en Krums cuando
+  se publiquen.
+
 ## BlackCode 1.52.0 (2026-12-07): los agentes de dos PCs se hablan
 
 Fran: «que zac hable con kai, para que sea más fácil delegar», y que esas
