@@ -224,7 +224,6 @@ export function montarNavegador({ escena, turnos, router }) {
   // manija es para agrandar. El techo deja un pedazo de conversación a la
   // vista, para que se note que sigue ahí abajo. Viene de NeonCode, con sus
   // números.
-  // (la terminal mide siempre esto: --dm-term-w, en blackcode.css)
   const CHAT_A_LA_VISTA = 120;
   const PASO_TECLA = 32;
   let ancho = 0; // 0 = el de la casa

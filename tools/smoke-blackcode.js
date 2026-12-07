@@ -2962,18 +2962,17 @@ else {
     if (!llegaron.includes('ctrl+t') || term.hasAttribute('data-abierto')) fail('terminal: Ctrl+T desde adentro de la shell no la cerró (llegaron: ' + llegaron.join(', ') + ')');
     await until(() => !escena.hasAttribute('data-panel'), 3000);
 
-    // Mide siempre lo que el navegador estirado al tope (Fran, 07/12/2026), y
-    // tapa la conversación sin empujarla. Es vidrio: va en orden, y en ningún
+    // Ocupa la hoja entera, con el mismo margen de los cuatro lados (Fran,
+    // 07/12/2026), y tapa la conversación sin empujarla. Es vidrio: va en orden, y en ningún
     // cuadro se ven a la vez el panel y lo que tiene debajo.
     const conv = chatView.querySelector('.dm-conv');
-    const tapada = () => parseFloat(getComputedStyle(conv).getPropertyValue('--dm-tapada'));
     const opaco = (el) => (getComputedStyle(el).visibility === 'hidden' ? 0 : parseFloat(getComputedStyle(el).opacity));
     const cuadros = async (ms, leer) => { const out = []; for (const t0 = performance.now(); performance.now() - t0 < ms;) { await frame(); out.push(leer()); } return out; };
     const anchoHilo = () => Math.round((chatView.querySelector('.dm-hilo:not([data-rad-leaving])') ?? conv).getBoundingClientRect().width);
-    const sumaT = () => [tapada(), opaco(term)];
+    const sumaT = () => [opaco(conv), opaco(term)];
     const verT = (l) => l.map((p) => p.map((n) => n.toFixed(2)).join('/')).join(' ');
-    await until(() => !escena.hasAttribute('data-tapa'), 3000);
-    if (escena.hasAttribute('data-tapa') || getComputedStyle(conv).maskImage !== 'none') fail('terminal: cerrada, la conversación sigue con la máscara puesta');
+    await until(() => opaco(conv) === 1, 3000);
+    if (opaco(conv) !== 1) fail('terminal: cerrada, la conversación no volvió (' + opaco(conv) + ')');
     const hiloLibre = anchoHilo();
 
     // Cerrar el panel no mata la shell: al reabrir está lo que quedó.
@@ -2983,17 +2982,17 @@ else {
     {
       const eR = escena.getBoundingClientRect();
       const tR = term.getBoundingClientRect();
-      const asoma = tR.left - eR.left;
-      if (Math.abs(asoma - 120) > 1) fail('terminal: deja ' + Math.round(asoma) + ' px de conversación a la vista, y el navegador en el tope 120');
+      const margenes = [tR.left - eR.left, eR.right - tR.right, tR.top - eR.top, eR.bottom - tR.bottom].map((n) => Math.round(n));
+      if (margenes.some((n) => Math.abs(n - margenes[0]) > 1) || margenes[0] < 4 || margenes[0] > 20) fail('terminal: no ocupa la hoja entera con un margen parejo (' + margenes.join(', ') + ')');
       if (anchoHilo() !== hiloLibre) fail('terminal: abrirla empujó a la conversación (' + hiloLibre + ' → ' + anchoHilo() + ')');
-      if (tapada() !== 0 || !getComputedStyle(conv).clipPath.startsWith('inset(')) fail('terminal: la conversación sigue pintada debajo del vidrio (' + tapada() + ')');
+      if (opaco(conv) !== 0) fail('terminal: la conversación sigue pintada debajo del vidrio (' + opaco(conv) + ')');
       term.style.pointerEvents = 'none';
       const abajo = document.elementFromPoint(tR.left + 60, tR.top + tR.height / 2);
       term.style.pointerEvents = '';
       if (conv.contains(abajo)) fail('terminal: debajo del panel se sigue tocando la conversación (' + (abajo.className || abajo.tagName) + ')');
       if (alAbrirT.some(([c, p]) => c > 0.1 && p > 0.1)) fail('terminal: al abrirla la conversación se ve a través del panel (' + verT(alAbrirT) + ')');
       if (!alAbrirT.some(([, p]) => p > 0.05 && p < 0.95)) fail('terminal: el panel apareció de golpe (' + verT(alAbrirT) + ')');
-      data.terminalAncho = Math.round(tR.width) + ' px, deja ' + Math.round(asoma) + ' de conversación, sin empujarla';
+      data.terminalAncho = Math.round(tR.width) + ' px, con ' + margenes[0] + ' de margen, sin empujar a la conversación';
     }
     // La raya blanca (Fran, 07/12/2026): al salir de un programa a pantalla
     // completa, xterm vuelve a mostrar su regla de marcas con un estilo en
@@ -3016,7 +3015,7 @@ else {
     key(document.body, 't', { ctrlKey: true });
     const alCerrarT = await cuadros(dur('base') + dur('fast') + 300, sumaT);
     if (alCerrarT.some(([c, p]) => c > 0.1 && p > 0.1)) fail('terminal: al cerrarla la conversación se ve a través del panel (' + verT(alCerrarT) + ')');
-    if (!alCerrarT.some(([c]) => c > 0.05 && c < 0.95) || escena.hasAttribute('data-tapa') || tapada() !== 1) fail('terminal: al cerrarla la conversación volvió de golpe, o no volvió (' + verT(alCerrarT) + ')');
+    if (!alCerrarT.some(([c]) => c > 0.05 && c < 0.95) || opaco(conv) !== 1) fail('terminal: al cerrarla la conversación volvió de golpe, o no volvió (' + verT(alCerrarT) + ')');
     key(document.body, 't', { ctrlKey: true });
     await until(() => term.hasAttribute('data-abierto'), 2000);
     await sleep(dur('base') + 260);

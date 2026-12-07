@@ -9,9 +9,6 @@
    Registrada para que se pueda fundir: el pulgar es un pseudo-elemento y no
    acepta transiciones propias, pero sí toma el valor andando de su dueño. */
 @property --dm-pulgar { syntax: '<percentage>'; inherits: true; initial-value: 100%; }
-/* Cuánto se ve la parte de la conversación que tapa la terminal (ver «La
-   terminal tapa la conversación»). No se hereda: solo la lee su máscara. */
-@property --dm-tapada { syntax: '<number>'; inherits: false; initial-value: 1; }
 /* Los bloques y los marcos de la terminal, a la medida de la celda de Roboto
    Mono (terminal.js, BLOQUES). Sin las tramas ░▒▓, que no los trae. Familia
    aparte y con rango: el texto sigue saliendo de la mono de la app. La cara
@@ -1520,10 +1517,6 @@
     min-width: 0;
     min-height: 0;
     --dm-panel-w: clamp(320px, 52%, 560px);
-    /* Lo que ocupa la terminal, con su margen: lo mismo que el navegador
-       estirado hasta el tope (techo() en navegador.js, con sus 120 px de
-       conversación a la vista). */
-    --dm-term-w: max(var(--dm-panel-w), 100% - 120px);
   }
   .dm-escena > .dm-conv { grid-area: 1 / 1; }
   /* (la terminal no empuja a la conversación: la tapa. Si llega en lugar de
@@ -1768,14 +1761,15 @@
   .dm-llamada-cortar svg { width: 15px; height: 15px; }
 
   /* ---------- La terminal ---------- */
-  /* El mismo panel que el canvas, pero ancho: siempre como el navegador
-     estirado hasta el tope (Fran, 07/12/2026: cuando la usa no usa lo demás, y
-     abrirla y cerrarla es rápido). xterm trae su hoja (vendor/xterm/xterm.css, en la subcapa
-     app.vendor: lo de acá le gana); la paleta se le pasa por JS al crearlo. */
+  /* El mismo panel que el canvas, pero ocupa la hoja entera, con el
+     mismo margen de los cuatro lados (Fran, 07/12/2026: cuando la usa no usa lo
+     demás, abrirla y cerrarla es rápido, y de paso tapa el chat).
+     xterm trae su hoja (vendor/xterm/xterm.css, en la subcapa app.vendor: lo
+     de acá le gana); la paleta se le pasa por JS al crearlo. */
   .dm-nav-boton + .dm-term-boton, .dm-term-boton + .dm-canvas-biblioteca { margin-left: 0; }
   .dm-term-boton { flex: none; align-self: center; margin-left: auto; }
   .dm-term-boton[aria-pressed='true'] { color: var(--rad-text-1); background: var(--rad-tint-press); }
-  .dm-term { width: calc(var(--dm-term-w) - var(--rad-space-3)); }
+  .dm-term { left: var(--rad-space-3); width: auto; }
   .dm-term-cuerpo {
     min-height: 0;
     min-width: 0;
@@ -1896,21 +1890,18 @@
      sin esto: el panel arranca transparente. */
   .dm-escena[data-relevo] > .dm-conv { transition: clip-path 0s linear var(--rad-dur-base); }
   /* La terminal tapa la conversación, y es vidrio: lo que queda debajo no se
-     puede ver. Va en orden, sin cortes: al abrir, esa parte se esfuma y recién
-     ahí entra el panel; al cerrar, el panel se va del todo y la conversación
-     vuelve. `data-tapa` (terminal.js) dura ese ida y vuelta: sin la terminal
-     no hay máscara. Ya esfumada, además se recorta, como con el navegador
-     estirado: lo que no se ve tampoco se toca. */
+     puede ver. Va en orden: al abrir, la conversación se esfuma y recién ahí
+     entra el panel; al cerrar, el panel se va del todo y la conversación
+     vuelve. Esfumada queda oculta: tampoco se toca ni agarra el foco.
+     (el clip-path espera por el navegador estirado: su recorte se suelta
+     cuando la conversación ya no se ve) */
   .dm-escena { --dm-tapa-sale: 90ms; --dm-tapa-espera: var(--rad-dur-base); }
   .dm-escena[data-turna] { --dm-tapa-espera: var(--rad-dur-fast); }
-  .dm-escena[data-tapa] > .dm-conv {
-    mask-image: linear-gradient(to left, rgb(0 0 0 / var(--dm-tapada)) var(--dm-term-w), black 0);
-    transition: --dm-tapada var(--rad-dur-fast) var(--rad-ease-out) var(--dm-tapa-espera), clip-path 0s linear var(--dm-tapa-espera);
-  }
-  .dm-escena[data-tapa]:has(> .dm-term[data-abierto]) > .dm-conv {
-    --dm-tapada: 0;
-    clip-path: inset(-100vh var(--dm-term-w) -100vh -100vw);
-    transition: --dm-tapada var(--dm-tapa-sale) var(--rad-ease-in-out), clip-path 0s linear var(--dm-tapa-sale);
+  .dm-escena:not([data-relevo]) > .dm-conv { transition: opacity var(--rad-dur-fast) var(--rad-ease-out) var(--dm-tapa-espera), visibility 0s; }
+  .dm-escena:has(> .dm-term[data-abierto]) > .dm-conv.dm-conv {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity var(--dm-tapa-sale) var(--rad-ease-in-out), visibility 0s linear var(--dm-tapa-sale), clip-path 0s linear var(--dm-tapa-sale);
   }
   .dm-escena:not([data-releva], [data-turna]) > .dm-term[data-abierto] {
     transition: opacity var(--rad-dur-base) var(--rad-ease-out) var(--dm-tapa-sale), transform var(--rad-dur-base) var(--rad-ease-out) var(--dm-tapa-sale), visibility 0s;

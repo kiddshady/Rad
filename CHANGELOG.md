@@ -1,5 +1,15 @@
 # Changelog
 
+## BlackCode 1.50.0 (2026-12-07): la terminal ocupa toda la hoja
+
+Fran: que al abrirse «ocupe todo el panel en vez de que llegue al tope del
+browser»; abre y cierra fácil, y «sirve para tapar el chat».
+
+- **La hoja entera**, con el mismo margen de los cuatro lados. La conversación
+  se esfuma completa antes de que entre el panel y vuelve cuando se fue; con la
+  terminal abierta queda oculta, así que tampoco agarra clics ni foco. Se van
+  la máscara y el recorte parcial de la 1.49.0.
+
 ## BlackCode 1.49.1 (2026-12-07): la letra de la terminal, a 14
 
 Fran: con la terminal ancha, tres Ctrl++ «quedó visualmente re cómodo», y que

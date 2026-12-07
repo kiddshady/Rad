@@ -5,7 +5,7 @@
 // Es la terminal de NeonCode. El lado main vino portado; este panel se
 // reescribió sobre Rad. Comparte el hueco de la escena con el canvas y el
 // navegador: uno solo abierto a la vez. Pero no empuja a la conversación: la
-// tapa, con el ancho del navegador estirado hasta el tope (--dm-term-w).
+// tapa, ocupando la hoja entera.
 //   - La shell arranca la primera vez que se abre el panel, no con la app.
 //   - Cerrar el panel NO la mata: cerrar la vista de algo que está corriendo no
 //     es matarlo, y volver a abrir tiene que encontrar lo que quedó. Se muere
@@ -298,15 +298,12 @@ export function montarTerminal({ escena, turnos, router, carpeta = () => '' }) {
 
   // ---------- Abrir y cerrar ----------
   let cerrando = null;
-  let destapando = null;
   async function abrir() {
     if (abierto()) { term?.focus(); return true; }
     // (se espera el turno: el navegador saca la foto de su página antes de irse)
     await turnos.pedir('terminal');
     if (abierto()) { term?.focus(); return true; }
     clearTimeout(cerrando);
-    clearTimeout(destapando);
-    escena.setAttribute('data-tapa', '');
     escena.setAttribute('data-panel', 'terminal');
     panel.setAttribute('data-abierto', '');
     panel.removeAttribute('aria-hidden');
@@ -337,9 +334,6 @@ export function montarTerminal({ escena, turnos, router, carpeta = () => '' }) {
     cerrando = setTimeout(() => {
       if (!abierto() && escena.getAttribute('data-panel') === 'terminal') escena.removeAttribute('data-panel');
     }, ms('dur-base') + 40);
-    // …y la máscara, cuando la conversación terminó de volver
-    clearTimeout(destapando);
-    destapando = setTimeout(() => escena.removeAttribute('data-tapa'), ms('dur-base') + ms('dur-fast') + 60);
   }
   async function reiniciar() {
     if (!term) return;
