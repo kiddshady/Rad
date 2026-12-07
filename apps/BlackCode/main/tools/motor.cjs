@@ -72,7 +72,7 @@ function activeToolNames(run) {
   // tarea, solo las de lectura; la pantalla tampoco, que es lo más privado.
   // (Los servidores MCP que preguntan los saca chat.cjs antes de armar la sesión.)
   if (run?.tarea) {
-    names = names.filter((n) => n !== 'schedule' && n !== 'delegate' && n !== 'generate_image' && n !== 'canvas');
+    names = names.filter((n) => n !== 'schedule' && n !== 'delegate' && n !== 'generate_image' && n !== 'canvas' && n !== 'ask_agent');
     if (!run.tarea.actuar) names = names.filter((n) => READ_ROUND_TOOLS.has(n) && n !== 'screen_capture');
   }
   // Un turno de una LLAMADA de voz (main/telefono.cjs): el usuario está
@@ -107,7 +107,13 @@ function activeToolNames(run) {
   } else {
     names = names.filter((n) => n !== 'hang_up');
   }
+  // Un turno que encargó un agente de OTRA PC (main/enlace.cjs): no le encarga
+  // nada a nadie (dos agentes pasándose la pelota no tienen fin) ni lanza
+  // subagentes (su pregunta no dice qué tool es, y acá de eso depende la tarjeta).
+  if (run?.enlace) names = names.filter((n) => n !== 'ask_agent' && n !== 'delegate');
   if (run?.subagent) {
+    // (hablarle a un agente de otra PC es de quien habla con el usuario)
+    names = names.filter((n) => n !== 'ask_agent');
     names = names.filter((n) => n !== 'delegate' && n !== 'schedule' && n !== 'remember' && n !== 'create_skill'
       // (ni genera imágenes: gasta plata del usuario, y la pide quien habla con él)
       && n !== 'generate_image'
@@ -247,6 +253,7 @@ function argsDigest(name, args) {
     case 'sqlite_query': return cut(`${base(a.db)} · ${a.sql}`, 70);
     case 'db_query': return cut(a.sql);
     case 'remember': return cut(a.fact);
+    case 'ask_agent': return cut(a.message);
     case 'recall': return cut(a.id || a.query);
     case 'chat_read': {
       const tramo = a.around != null ? ` · around #${a.around}` : a.from != null || a.to != null ? ` · #${a.from ?? 1}–${a.to ?? 'end'}` : '';
@@ -555,7 +562,7 @@ async function runTool(run, name, args) {
     const completo = String(out ?? '');
     // el chip de `delegate` es donde el usuario lee el informe del subagente:
     // con 600 caracteres no se lee nada
-    step.out = completo.slice(0, name === 'delegate' ? DELEGATE_CHIP_CHARS : CHIP_CHARS);
+    step.out = completo.slice(0, name === 'delegate' || name === 'ask_agent' ? DELEGATE_CHIP_CHARS : CHIP_CHARS);
     step.outCut = completo.length > step.out.length;
     run._callId = null;
     notifyOriginal.call(run, 'tool:result', {
@@ -626,7 +633,7 @@ async function runTool(run, name, args) {
     // Un `delegate` cortado por el Stop vuelve con los informes parciales y no
     // con un error, así que el chip quedaba con su tilde de ok arriba de cuatro
     // subagentes cortados y el pie decía "1 ok". Lo que pasó fue un cancel.
-    return settle(name === 'delegate' && run.ac?.signal?.aborted ? 'aborted' : 'ok', out);
+    return settle((name === 'delegate' || name === 'ask_agent') && run.ac?.signal?.aborted ? 'aborted' : 'ok', out);
   } catch (err) {
     return settle('error', `error: ${String(err?.message || err)}`);
   }

@@ -31,6 +31,7 @@ const chats = require('./chats.cjs');
 const skills = require('./skills.cjs');
 const imagenes = require('./imagenes.cjs');
 const agenda = require('./agenda.cjs');
+const agentes = require('./agentes.cjs');
 
 let listo = false;
 let mcpApp = null; // los servidores MCP de la app (main/mcp.cjs), o null
@@ -71,7 +72,7 @@ function sincronizarMcp() {
  *   imagenes           { getKey(), ajustes(), deMentira }: la llave de Venice, lo
  *                      elegido en Settings y si es el humo (generate_image)
  */
-function iniciar({ carpeta = null, trash = null, shell = null, capturador = null, pantallas = null, titulosDeChats = null, avisar = null, ventana = null, modeloVe = null, abrirAfuera = null, alProducir = null, getKey = null, getSecret = null, webSearch = null, subagentes = null, memoria: memoriaApp = null, chats: chatsApp = null, skills: skillsApp = null, imagenes: imagenesApp = null, mcp: mcpDeLaApp = null, tareas: tareasApp = null, reservada = null, permitidas = [] } = {}) {
+function iniciar({ carpeta = null, trash = null, shell = null, capturador = null, pantallas = null, titulosDeChats = null, avisar = null, ventana = null, modeloVe = null, abrirAfuera = null, alProducir = null, getKey = null, getSecret = null, webSearch = null, subagentes = null, memoria: memoriaApp = null, chats: chatsApp = null, skills: skillsApp = null, imagenes: imagenesApp = null, mcp: mcpDeLaApp = null, tareas: tareasApp = null, otrosAgentes = null, reservada = null, permitidas = [] } = {}) {
   // (la carpeta de la app: ninguna tool que toma una ruta entra ahí, salvo a lo
   // que es para el agente: las imágenes que generó y el taller de run_code; ver base.cjs)
   base.setReservada(reservada, { permitidas: [...permitidas, ...(carpeta ? [path.join(carpeta, 'images'), path.join(carpeta, 'code-workspace')] : [])] });
@@ -106,6 +107,8 @@ function iniciar({ carpeta = null, trash = null, shell = null, capturador = null
     sincronizarMcp();
   }
   if (tareasApp) agenda.configurar(tareasApp);
+  // (el agente de otra PC: { remoto, pedir, nombre, espejo }; ver agentes.cjs)
+  if (otrosAgentes) agentes.configurar(otrosAgentes);
   if (imagenesApp) imagenes.configurar({ ...imagenesApp, ...(carpeta ? { carpeta } : {}), ...(modeloVe ? { modeloVe } : {}) });
   motor.configurar({ classifyOsTarget: abrir.classifyOsTarget });
   // el hijo de `delegate` es una sesión como la de cualquier turno
@@ -113,7 +116,7 @@ function iniciar({ carpeta = null, trash = null, shell = null, capturador = null
   if (listo) return;
   motor.registrar({
     ...archivos.runners, ...comandos.runners, ...trabajos.runners, ...busqueda.runners,
-    ...codigo.runners, ...datos.runners, ...web.runners, ...abrir.runners, ...captura.runners, ...lienzo.runners, ...navegador.runners, ...notas.runners, ...delegar.runners, ...memoria.runners, ...llamada.runners, ...chats.runners, ...imagenes.runners, ...skills.runners, ...agenda.runners,
+    ...codigo.runners, ...datos.runners, ...web.runners, ...abrir.runners, ...captura.runners, ...lienzo.runners, ...navegador.runners, ...notas.runners, ...delegar.runners, ...memoria.runners, ...llamada.runners, ...chats.runners, ...imagenes.runners, ...skills.runners, ...agenda.runners, ...agentes.runners,
   });
   listo = true;
 }
@@ -182,8 +185,11 @@ module.exports = {
     // lista de tools cambie a mitad de un turno lo rompe.)
     const sinNotas = Array.isArray(opciones?.tools) && opciones.tools.some((n) => n === 'notepad' || n === 'notepad_write') && !notas.lista();
     // (lo mismo con la memoria, si la app no la configuró)
-    const fuera = new Set([...(sinNotas ? ['notepad', 'notepad_write'] : []), ...(memoria.lista() ? [] : ['remember', 'recall']), ...(chats.lista() ? [] : ['chat_search', 'chat_read']), ...(skills.lista() ? [] : ['skill', 'create_skill']), ...(imagenes.lista() ? [] : ['generate_image'])]);
+    const fuera = new Set([...(sinNotas ? ['notepad', 'notepad_write'] : []), ...(memoria.lista() ? [] : ['remember', 'recall']), ...(chats.lista() ? [] : ['chat_search', 'chat_read']), ...(skills.lista() ? [] : ['skill', 'create_skill']), ...(imagenes.lista() ? [] : ['generate_image']), ...(agentes.lista() ? [] : ['ask_agent'])]);
     const s = sesion.crear(fuera.size && Array.isArray(opciones?.tools) ? { ...opciones, tools: opciones.tools.filter((n) => !fuera.has(n)) } : opciones);
+    // (con quién habla ask_agent: lo dice la guía de las tools)
+    const otro = agentes.quien();
+    if (otro) s.run.otroAgente = `${otro.agente}, on ${otro.equipo || 'another computer'}`;
     const sistema = s.sistema;
     // …y los canvas que este chat tiene abiertos: su cuerpo no viaja en la
     // conversación, así que sin esta lista el modelo no sabe que existen
@@ -222,6 +228,8 @@ module.exports = {
   agendaPide: (args) => agenda.accionDe(args) !== 'list',
   // ¿esa llamada toca credenciales o la carpeta de la app? El motivo, o null (sensibles.cjs)
   sensible: require('./sensibles.cjs').motivo,
+  // ¿esa tool solo lee? (lo mira un turno que encargó el agente de otra PC)
+  lectura: motor.READ_ROUND_TOOLS,
   // lo que una tarea programada sabe de sí misma cuando corre sin tools
   notaDeTarea: require('./guardas.cjs').TASK_NOTE,
   plegar: require('./guardas.cjs').foldToolRows,

@@ -64,6 +64,7 @@ const DE_TOOL = {
   mcp: 'enchufe', delegate: 'delegate',
   remember: 'memoria', recall: 'memoria',
   generate_image: 'varita',
+  ask_agent: 'agentes',
   hang_up: 'colgar',
 };
 

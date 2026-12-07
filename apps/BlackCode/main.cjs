@@ -75,7 +75,10 @@ function arrancar() {
   // (la bandeja ya no cambia con el micrófono ni con una llamada: el punto rojo
   // se sacó el 29/11/2026 a pedido de Fran, «no se ve y ni siquiera llama la
   // atención»; el ícono es siempre el mismo)
-  pedidos = chat.wire(rad, { llave });
+  // El enlace con el BlackCode de otra PC (que el agente de una le encargue algo
+  // al de la otra): apagado de fábrica en las dos. Ver main/enlace.cjs.
+  const enlace = require('./main/enlace.cjs').crear(rad);
+  pedidos = chat.wire(rad, { llave, enlace });
   // (solo en el humo, donde la bandeja no se crea: qué ícono tendría)
   if (process.env.RAD_SMOKE) rad.handle('bandeja:icono', () => path.basename(bandeja.icono()));
   // El puente al celular (BlackCode Mobile): apagado de fábrica, se prende en
@@ -142,6 +145,7 @@ function arrancar() {
     bandeja.mirar();
     require('electron').nativeTheme.on('updated', () => { bandeja.mirar(); });
     movil.aplicar();
+    enlace.aplicar();
     atajo.prender();
   });
 }

@@ -79,8 +79,11 @@ function entorno(run) {
  *   telefono         { actuar }: el nivel de cada uno de los cuatro grupos
  *                    ('off' | 'ask' | 'allow'), el que Fran dejó en
  *                    Settings › Calls (ver llamada-politica.cjs y motor.cjs)
+ *
+ * Y la de un turno que encargó un agente de otra PC (main/enlace.cjs):
+ *   enlace           true: no le encarga nada a nadie ni lanza subagentes
  */
-function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confirm, subagente = null, callPrefix = null, cwd = null, tarea = null, telefono = null }) {
+function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confirm, subagente = null, callPrefix = null, cwd = null, tarea = null, telefono = null, enlace = false }) {
   const run = {
     reqId,
     convoId,
@@ -91,6 +94,7 @@ function crear({ reqId, convoId, ac, tools = [], confirma = true, notify, confir
     // a false y ningún grupo se prendía nunca; un true suelto de antes = todo en
     // 'off', y los booleanos por grupo de la 1.43.0 se leen 'ask' / 'off')
     ...(telefono ? { telefono: { actuar: politica.normalizar(telefono.actuar) } } : {}),
+    ...(enlace === true ? { enlace: true } : {}),
     ...(callPrefix ? { callPrefix } : {}),
     ...(typeof cwd === 'string' ? { cwd } : {}),
     steps: [],

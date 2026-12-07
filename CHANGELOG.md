@@ -1,5 +1,24 @@
 # Changelog
 
+## BlackCode 1.52.0 (2026-12-07): los agentes de dos PCs se hablan
+
+Fran: «que zac hable con kai, para que sea más fácil delegar», y que esas
+charlas queden guardadas en Channels, en un canal «Agents» con el robotito de la
+pestaña.
+
+- **`ask_agent`** (grupo opcional «Other agents»): un agente le encarga algo al
+  de otra PC, espera y cuenta qué pasó. Stop frena a los dos. Si la otra PC está
+  apagada, lo dice.
+- **Settings › Integrations › Other agents**: en una PC se elige quién contesta
+  y se copia un código; en la otra se pega. Solo por Tailscale, con una clave
+  aparte de la del celu, y apagado de fábrica.
+- **Los permisos**: que lo pida un agente no vale como un sí. La tarjeta sale en
+  las dos PCs y se contesta en cualquiera. «Let it act without asking» la saca
+  para casi todo; mandar a la papelera, subir archivos, generar imágenes,
+  agendar y tocar credenciales preguntan siempre.
+- **Channels › Agents**: la charla queda en las dos PCs, con el nombre de cada
+  agente. En la que pide se lee y no se escribe.
+
 ## BlackCode 1.51.0 (2026-12-07): tocar un chat cierra la terminal
 
 Con la terminal ocupando toda la hoja, tocar otro chat lo cambiaba atrás y no

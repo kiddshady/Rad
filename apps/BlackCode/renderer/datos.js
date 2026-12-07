@@ -184,9 +184,78 @@ export function chatDeVoz(agenteId, ahora = Date.now()) {
   return nuevo;
 }
 /** ¿Es un chat de canal? Lo que entra solo, sin tipearlo en la PC: lo dicho al
- *  Atom Echo (`voz`), lo que llega de Telegram (`canal: 'telegram'`) y lo
- *  dicho en una llamada de voz (`canal: 'telefono'`). Van en el grupo Channels. */
-export const deCanal = (c) => c?.voz === true || c?.canal === 'telegram' || c?.canal === 'telefono';
+ *  Atom Echo (`voz`), lo que llega de Telegram (`canal: 'telegram'`), lo
+ *  dicho en una llamada de voz (`canal: 'telefono'`) y lo que se dicen dos
+ *  agentes de PCs distintas (`canal: 'agentes'`). Van en el grupo Channels. */
+export const deCanal = (c) => c?.voz === true || c?.canal === 'telegram' || c?.canal === 'telefono' || c?.canal === 'agentes';
+
+// ---------- Los chats entre agentes (Channels › Agents) ----------
+// Lo que un agente le encarga a uno de otra PC (main/enlace.cjs) queda guardado
+// en las dos, en un chat propio. Hay uno por cada chat desde el que se encargó.
+//   - En la PC que RECIBE es un chat de verdad: el agente contesta ahí, y el
+//     usuario también le puede escribir.
+//   - En la que PIDE es un espejo (`espejo: true`): muestra lo que se dijeron y
+//     no se escribe en él.
+// `con`: cómo se llama el otro agente; `equipo`: en qué PC está.
+function chatEntreAgentes(agenteId, { hilo: clave, espejo = false, con, equipo }) {
+  const vigente = chats.get().lista.find((c) => c.canal === 'agentes' && (c.espejo === true) === espejo && c.hilo === clave && c.agente === agenteId);
+  if (vigente) return vigente;
+  const ahora = Date.now();
+  const nuevo = { id: nuevoId(), agente: agenteId, titulo: TITULO_NUEVO, auto: true, canal: 'agentes', hilo: clave, con, equipo, ...(espejo ? { espejo: true } : {}), cuenta: 0, creado: ahora, tocado: ahora, carpeta: carpetaInicio() };
+  chats.update((v) => { v.lista.push(nuevo); return v; });
+  avisar('chats');
+  return nuevo;
+}
+/** El chat donde un agente de acá atiende lo que le encarga uno de otra PC. */
+export const chatDeEncargo = (agenteId, { hilo: clave, de, equipo }) => chatEntreAgentes(agenteId, { hilo: `${equipo}:${clave}`, con: de, equipo });
+
+// Los encargos que se hicieron desde acá y siguen abiertos: id → { chat, mensaje }
+const espejos = new Map();
+/** ¿En ese espejo se espera la respuesta del otro agente? */
+export const esperaAlOtro = (chatId) => [...espejos.values()].some((e) => e.chat === chatId);
+/** Un agente de acá le encargó algo al de otra PC: queda en el espejo. */
+export async function espejoPide({ id, chat: origen, agente: agenteId, de, texto, remoto }) {
+  if (!agente(agenteId)) return;
+  const c = chatEntreAgentes(agenteId, { hilo: String(origen || id), espejo: true, con: remoto.agente, equipo: remoto.equipo });
+  const suyo = { id: nuevoId(), rol: 'assistant', texto: '', estado: 'escribiendo', de: remoto.agente };
+  const listo = (async () => {
+    const doc = await hilo(c.id);
+    if (!chat(c.id)) return null;
+    const v = doc.get();
+    const primero = v.mensajes.length === 0;
+    v.mensajes.push({ id: nuevoId(), rol: 'user', texto, t: Date.now(), canal: 'agentes', de }, suyo);
+    doc.set(v);
+    chats.update((x) => { const y = x.lista.find((z) => z.id === c.id); y.tocado = Date.now(); y.cuenta = v.mensajes.length; if (y.auto && primero) y.titulo = titular(texto); return x; });
+    if (primero && titulosConModelo()) nombrar(c.id, { texto, archivos: [], imagenes: 0 });
+    avisar('chats');
+    avisar('mensajes', { chat: c.id });
+    return doc;
+  })();
+  espejos.set(id, { chat: c.id, suyo, listo });
+  await listo;
+}
+/** …y contestó (o falló): sus pasos y su respuesta van al espejo. */
+export async function espejoFin({ id, texto, estado, nota, pasos }) {
+  const e = espejos.get(id);
+  if (!e) return;
+  espejos.delete(id);
+  const doc = await e.listo.catch(() => null);
+  // (se borró el chat mientras trabajaba: no se vuelve a crear)
+  if (!doc || !chat(e.chat)) return;
+  const v = doc.get();
+  const i = v.mensajes.indexOf(e.suyo);
+  if (i < 0) return;
+  const lista = Array.isArray(pasos) ? pasos : [];
+  // (un paso que quedó corriendo: el turno se cortó)
+  const como = (p) => (p.estado === 'run' ? 'aborted' : p.estado);
+  // (adelante de los pasos, un tramo vacío: lleva el nombre de quien los dio)
+  v.mensajes.splice(i, 0, ...(lista.length ? [{ id: nuevoId(), rol: 'assistant', texto: '', estado: 'ok', de: e.suyo.de }] : []), ...lista.map((p) => ({ id: nuevoId(), rol: 'tool', tool: p.tool, texto: p.texto, estado: como(p), ...(Number.isFinite(p.ms) ? { ms: p.ms } : {}), salida: p.salida ?? '', cortada: p.cortada === true })));
+  Object.assign(e.suyo, { texto: String(texto ?? ''), estado: ['ok', 'frenado', 'largo', 'rechazo', 'error'].includes(estado) ? estado : 'ok', t: Date.now(), ...(nota ? { nota } : {}), ...(lista.length ? { tools: lista.map((p) => ({ name: p.tool, status: como(p) })) } : {}) });
+  doc.set(v);
+  chats.update((x) => { const y = x.lista.find((z) => z.id === e.chat); y.tocado = Date.now(); y.cuenta = v.mensajes.length; return x; });
+  avisar('chats');
+  avisar('mensajes', { chat: e.chat });
+}
 /** El chat de una llamada de voz: uno por llamada (lo eligió Fran), atado al
  *  id de la conversación de ElevenLabs. Lo crea si hace falta, sin cambiar lo
  *  que hay en pantalla. */
@@ -771,6 +840,8 @@ const alViaje = (m) => {
   // de los mensajes del usuario, para que el modelo sepa cuánto pasó entre uno
   // y otro. Los de antes de la 1.4.0 no la tienen y viajan como siempre.)
   const cuando = m.rol === 'user' && typeof m.t === 'number' ? { t: m.t } : {};
+  // (lo escribió el agente de otra PC, no el usuario: el modelo lo tiene que saber en cada mensaje)
+  if (m.rol === 'user' && m.canal === 'agentes' && m.de) return { rol: 'user', texto: `[From ${m.de}, the agent on ${m.equipo || 'another computer'}]\n${m.texto}`, ...cuando };
   if (m.rol !== 'user' || !conAdjuntos(m)) return { rol: m.rol, texto: m.texto, ...cuando };
   return { rol: 'user', texto: paraElModelo(m), ...(m.imagenes?.length ? { imagenes: m.imagenes } : {}), ...cuando };
 };
@@ -797,12 +868,14 @@ export function modeloDelTurno(chatId, otro = null) {
 /** Manda un mensaje y abre la respuesta. Devuelve si lo mandó. `adjuntos`
  *  es { imagenes: [dataUrl], archivos: [{ name, size, content }] }: con
  *  adjuntos, el texto puede faltar. */
-export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = false, modo = null, telegram = null, telefono = false, modelo: otroModelo = null } = {}) {
+export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = false, modo = null, telegram = null, telefono = false, modelo: otroModelo = null, enlace = null } = {}) {
   const limpio = texto.trim();
   const imagenes = Array.isArray(adjuntos?.imagenes) ? adjuntos.imagenes : [];
   const archivos = Array.isArray(adjuntos?.archivos) ? adjuntos.archivos : [];
   const c = chat(chatId);
   if (!c || (!limpio && !imagenes.length && !archivos.length) || respuestas.has(chatId)) return false;
+  // (el espejo de una charla entre agentes se lee, no se escribe)
+  if (c.espejo) return false;
   const suyoA = agente(c.agente);
   // (una llamada puede ir con otro modelo, el de Settings › Calls: el mismo agente, otro motor)
   const elegido = modeloDelTurno(chatId, otroModelo);
@@ -823,7 +896,9 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
     // (`canal`: llegó de Telegram; `audio`, como un audio que pasó por Whisper)
     ...(telegram ? { canal: 'telegram', ...(telegram.audio ? { audio: true } : {}) } : {}),
     // (`canal: 'telefono'`: se dijo en una llamada de voz; es lo que entendió ElevenLabs)
-    ...(telefono ? { canal: 'telefono' } : {}) };
+    ...(telefono ? { canal: 'telefono' } : {}),
+    // (`canal: 'agentes'`: lo escribió el agente `de`, desde la PC `equipo`)
+    ...(enlace ? { canal: 'agentes', de: enlace.de, equipo: enlace.equipo } : {}) };
   const suyo ={ id: nuevoId(), rol: 'assistant', texto: '', estado: 'escribiendo', modelo: a.modelo };
   const historial = [...valor.mensajes.filter(viaja), mio].map(alViaje);
   // Las tools del agente, si su modelo las acepta.
@@ -844,7 +919,7 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
   if (primero && titulosConModelo()) nombrar(chatId, { texto: limpio, archivos: archivos.map((f) => f.name), imagenes: imagenes.length });
 
   const pedido = nuevoId();
-  respuestas.set(chatId, { pedido, mensaje: suyo, doc, pensando: false, guardado: Date.now(), cadaMs: cadaCuantoGuardar(pesoDe(doc.get())), voz: dicho === true, telegram: Boolean(telegram), telefono: telefono === true });
+  respuestas.set(chatId, { pedido, mensaje: suyo, doc, pensando: false, guardado: Date.now(), cadaMs: cadaCuantoGuardar(pesoDe(doc.get())), voz: dicho === true, telegram: Boolean(telegram), telefono: telefono === true, enlace: enlace?.turno ?? null });
   enviando.delete(chatId);
   porPedido.set(pedido, chatId);
   avisar('chats');
@@ -869,6 +944,8 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
       telegram: telegram ? (telegram.hablar ? 'voz' : 'texto') : '',
       // vino de una llamada de voz: lo que escriba se dice mientras llega, y sus tools solo leen
       telefono: telefono === true,
+      // lo encargó el agente de otra PC: quién (lo que puede hacer sin preguntar lo decide el main)
+      enlace: enlace ? { de: enlace.de, equipo: enlace.equipo } : null,
     });
   } catch {
     terminar(chatId, 'error', 'The request could not be sent.');
@@ -947,7 +1024,9 @@ function alLlegar(ev) {
     // (`porLlamada` { grupo, etiqueta }: la tarjeta de una llamada ofrece
     // «Allow for this call» para ese grupo; si no vino, no lo ofrece)
     const porLlamada = ev.porLlamada && typeof ev.porLlamada.grupo === 'string' && typeof ev.porLlamada.etiqueta === 'string' ? { grupo: ev.porLlamada.grupo, etiqueta: ev.porLlamada.etiqueta } : null;
-    r.confirmacion = { callId: ev.callId, name: ev.name, label: ev.label, args: ev.args ?? {}, vista: ev.vista ?? null, sub: ev.sub ?? null, sinConfiar: ev.sinConfiar === true, ...(typeof ev.sensible === 'string' && ev.sensible ? { sensible: ev.sensible } : {}), ...(plazoMs ? { plazoMs, desde: Date.now() } : {}), ...(porLlamada ? { porLlamada } : {}) };
+    r.confirmacion = { callId: ev.callId, name: ev.name, label: ev.label, args: ev.args ?? {}, vista: ev.vista ?? null, sub: ev.sub ?? null, sinConfiar: ev.sinConfiar === true, ...(typeof ev.sensible === 'string' && ev.sensible ? { sensible: ev.sensible } : {}), ...(plazoMs ? { plazoMs, desde: Date.now() } : {}), ...(porLlamada ? { porLlamada } : {}),
+      // (`remoto`: la pide el agente de otra PC, al que este le encargó algo)
+      ...(ev.remoto && typeof ev.remoto === 'object' ? { remoto: { agente: String(ev.remoto.agente ?? ''), equipo: String(ev.remoto.equipo ?? '') } } : {}) };
     avisar('confirmar', { chat: chatId, callId: ev.callId });
   } else if (ev.tipo === 'confirmar-fin') {
     // El proceso principal dejó de esperar esa tarjeta (en una llamada, a los
@@ -1042,5 +1121,5 @@ function terminar(chatId, estado, nota, ev = null) {
   avisar('respuesta', { chat: chatId });
   if (habiaTarjeta) avisar('confirmar', { chat: chatId, callId: habiaTarjeta, fin: 'turno' });
   // (terminó un turno: lo usa la voz, para avisar y para mandar la frase que quedó esperando)
-  avisar('turno', { chat: chatId, estado, voz: r.voz === true, telegram: r.telegram === true, telefono: r.telefono === true, texto: r.mensaje.texto, nota: nota ?? '' });
+  avisar('turno', { chat: chatId, estado, voz: r.voz === true, telegram: r.telegram === true, telefono: r.telefono === true, enlace: r.enlace ?? null, texto: r.mensaje.texto, nota: nota ?? '' });
 }

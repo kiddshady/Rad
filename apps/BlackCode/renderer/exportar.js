@@ -51,7 +51,7 @@ const NOTAS = {
 // Cómo terminó un turno o una tool, en palabras.
 const ESTADOS_TURNO = { ok: 'completed', frenado: 'stopped by the user', cortado: 'unfinished (the app was closed)', largo: 'cut off (maximum length)', rechazo: 'declined by the model', error: 'error', escribiendo: 'still answering at export time' };
 const ESTADOS_TOOL = { ok: 'ok', error: 'error', declined: 'declined by the user', aborted: 'aborted', blocked: 'blocked (loop guard)', run: 'still running' };
-const CANALES = { voz: 'spoken (microphone)', telegram: 'Telegram', telegramAudio: 'Telegram voice note', telefono: 'phone call', texto: 'typed' };
+const CANALES = { voz: 'spoken (microphone)', telegram: 'Telegram', telegramAudio: 'Telegram voice note', telefono: 'phone call', agentes: 'sent by another agent', texto: 'typed' };
 
 const p2 = (n) => String(n).padStart(2, '0');
 const fecha = (ms) => {
@@ -88,7 +88,7 @@ const marcasDe = (imagenes, archivos) => [
   ...archivos.map((f) => `[file: ${f?.name ?? 'file'}]`),
 ];
 
-const canalDe = (m) => (m?.canal === 'telefono' ? 'telefono' : m?.canal === 'telegram' ? (m.audio ? 'telegramAudio' : 'telegram') : m?.voz ? 'voz' : 'texto');
+const canalDe = (m) => (m?.canal === 'agentes' ? 'agentes' : m?.canal === 'telefono' ? 'telefono' : m?.canal === 'telegram' ? (m.audio ? 'telegramAudio' : 'telegram') : m?.voz ? 'voz' : 'texto');
 
 // ---------- El análisis: los mensajes, en turnos ----------
 
@@ -190,7 +190,7 @@ export function chatAMarkdown({ chat = {}, agente = 'Agent', yo = 'You', mensaje
   const bloques = [];
   let turno = null; // el del agente que se está juntando: { partes: [] }
   const cerrar = () => {
-    if (turno && turno.partes.length) bloques.push(`**${agente}**\n\n${turno.partes.join('\n\n')}`);
+    if (turno && turno.partes.length) bloques.push(`**${turno.de ?? agente}**\n\n${turno.partes.join('\n\n')}`);
     turno = null;
   };
   for (const m of mensajes) {
@@ -199,11 +199,13 @@ export function chatAMarkdown({ chat = {}, agente = 'Agent', yo = 'You', mensaje
       const texto = String(m.texto ?? '').trim();
       const marcas = marcasDe(Array.isArray(m.imagenes) ? m.imagenes.length : 0, Array.isArray(m.archivos) ? m.archivos : []);
       const cuerpo = [texto, marcas.join(' ')].filter(Boolean).join('\n\n');
-      bloques.push(`**${yo}**\n\n${cuerpo || '_(empty message)_'}`);
+      bloques.push(`**${m.de ?? yo}**\n\n${cuerpo || '_(empty message)_'}`);
       continue;
     }
     if (m?.rol !== 'assistant' && m?.rol !== 'tool') continue;
     turno ??= { partes: [] };
+    // (en una charla entre agentes, `de` es quién lo escribió)
+    if (m.de) turno.de = m.de;
     if (m.rol === 'tool') {
       // la tool no entra; lo que dejó a la vista (una captura, una imagen), sí, como marca
       const n = Array.isArray(m.imagenes) ? m.imagenes.length : 0;
@@ -327,8 +329,8 @@ function toolMd(fila, num, nivel = 0) {
 }
 
 function turnoMd(t, cx) {
-  const yo = cx.yo || 'You';
-  const agente = cx.agente?.nombre || 'Agent';
+  const yo = t.usuario?.de || cx.yo || 'You';
+  const agente = t.asistentes.find((m) => m.de)?.de || cx.agente?.nombre || 'Agent';
   const partes = [];
   const cuando = t.inicio ? ` · ${fechaHora(t.inicio)}` : '';
   partes.push(`### Turn ${t.n}${cuando}`);
@@ -544,8 +546,8 @@ function toolHtml(fila, num, I) {
 }
 
 function turnoHtml(t, cx, md, I) {
-  const yo = cx.yo || 'You';
-  const agente = cx.agente?.nombre || 'Agent';
+  const yo = t.usuario?.de || cx.yo || 'You';
+  const agente = t.asistentes.find((m) => m.de)?.de || cx.agente?.nombre || 'Agent';
   const u = t.usuario;
   const partes = [];
   partes.push(`<div class="thead"><span class="num">${t.n}</span><span class="lbl">Turn ${t.n}</span>${t.inicio ? `<span>${esc(fechaHora(t.inicio))}</span>` : ''}${t.ms != null ? `<span class="pill">${ic(I.reloj)}${esc(duracion(t.ms))}</span>` : ''}${t.estado ? `<span class="pill"><span class="dot ${tono(t.estado)}"></span>${esc(ESTADOS_TURNO[t.estado] ?? t.estado)}</span>` : ''}</div>`);

@@ -99,7 +99,8 @@ function textoDe(m) {
   if (m?.rol === 'user' || m?.rol === 'assistant') return typeof m.texto === 'string' ? m.texto : '';
   return '';
 }
-const quien = (m) => (m.rol === 'tool' ? `tool ${m.tool ?? ''}`.trim() : m.rol);
+// (en un chat de Channels › Agents, `de` dice qué agente lo escribió: no es el usuario)
+const quien = (m) => (m.rol === 'tool' ? `tool ${m.tool ?? ''}`.trim() : m.canal === 'agentes' && m.de ? `agent ${m.de}` : m.rol);
 
 async function runChatSearch(run, { query, scope, limit } = {}) {
   if (!lista()) return SIN_CHATS;
@@ -179,7 +180,7 @@ function renglon(m, i) {
   if (Array.isArray(m.archivos) && m.archivos.length) marcas.push(...m.archivos.map((f) => `[file: ${f?.name ?? 'file'}]`));
   if (m.rol === 'assistant' && m.estado && m.estado !== 'ok') marcas.push(`[${m.estado}]`);
   if (texto.length > MENSAJE_MAX) texto = `${texto.slice(0, MENSAJE_MAX)}… [message cut: ${texto.length - MENSAJE_MAX} more characters]`;
-  return `#${i + 1}${cuando} ${m.rol}:${marcas.length ? ' ' + marcas.join(' ') : ''}${texto ? `\n${texto}` : ''}`;
+  return `#${i + 1}${cuando} ${quien(m)}:${marcas.length ? ' ' + marcas.join(' ') : ''}${texto ? `\n${texto}` : ''}`;
 }
 
 async function runChatRead(run, { id, from, to, around } = {}) {

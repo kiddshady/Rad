@@ -25,7 +25,7 @@
 //                      llamada, que vence sola a ese tiempo; `porLlamada` { grupo, etiqueta }:
 //                      la de una llamada que ofrece «Allow for this call», que se contesta
 //                      con { callId, permitir: true, confiar: false, porLlamada: true })
-//     tipo 'confirmar-fin' { callId, motivo: 'timeout' }  esa tarjeta venció sin respuesta:
+//     tipo 'confirmar-fin' { callId, motivo }  esa tarjeta venció ('timeout') o la contestaron en la otra PC ('remoto'):
 //                      la interfaz la cierra sin contestar (ver esperarTarjeta)
 //   y 'fin' y 'error' llevan `tools`: lo que corrió en el turno.
 //   rad.invoke('chat:tools')    los grupos de tools y la carpeta de trabajo
@@ -51,6 +51,7 @@ const RESPONDER = { anthropic: anthropic.responder, venice: venice.responder, op
 // tres pedidos pasan por esto: el del chat, el de un subagente y el de una
 // tarea programada. El que le pone nombre a un chat (titulo.cjs), no.
 const hora = require('./hora.cjs');
+const { pideTarjeta, notaEncargo } = require('./enlace.cjs');
 const ROLES = new Set(['user', 'assistant']);
 // Las imágenes que adjunta el usuario: data URLs de los cuatro tipos que
 // aceptan los modelos. La interfaz deja hasta 4 por mensaje; acá el tope es
@@ -94,7 +95,7 @@ const ESPERA_MODELOS_MS = 8000;
 const RESULTADO_LLAMADA = 300;
 
 function limpiar(pedido) {
-  const { id, chat = '', agente = '', proveedor = 'anthropic', modelo, instrucciones, mensajes, tools = [], modo = 'manual', memoria = false, glosario = false, carpeta = '', voz = false, telegram = '', telefono = false } = pedido ?? {};
+  const { id, chat = '', agente = '', proveedor = 'anthropic', modelo, instrucciones, mensajes, tools = [], modo = 'manual', memoria = false, glosario = false, carpeta = '', voz = false, telegram = '', telefono = false, enlace = null } = pedido ?? {};
   if (typeof id !== 'string' || !id) throw new Error('[blackcode] el pedido no trae id');
   if (!RESPONDER[proveedor]) throw new Error(`[blackcode] proveedor desconocido: ${JSON.stringify(proveedor)}`);
   if (typeof modelo !== 'string' || !modelo) throw new Error('[blackcode] el pedido no trae modelo');
@@ -159,6 +160,9 @@ function limpiar(pedido) {
     // hacer el agente en la llamada lo lee el main de `_telefono` (laLlamada),
     // nunca de lo que mande la interfaz (main/telefono.cjs)
     telefono: telefono === true,
+    // ¿lo encargó el agente de otra PC? { de, equipo }: quién es. Lo que puede
+    // hacer sin preguntar lo lee el main de `_enlace`, en cada tool (main/enlace.cjs)
+    enlace: enlace && typeof enlace === 'object' ? { de: String(enlace.de ?? '').slice(0, 40), equipo: String(enlace.equipo ?? '').slice(0, 64) } : null,
   };
 }
 
@@ -310,7 +314,7 @@ function contestarTarjeta(respuesta, { pendientes, confiados, aprobados, epoca =
   return { ok: true, confio };
 }
 
-function wire(rad, { llave }) {
+function wire(rad, { llave, enlace = null }) {
   const activos = new Map(); // id del pedido -> AbortController
 
   // ---------- Las tools ----------
@@ -517,6 +521,8 @@ function wire(rad, { llave }) {
     },
   });
   const paraLasTareas = { tareas: { tareas, agentes: losAgentes, alBorrar: (t) => rad.send('tareas:borrada', { id: t.id, titulo: t.titulo }) } };
+  // …y el agente de otra PC, para ask_agent (main/enlace.cjs)
+  const paraLosAgentes = enlace ? { otrosAgentes: { remoto: enlace.remoto, pedir: enlace.pedir, nombre: (id) => losAgentes().find((a) => a?.id === id)?.nombre ?? '', espejo: (aviso) => rad.send('enlace:espejo', aviso) } } : {};
   // ---------- La voz ----------
   // Darle una orden a un agente hablándole al Atom Echo: BlackCode se
   // conecta al Echo, transcribe la frase en esta máquina y se la pasa a la
@@ -560,7 +566,7 @@ function wire(rad, { llave }) {
       ...paraElCanvas,
       ...paraElNavegador,
       ...paraLaBusqueda,
-      ...paraLosSubagentes, ...paraLaMemoria, ...paraLasImagenes, ...paraMcp, ...paraLasTareas,
+      ...paraLosSubagentes, ...paraLaMemoria, ...paraLasImagenes, ...paraMcp, ...paraLasTareas, ...paraLosAgentes,
       abrirAfuera: (u) => anotar(`url ${u}`),
       trash: (ruta) => fs.promises.rename(ruta, path.join(taller, '.trash', `${Date.now()}-${path.basename(ruta)}`)),
       // y no miran la pantalla de nadie: capturan una de mentira
@@ -578,7 +584,7 @@ function wire(rad, { llave }) {
     const carpeta = path.join(path.dirname(rad.store.dir), 'tools');
     fs.mkdirSync(carpeta, { recursive: true });
     const { desktopCapturer, screen } = require('electron');
-    herramientas.iniciar({ carpeta, reservada: path.dirname(rad.store.dir), alProducir, trash: (ruta) => shell.trashItem(ruta), shell, capturador: desktopCapturer, pantallas: screen, ...paraElCanvas, ...paraElNavegador, ...paraLaBusqueda, ...paraLosSubagentes, ...paraLaMemoria, ...paraLasImagenes, ...paraMcp, ...paraLasTareas, abrirAfuera: (u) => shell.openExternal(u) });
+    herramientas.iniciar({ carpeta, reservada: path.dirname(rad.store.dir), alProducir, trash: (ruta) => shell.trashItem(ruta), shell, capturador: desktopCapturer, pantallas: screen, ...paraElCanvas, ...paraElNavegador, ...paraLaBusqueda, ...paraLosSubagentes, ...paraLaMemoria, ...paraLasImagenes, ...paraMcp, ...paraLasTareas, ...paraLosAgentes, abrirAfuera: (u) => shell.openExternal(u) });
     herramientas.setCwd(rad.store.read(DOC_TOOLS)?.carpeta);
   }
   // Al salir, lo que quedó corriendo en segundo plano se mata.
@@ -1034,6 +1040,8 @@ function wire(rad, { llave }) {
     // llega, y la nota le dice qué puede hacer en la llamada (con todo
     // apagado, que sus tools solo leen).
     else if (pedido.telefono) pedido.instrucciones = [pedido.instrucciones, require('./telefono.cjs').notaLlamada(pedido.llamada.grupos, pedido.llamada.carpeta, pedido.tools)].filter(Boolean).join('\n\n');
+    // Uno que encargó el agente de otra PC: quién habla, y que su palabra no autoriza nada.
+    if (pedido.enlace) pedido.instrucciones = [pedido.instrucciones, notaEncargo(pedido.enlace)].filter(Boolean).join('\n\n');
     const avisar =(tipo, extra = {}) => rad.send('chat:evento', { id: pedido.id, tipo, ...extra });
     const control = new AbortController();
     activos.set(pedido.id, control);
@@ -1124,6 +1132,8 @@ function wire(rad, { llave }) {
         // (un turno de una llamada de voz: las de lectura, y las de los grupos
         // que Fran prendió en Settings › Calls; ver motor.cjs y llamada-politica.cjs)
         ...(llamada ? { telefono: { actuar: llamada.actuar } } : {}),
+        // (uno que encargó el agente de otra PC no le encarga nada a nadie)
+        enlace: Boolean(pedido.enlace),
         // (las tools de un servidor MCP con «preguntar» piden permiso también en automático)
         // …y agendar o borrar una tarea pide permiso SIEMPRE: ni el modo automático ni «no preguntar más en este chat» lo saltean
         // «No preguntar más en este chat» tampoco saltea a un servidor MCP que
@@ -1148,6 +1158,19 @@ function wire(rad, { llave }) {
         // ofrece «Allow for this call» si la política lo deja para esa tool,
         // con la época de la llamada en que se mostró.
         confirm(name, args, callId, quien = null) {
+          // La tarjeta del agente de OTRA PC, al que este le encargó algo
+          // (ask_agent): se muestra tal como la armó allá, acá no hay nada que
+          // mirar. Si la contestan del otro lado, esta se cierra.
+          if (quien?.remoto) {
+            const { tarjeta, signal, agente, equipo } = quien.remoto;
+            return esperarTarjeta({
+              pendientes, signal: AbortSignal.any([control.signal, signal]), callId, name, chat: pedido.chat, avisar, sinConfiar: true,
+              armar: async () => ({ callId, name, label: String(tarjeta.label ?? '').slice(0, 400), args: recortar(args), vista: tarjeta.vista ?? null, ...(tarjeta.sensible ? { sensible: String(tarjeta.sensible).slice(0, 200) } : {}), remoto: { agente, equipo } }),
+            }).then((v) => {
+              if (v === 'abort' && !control.signal.aborted) avisar('confirmar-fin', { callId, motivo: 'remoto' });
+              return v;
+            });
+          }
           return esperarTarjeta({
             pendientes, signal: control.signal, callId, name, chat: pedido.chat, avisar,
             armar: async () => {
@@ -1156,6 +1179,8 @@ function wire(rad, { llave }) {
               const sensible = herramientas.sensible(name, args);
               return { callId, name, label: String(name).startsWith('mcp_') ? '' : herramientas.argsDigest(name, args), args: recortar(args), vista, ...(quien?.sub ? { sub: quien.sub } : {}), ...(pedido.voz || mcp.pregunta(name) || sensible ? { sinConfiar: true } : {}), ...(sensible ? { sensible } : {}) };
             },
+            // (ni en un turno que encargó el agente de otra PC: ahí esa casilla no cuenta)
+            ...(pedido.enlace ? { sinConfiar: true } : {}),
             // (sin «Allow for this call» si la tool toca credenciales: eso se aprueba de a una)
             ...(llamada ? { sinConfiar: true, plazoMs: plazoTarjeta, remota: llamadas.hayRemota, ofrecerLlamada: !herramientas.sensible(name, args), epoca: epocaLlamada } : {}),
           });
@@ -1167,6 +1192,10 @@ function wire(rad, { llave }) {
       // aprobado «for this call» en este chat, consultados en cada tool, y ni
       // el modo automático ni «no preguntar más» las saltean.
       if (llamada) opcionesSesion.confirma = reglaDeLlamada(opcionesSesion.confirma, { carpeta: llamada.carpeta, actuar: llamada.actuar, confiados: () => aprobadosLlamada.get(pedido.chat), vigente: () => llamadas.paraElTurno().actuar });
+      // Un turno que encargó el agente de otra PC: manda el nivel que el usuario
+      // dejó en ESTA (Settings › Integrations), leído en cada tool. Ni el modo
+      // automático ni «no preguntar más en este chat» cuentan.
+      if (pedido.enlace) opcionesSesion.confirma = (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || mcp.pregunta(name) || pideTarjeta(name, enlace?.nivel() ?? 'ask', herramientas.lectura);
       sesion = herramientas.crearSesion(opcionesSesion);
       // ¿este modelo acepta imágenes? Lo usa la foto de browser_read
       sesion.run.ve = ve;

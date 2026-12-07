@@ -226,7 +226,9 @@ for (const api of ['anthropic', 'venice']) {
   const [p1, p2] = pedidos;
   const nombres = (p1.tools ?? []).map((t) => t.name ?? t.function?.name);
   // un modelo de Venice que no declara visión no recibe screen_capture
-  const esperadas = api === 'venice' ? total - 1 : total;
+  // …y sin otra PC conectada, ask_agent no viaja (main/enlace.cjs)
+  const esperadas = (api === 'venice' ? total - 1 : total) - 1;
+  if (nombres.includes('ask_agent')) failures.push(`${api}: ask_agent viajó sin otra PC conectada`);
   if (nombres.length !== esperadas || !nombres.includes('fs_write')) failures.push(`${api}: el pedido llevó ${nombres.length} tools (${nombres.join(', ') || 'ninguna'}); el agente tiene ${total} prendidas y se esperaban ${esperadas}`);
   if (api === 'venice' && nombres.includes('screen_capture')) failures.push('venice: se le ofreció screen_capture a un modelo que no declara visión');
   const system = api === 'anthropic' ? textoDe(p1.system) : textoDe(p1.messages?.[0]?.content);

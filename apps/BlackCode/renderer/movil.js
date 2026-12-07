@@ -48,7 +48,8 @@ function tarjeta(chatId) {
   let args = '';
   try { args = JSON.stringify(c.args ?? {}, null, 1); } catch { /* algo circular: no se muestra */ }
   return {
-    callId: c.callId, name: c.name, label: c.label ?? '', args: args.length > ARGS_MAX ? `${args.slice(0, ARGS_MAX)}…` : args, sub: c.sub ?? null,
+    // (la pide el agente de otra PC: va en el rótulo, que es lo que cualquier versión del celu muestra)
+    callId: c.callId, name: c.name, label: c.remoto ? `${c.label ? `${c.label} ` : ''}(asked by ${c.remoto.agente}, runs on ${c.remoto.equipo})` : c.label ?? '', args: args.length > ARGS_MAX ? `${args.slice(0, ARGS_MAX)}…` : args, sub: c.sub ?? null,
     // Lo mismo que ve la tarjeta de la PC (auditoría del 05/12/2026, punto 3):
     // qué va a cambiar (el diff, o la frase), si se puede «Don't ask again» y
     // la alarma de credenciales. El celu lo dibuja con vista-permiso.js, el de acá.
@@ -58,7 +59,7 @@ function tarjeta(chatId) {
 
 const RENGLONES_MAX = 400; // de un diff, lo que viaja al celu (la PC ya corta los muy grandes)
 /** La vista previa de un permiso, con un tope de renglones: un diff enorme no viaja entero por la malla. */
-function vistaAlCelu(v) {
+export function vistaAlCelu(v) {
   if (!v || typeof v !== 'object') return null;
   if (!Array.isArray(v.hunks)) return v;
   let quedan = RENGLONES_MAX;
@@ -76,8 +77,9 @@ function vistaAlCelu(v) {
 
 const nombreDe = (id) => datos.agente(id)?.nombre ?? '';
 // De qué subgrupo de Channels es un chat de canal, como en la lista de la PC
-// (chat.js, SUBCANALES): lo dicho al micrófono, Telegram o una llamada.
-const tipoCanal = (c) => (c.voz === true ? 'voz' : c.canal === 'telegram' ? 'telegram' : c.canal === 'telefono' ? 'llamadas' : null);
+// (chat.js, SUBCANALES): lo dicho al micrófono, Telegram, una llamada o lo que
+// se dicen dos agentes.
+const tipoCanal = (c) => (c.voz === true ? 'voz' : c.canal === 'telegram' ? 'telegram' : c.canal === 'telefono' ? 'llamadas' : c.canal === 'agentes' ? 'agentes' : null);
 
 const PEDIDOS = {
   estado() {
@@ -123,6 +125,7 @@ const PEDIDOS = {
     const c = datos.chat(id);
     if (!c) throw new Fallo(404, 'That chat does not exist anymore.');
     if (datos.respondiendo(id)) throw new Fallo(409, `${nombreDe(c.agente)} is still answering in this chat.`);
+    if (c.espejo) throw new Fallo(409, `This is what ${nombreDe(c.agente)} and ${c.con} told each other. Write to ${nombreDe(c.agente)} in another chat.`);
     const a = datos.agente(c.agente);
     if (imagenes?.length && !datos.modeloVe(a.proveedor, a.modelo)) throw new Fallo(400, `${a.nombre}'s model cannot see images.`);
     const ok = await datos.enviar(id, texto ?? '', imagenes?.length ? { imagenes, archivos: [] } : null);

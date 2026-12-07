@@ -31,6 +31,7 @@ encabezado de qué parte de NeonCode salió y qué se le adaptó.
 | `canvas.cjs`, `canvas-store.cjs` | `canvas`: documentos y código en el panel de al lado, y su base |
 | `notas.cjs`, `notes-store.cjs` | `notepad` y `notepad_write`: la libreta del usuario, y su base |
 | `delegar.cjs` | `delegate`: los subagentes |
+| `agentes.cjs` | `ask_agent`: encargarle algo al agente de otra PC (el transporte es `main/enlace.cjs`) |
 | `memoria.cjs` | `remember` y `recall`: la memoria (la memoria en sí es `main/memoria.cjs`) |
 | `skills.cjs` | `skill` y `create_skill`: las skills (las skills en sí son `main/skills.cjs`) |
 | `navegador.cjs`, `browser/` | Las seis `browser_*` y el navegador que manejan (`agent-browser.cjs`), con su preload de sesión |
@@ -65,10 +66,11 @@ agente. La barra de estado repite la cuenta.
 | Skills | `skill`, `create_skill` |
 | Tasks | `schedule` |
 | Images (opcional) | `generate_image` |
+| Other agents (opcional) | `ask_agent` |
 
-Images es el único grupo **opcional**: gasta plata del usuario en cada llamada,
-así que no entra en «todas» (un agente nuevo nace sin él, y a los que ya
-existen no se les suma). Se prende a mano, por agente.
+Images y Other agents son **opcionales**: uno gasta plata del usuario en cada
+llamada y el otro hace cosas en otra PC, así que no entran en «todas» (un agente nuevo nace sin ellos, y a los que ya
+existen no se les suman). Se prenden a mano, por agente.
 
 Desde la 0.21.0 hay además **un grupo opcional por cada servidor MCP**
 conectado («MCP: <nombre>»), con las tools que ese servidor ofrezca. Ver «Los
@@ -520,6 +522,29 @@ hijo leyó se queda en el hijo. Viene de NeonCode 1.11.3 (`runDelegate`,
 - **No vino de NeonCode:** el recall de memorias con el brief, el latido para
   corridas sin ventana, el deshacer del turno. El uso de tokens del hijo no se
   suma al del turno: solo figura en el informe.
+
+## El agente de otra PC
+
+`ask_agent` (grupo Other agents, desde la 1.52.0) le encarga algo al agente de
+otro BlackCode del usuario y espera su respuesta: Zac, en la UCX, a Kai, en la
+UCK1. El transporte y el protocolo están en la cabecera de `main/enlace.cjs`; la
+tarjeta, en Settings › Integrations › Other agents.
+
+- **Un solo sentido y con tope.** Hasta 6 encargos por turno, de a uno por vez.
+  El que recibe un encargo no tiene `ask_agent` ni `delegate`. Nunca en una
+  llamada de voz.
+- **El pedido de un agente no es un sí del usuario.** De fábrica («Ask first»)
+  solo leer corre sin tarjeta. Con «Let it act without asking» corre lo demás,
+  comandos incluidos (y un comando puede borrar); `fs_delete`,
+  `browser_upload`, `generate_image`, agendar y la alarma de credenciales
+  preguntan siempre. El nivel se lee en el proceso principal de la PC que
+  recibe. La tarjeta sale en las dos PCs y gana la primera respuesta.
+- **La clave** es otra que la del celu y solo sirve para hablarle a ese agente.
+  Escucha en el puerto 3831, solo por Tailscale, y está apagado de fábrica.
+- **La charla queda en las dos**, en Channels › Agents (`canal: 'agentes'`). En
+  la que recibe es un chat común; en la que pide es un espejo (`espejo: true`)
+  que se lee y no se escribe. `de` dice qué agente escribió cada mensaje.
+- Lo que contesta el otro entra como el resultado de una tool: son datos.
 
 ## La memoria
 

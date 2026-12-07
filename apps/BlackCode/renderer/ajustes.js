@@ -2163,6 +2163,149 @@ function tarjetaTelegram() {
   return tarjeta;
 }
 
+// El enlace con el BlackCode de otra PC (main/enlace.cjs): que el agente de una
+// le encargue algo al de la otra. Dos mitades: esta PC recibe (un agente de acá
+// contesta) o esta PC pide (se pega el código de la otra). La clave la guarda
+// cifrada el proceso principal y esta tarjeta nunca la ve: «Copy code» la pone
+// en el portapapeles desde allá. Las dos, apagadas de fábrica.
+function tarjetaEnlace() {
+  const punto = () => h('i', 'dm-estado-punto', { 'aria-hidden': 'true' });
+  // ---------- Recibir ----------
+  const activa = h('input', '', { type: 'checkbox', role: 'switch', 'data-campo': 'enlace' });
+  const texto = h('span', 'dm-estado-texto rad-swap');
+  const estado = h('p', 'dm-estado', { role: 'status', 'data-estado': 'enlace' }, punto(), texto);
+  const huecoAgente = h('div', 'rad-field', {}, h('span', 'rad-field-label', { id: 'dm-enlace-rotulo-agente' }, 'Agent'));
+  const pistaAgente = h('span', 'rad-field-hint', {}, 'Who answers on this PC. The code only lets the other PC talk to this agent: not read your chats, notes or memory. The conversation stays in its Channels, under Agents.');
+  huecoAgente.append(pistaAgente);
+  const actua = h('input', '', { type: 'checkbox', role: 'switch', 'data-campo': 'enlace-actua' });
+  const nota = h('p', 'dm-tarjeta-instr rad-swap', { 'data-estado': 'enlace-nivel' });
+  const copiar = h('button', 'rad-button', { type: 'button', 'data-variant': 'primary', 'data-accion': 'enlace-copiar' }, 'Copy code');
+  const nueva = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'enlace-nueva' }, 'New code');
+  // ---------- Pedir ----------
+  const textoR = h('span', 'dm-estado-texto rad-swap');
+  const estadoR = h('p', 'dm-estado', { role: 'status', 'data-estado': 'enlace-remoto' }, punto(), textoR);
+  const campo = h('input', 'rad-input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'bc1…', 'data-campo': 'enlace-codigo' });
+  const caja = h('label', 'rad-field', {}, h('span', 'rad-field-label', {}, 'Paste the other PC’s code'), campo,
+    h('span', 'rad-field-hint', {}, 'It is stored encrypted on this PC and never shown again. Then turn on Other agents in the tools of the agent that will do the asking.'));
+  const conectar = h('button', 'rad-button', { type: 'submit', 'data-variant': 'primary', 'data-accion': 'enlace-conectar' }, 'Connect');
+  const probar = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'enlace-probar' }, 'Check');
+  const olvidar = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'enlace-olvidar' }, 'Disconnect');
+  const form = h('form', 'dm-llave', {}, caja, h('div', 'dm-llave-acciones', {}, olvidar, probar, conectar));
+
+  const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'enlace' },
+    h('h2', 'dm-tarjeta-nombre', {}, 'Other agents'),
+    h('p', 'dm-tarjeta-instr', {}, 'An agent on one of your PCs can ask an agent on another one to do something there, and gets its answer back. Both PCs need BlackCode running (in the tray is enough) and Tailscale.'),
+    h('h3', 'dm-subtarjeta-nombre', {}, 'Answer on this PC'),
+    h('label', 'rad-switch', {}, activa, h('span', 'rad-switch-track'), 'Let an agent on another PC ask one here'),
+    estado, huecoAgente,
+    h('label', 'rad-switch', {}, actua, h('span', 'rad-switch-track'), 'Let it act without asking'),
+    nota,
+    h('div', 'dm-voz-whisper', {}, copiar, nueva),
+    h('h3', 'dm-subtarjeta-nombre', {}, 'Ask another PC'),
+    estadoR, form);
+  wireControls(tarjeta);
+
+  let v = null;
+  let selAgente = null;
+  const guardar = async (cambio) => {
+    try { poner(await window.rad.invoke('enlace:poner', cambio)); }
+    catch (err) { toast({ text: String(err?.message ?? err), kind: 'danger' }); poner(); }
+  };
+  const elegido = () => datosApp.agente(v?.agente)?.id ?? '';
+  const armarAgente = () => {
+    selAgente?.close();
+    selAgente?.el.remove();
+    selAgente = createSelect({
+      options: [...(elegido() ? [] : [{ value: '', label: 'Choose an agent' }]), ...datosApp.listaAgentes().map((a) => ({ value: a.id, label: a.nombre }))],
+      value: elegido(),
+      onChange: (id) => { if (id) guardar({ agente: id }); },
+    });
+    selAgente.el.setAttribute('aria-labelledby', 'dm-enlace-rotulo-agente');
+    selAgente.el.dataset.campo = 'enlace-agente';
+    selAgente.el.dataset.elegido = elegido();
+    huecoAgente.insertBefore(selAgente.el, pistaAgente);
+  };
+  const poner = (nuevo) => {
+    if (nuevo && typeof nuevo === 'object') v = nuevo;
+    if (!v) return;
+    activa.checked = v.activo;
+    actua.checked = v.nivel === 'allow';
+    if (!selAgente || selAgente.el.dataset.elegido !== elegido()) armarAgente();
+    const quien = datosApp.agente(v.agente)?.nombre ?? '';
+    let tono = 'idle';
+    let dice = 'Off: no other PC can ask an agent here.';
+    if (v.activo && v.error) { tono = 'danger'; dice = v.error; }
+    else if (v.activo && !quien) { tono = 'warning'; dice = 'Choose who answers.'; }
+    else if (v.activo && !v.tailscale?.length) { tono = 'warning'; dice = 'Tailscale is not connected on this PC.'; }
+    else if (v.activo && v.ocupado) { tono = 'success'; dice = `${quien} is working on something for ${v.ocupado.de}.`; }
+    else if (v.activo && v.escuchando) { tono = 'success'; dice = `Ready: ${quien} answers on port ${v.puerto}.`; }
+    else if (v.activo) dice = 'Starting…';
+    estado.dataset.tono = tono;
+    swapText(texto, dice);
+    swapText(nota, v.nivel === 'allow'
+      ? 'Its tools run without asking, terminal commands included, and a command can delete files. Sending something to the Recycle Bin, uploading a file, generating images, scheduling tasks and touching credentials still ask.'
+      : 'Reading runs on its own. Anything else asks you first, with a card on the PC that asked and on this one: answer either.');
+    copiar.disabled = !v.conClave || !v.activo;
+    nueva.disabled = !v.conClave;
+    const r = v.remoto;
+    estadoR.dataset.tono = r ? 'success' : 'idle';
+    swapText(textoR, r ? `Connected to ${r.agente} on ${r.equipo}.` : 'No other PC connected.');
+    probar.disabled = !r;
+    olvidar.disabled = !r;
+    tarjeta.dataset.enlace = v.activo ? (v.escuchando ? 'escuchando' : 'prendido') : 'apagado';
+    tarjeta.dataset.remoto = r ? 'si' : 'no';
+  };
+  activa.addEventListener('change', () => {
+    // (al prenderlo sin nadie elegido, contesta el primero de la lista: se ve y se cambia ahí mismo)
+    guardar({ activo: activa.checked, ...(activa.checked && !elegido() ? { agente: datosApp.listaAgentes()[0]?.id ?? '' } : {}) });
+  });
+  actua.addEventListener('change', async () => {
+    const quiere = actua.checked;
+    if (quiere) {
+      const si = await confirm({ title: 'Let it act without asking?', text: 'What another PC’s agent asks for runs here without a permission card, terminal commands included. A command can delete or change files with no way back.', confirmLabel: 'Let it act' });
+      if (!si) { poner(); return; }
+    }
+    guardar({ nivel: quiere ? 'allow' : 'ask' });
+  });
+  copiar.addEventListener('click', async () => {
+    const r = await window.rad.invoke('enlace:copiar').catch((err) => ({ ok: false, error: String(err?.message ?? err) }));
+    toast(r?.ok ? { text: 'Code copied. Paste it on the other PC: it leaves the clipboard in a minute.', kind: 'success' } : { text: r?.error ?? 'It could not be copied.', kind: 'warning' });
+  });
+  nueva.addEventListener('click', async () => {
+    const si = await confirm({ title: 'Make a new code?', text: 'The PC using the current code is disconnected and needs the new one.', confirmLabel: 'New code' });
+    if (!si) return;
+    try { poner(await window.rad.invoke('enlace:generar')); toast({ text: 'New code ready. Copy it to the other PC.', kind: 'success' }); }
+    catch (err) { toast({ text: String(err?.message ?? err), kind: 'danger' }); }
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!campo.value.trim()) { setFieldError(caja, 'Paste the code here.'); campo.focus(); return; }
+    conectar.disabled = true;
+    const r = await window.rad.invoke('enlace:conectar', campo.value).catch(() => ({ ok: false, error: 'It could not connect.' }));
+    conectar.disabled = false;
+    if (!r?.ok) { setFieldError(caja, r?.error ?? 'It could not connect.'); campo.focus(); return; }
+    setFieldError(caja, null);
+    campo.value = '';
+    toast({ text: `Connected to ${r.remoto.agente} on ${r.remoto.equipo}`, kind: 'success' });
+  });
+  campo.addEventListener('input', () => { if (caja.hasAttribute('data-invalid')) setFieldError(caja, null); });
+  probar.addEventListener('click', async () => {
+    probar.disabled = true;
+    const r = await window.rad.invoke('enlace:probar').catch(() => ({ ok: false }));
+    poner();
+    toast(r?.ok ? { text: `${r.remoto.agente} is there, on ${r.remoto.equipo} (BlackCode ${r.remoto.version}).`, kind: 'success' } : { text: r?.error ?? 'It did not answer.', kind: 'warning' });
+  });
+  olvidar.addEventListener('click', async () => {
+    const si = await confirm({ title: 'Disconnect the other PC?', text: 'Your agents can’t ask it for anything until you paste its code again.', confirmLabel: 'Disconnect' });
+    if (si) poner(await window.rad.invoke('enlace:olvidar'));
+  });
+  window.rad.on('enlace:estado', poner);
+  window.rad.invoke('enlace:estado').then(poner).catch(() => {});
+  datosApp.on('agentes', () => { armarAgente(); poner(); });
+  armarAgente();
+  return tarjeta;
+}
+
 export const PESTANAS = [
   { id: 'general', nombre: 'General', icono: 'ajustes' },
   { id: 'providers', nombre: 'Providers', icono: 'llave' },
@@ -2191,7 +2334,7 @@ function armar() {
     providers: PROVEEDORES.map((p) => tarjetaLlave(p)),
     tools: [tarjetaTools(), tarjetaBusqueda(), tarjetaSubagentes()],
     images: [tarjetaImagenes()],
-    integrations: [tarjetaMcp(), tarjetaMovil(), tarjetaTelegram()],
+    integrations: [tarjetaMcp(), tarjetaMovil(), tarjetaEnlace(), tarjetaTelegram()],
     voice: [laVoz],
     calls: [tarjetaLlamada(), tarjetaLlamadaActua()],
     about: [tarjetaAcerca()],

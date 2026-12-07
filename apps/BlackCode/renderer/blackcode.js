@@ -17,6 +17,7 @@ import { ICONOS } from './piezas.js';
 import { montarVoz, estadoDeVoz, estadoDeHabla } from './voz.js';
 import { montarMovil } from './movil.js';
 import { montarTelegram } from './telegram.js';
+import { montarEnlace } from './enlace.js';
 import { montarTelefono } from './telefono.js';
 import { montarLlamada } from './llamada.js';
 import { confirmarReinicio } from './actualizacion.js';
@@ -107,6 +108,10 @@ montarMovil();
 // Telegram: lo que se le escribe al bot entra al chat de Telegram de su
 // agente, y la respuesta vuelve allá. Ver telegram.js y main/telegram.cjs.
 montarTelegram();
+
+// El agente de otra PC: lo que encarga entra a un chat de Channels › Agents, y
+// lo que se le encarga desde acá queda copiado ahí. Ver enlace.js y main/enlace.cjs.
+montarEnlace();
 
 // La llamada de voz (ElevenLabs Agents): lo que se dice entra al chat de esa
 // llamada, y la respuesta vuelve a la llamada mientras se escribe. Ver

@@ -171,7 +171,7 @@ export function abrirPermiso(chatId, pide) {
   // en la memoria del proceso principal y se olvida al cortar.
   const porLlamada = pide.porLlamada && typeof pide.porLlamada.etiqueta === 'string' ? pide.porLlamada : null;
   const cuerpo = h('div', 'dm-permiso', {},
-    h('p', 'dm-permiso-que', pide.sub ? { 'data-sub': String(pide.sub) } : {}, pide.sub ? (pide.sub === true ? 'A subagent wants to run ' : `Subagent ${pide.sub} wants to run `) : 'The agent wants to run ', h('strong', 'rad-mono', {}, pide.name), pide.label ? ' on ' : '.', pide.label ? h('strong', '', {}, pide.label) : null, pide.label ? '.' : null),
+    h('p', 'dm-permiso-que', pide.sub ? { 'data-sub': String(pide.sub) } : {}, pide.remoto ? `${pide.remoto.agente}, on ${pide.remoto.equipo}, wants to run ` : pide.sub ? (pide.sub === true ? 'A subagent wants to run ' : `Subagent ${pide.sub} wants to run `) : 'The agent wants to run ', h('strong', 'rad-mono', {}, pide.name), pide.label ? ' on ' : '.', pide.label ? h('strong', '', {}, pide.label) : null, pide.label ? '.' : null),
     // (la alarma de credenciales: por qué esta tarjeta sale aunque el chat esté en automático)
     typeof pide.sensible === 'string' && pide.sensible ? h('p', 'dm-permiso-frase', { 'data-tono': 'warning', 'data-estado': 'permiso-sensible' }, `This touches ${pide.sensible}. It asks every time, even in auto mode.`) : null,
     vista,

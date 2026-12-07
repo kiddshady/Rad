@@ -329,7 +329,7 @@ try {
     ok('no tiene safe_mode (es del usuario) ni width/height (hay modelos que los rechazan)', !params.includes('safe_mode') && !params.includes('width') && !params.includes('height'), params.join());
     ok('su descripción avisa que gasta plata', /spends money/.test(def?.description ?? ''));
     const grupo = defs.GRUPOS.find((g) => g.id === 'images');
-    ok('va sola en un grupo OPCIONAL: no nace prendida', grupo?.opcional === true && grupo.tools.join() === 'generate_image' && defs.GRUPOS.filter((g) => g.opcional).length === 1, JSON.stringify(grupo));
+    ok('va sola en un grupo OPCIONAL: no nace prendida', grupo?.opcional === true && grupo.tools.join() === 'generate_image' && defs.GRUPOS.filter((g) => g.opcional).map((g) => g.id).join() === 'images,agents', JSON.stringify(grupo));
     ok('cada argumento de la definición es uno que la tool lee', params.every((p) => ['prompt', 'input_images', 'aspect_ratio', 'variants', 'negative_prompt', 'model', 'resolution', 'style', 'seed', 'look'].includes(p)), params.join());
     const motor = fs.readFileSync(path.join(APP, 'main', 'tools', 'motor.cjs'), 'utf8');
     ok('un subagente no la tiene (gasta plata del usuario)', /if \(run\?\.subagent\) \{[^}]*n !== 'generate_image'/s.test(motor));

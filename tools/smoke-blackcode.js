@@ -1195,8 +1195,8 @@ else {
   const form = modal();
   type(form.querySelector('[data-campo="nombre"]'), 'Toolsmith');
   const interruptores = [...form.querySelectorAll('[data-campo="tools"] input[role="switch"]')];
-  if (interruptores.map((i) => i.dataset.grupo).join() !== 'files,commands,code,data,web,browser,desktop,screen,canvas,notes,subagents,memory,skills,tasks,images' || !interruptores.every((i) => i.checked === (i.dataset.grupo !== 'images'))) fail(`el formulario ofrece las tools: ${interruptores.map((i) => `${i.dataset.grupo}=${i.checked}`).join(', ')}`);
-  // un agente nuevo nace con todas prendidas (menos Images, que gasta plata y es opcional): se le apaga la web
+  if (interruptores.map((i) => i.dataset.grupo).join() !== 'files,commands,code,data,web,browser,desktop,screen,canvas,notes,subagents,memory,skills,tasks,images,agents' || !interruptores.every((i) => i.checked === !['images', 'agents'].includes(i.dataset.grupo))) fail(`el formulario ofrece las tools: ${interruptores.map((i) => `${i.dataset.grupo}=${i.checked}`).join(', ')}`);
+  // un agente nuevo nace con todas prendidas (menos Images, que gasta plata, y Other agents: son opcionales): se le apaga la web
   for (const i of interruptores) if (i.dataset.grupo === 'web') i.click();
   enIngles('en el formulario con tools');
   primary().click();
@@ -1488,7 +1488,7 @@ else {
     const abrir = async () => { boton.click(); await until(() => menus().length > 0, 2000); await sleep(dur('base') + 60); };
     await abrir();
     const filasMenu = [...menus()[0].querySelectorAll('.rad-menu-item')].map((i) => i.textContent.trim());
-    if (filasMenu.join() !== 'Files,Commands,Code,Databases,Web,Browser,Desktop,Screen,Canvas,Notes,Subagents,Memory,Skills,Tasks,Images,Turn all on,Turn all off') fail(`el menú de tools trae: ${filasMenu.join()}`);
+    if (filasMenu.join() !== 'Files,Commands,Code,Databases,Web,Browser,Desktop,Screen,Canvas,Notes,Subagents,Memory,Skills,Tasks,Images,Other agents,Turn all on,Turn all off') fail(`el menú de tools trae: ${filasMenu.join()}`);
     await pick('Turn all off');
     if (dice() !== 'Tools: off' || boton.hasAttribute('data-prendidas') || !statusRight().endsWith('· no tools')) fail(`apagar todas desde la conversación: el botón dice «${dice()}» y la barra «${statusRight()}»`);
     await abrir();
@@ -1497,7 +1497,7 @@ else {
     await abrir();
     const marcadas = [...menus()[0].querySelectorAll('.rad-menu-item[aria-checked="true"]')].length;
     // («todas» no prende Images: es opcional, porque gasta plata en cada llamada)
-    if (marcadas !== 14 || menus()[0].querySelector('.rad-menu-item[aria-checked="true"]')?.parentElement.querySelectorAll('.rad-menu-item[aria-checked]').length !== 15) fail(`con todas prendidas el menú marca ${marcadas} grupos de 15 (tienen que ser 13: Images no entra en «todas»)`);
+    if (marcadas !== 14 || menus()[0].querySelector('.rad-menu-item[aria-checked="true"]')?.parentElement.querySelectorAll('.rad-menu-item[aria-checked]').length !== 16) fail(`con todas prendidas el menú marca ${marcadas} grupos de 16 (tienen que ser 14: Images y Other agents no entran en «todas»)`);
     if ([...menus()[0].querySelectorAll('.rad-menu-item[aria-checked="true"]')].some((i) => i.textContent.trim() === 'Images')) fail('«Turn all on» prendió Images, que gasta plata: es opcional');
     await pick('Web');
     if (dice() !== '32 tools') fail(`apagar un grupo desde la conversación dejó «${dice()}»`);
@@ -6068,7 +6068,7 @@ else {
       if (tabs.map((t) => t.textContent.trim()).join() !== 'General,Providers,Tools,Images,Integrations,Voice,Calls,About' || tabs.some((t) => !t.querySelector('svg') || t.getAttribute('role') !== 'tab')) fail('ajustes: las pestañas son «' + tabs.map((t) => t.textContent.trim()).join() + '»');
       // cada tarjeta, en su pestaña
       const donde = JSON.stringify(Object.fromEntries(paneles().map((p) => [p.dataset.tab, [...p.querySelectorAll('.dm-ajustes-pila > *')].map((t) => t.dataset.tarjeta ?? t.dataset.proveedor).join(' ')])));
-      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice openrouter ollama elevenlabs fishaudio', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil telegram', voice: 'voz', calls: 'llamada llamada-actua', about: 'acerca' });
+      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice openrouter ollama elevenlabs fishaudio', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil enlace telegram', voice: 'voz', calls: 'llamada llamada-actua', about: 'acerca' });
       if (donde !== va) fail('ajustes: las tarjetas quedaron repartidas así: ' + donde);
       await go('ajustes', 'general');
       await asentar();
@@ -6832,11 +6832,11 @@ await go('ajustes', 'about');
   if (!est.ok || !est.datos.agentes.length || !Array.isArray(est.datos.chats)) fail('celu: el estado no trae agentes y chats: ' + JSON.stringify(est).slice(0, 200));
   // (1.47.1) cada chat de canal dice su subgrupo, como en la lista de la PC; los demás, ninguno
   {
-    const malos = (est.datos.chats ?? []).filter((c) => (c.canal ? !['voz', 'telegram', 'llamadas'].includes(c.tipoCanal) : c.tipoCanal !== null));
+    const malos = (est.datos.chats ?? []).filter((c) => (c.canal ? !['voz', 'telegram', 'llamadas', 'agentes'].includes(c.tipoCanal) : c.tipoCanal !== null));
     if (malos.length) fail('celu: chats con el tipo de canal mal puesto: ' + JSON.stringify(malos.map((c) => [c.titulo, c.canal, c.tipoCanal])));
     const tipos = new Map((est.datos.chats ?? []).map((c) => [c.id, c.tipoCanal]));
     for (const c of datosM.chatsDe(est.datos.agentes[0]?.id ?? '')) {
-      const quiere = c.voz === true ? 'voz' : c.canal === 'telegram' ? 'telegram' : c.canal === 'telefono' ? 'llamadas' : null;
+      const quiere = c.voz === true ? 'voz' : c.canal === 'telegram' ? 'telegram' : c.canal === 'telefono' ? 'llamadas' : c.canal === 'agentes' ? 'agentes' : null;
       if (tipos.has(c.id) && tipos.get(c.id) !== quiere) fail(`celu: el chat «${c.titulo}» llega como ${tipos.get(c.id)} y es ${quiere}`);
     }
   }
@@ -7551,6 +7551,179 @@ await go('ajustes', 'about');
   data.telegram = 'token cifrado, vincular, extraño sin respuesta, respuesta en HTML, permisos con botones (y en la PC), /new, /stop, foto, audio con nota de voz (y sin), sticker';
 }
 // </telegram>
+
+// <enlace>
+// El agente de otra PC (1.52.0): un agente le encarga algo a otro con ask_agent
+// y espera su respuesta. Acá las dos PCs son esta misma app, que se conecta a sí
+// misma en 127.0.0.1: el encargo hace el camino entero (la tool, HTTP, el turno
+// del otro, su tarjeta, la vuelta). La charla queda en Channels › Agents de los
+// dos, con el robotito de la pestaña; el espejo se lee y no se escribe.
+{
+  const datosE = await import('/datos.js');
+  const estadoE = () => window.rad.invoke('enlace:estado');
+  const tarjetaPermiso = () => alive(document.querySelectorAll('.rad-overlays .rad-modal[data-permiso]')).find((m) => m.dataset.state === 'open');
+  const agenteAntesE = datosE.agenteActual();
+  const modoAntesE = datosE.modoTools();
+  const base = { proveedor: 'anthropic', modelo: datosE.modeloInicial('anthropic'), instrucciones: '' };
+  const idKai = datosE.crearAgente({ nombre: 'Kai smoke', ...base, tools: ['fs_write', 'fs_read', 'fs_delete'] }).id;
+  const idZac = datosE.crearAgente({ nombre: 'Zac smoke', ...base, tools: ['ask_agent'] }).id;
+
+  // De fábrica: apagado, preguntando, sin clave y sin otra PC; la interfaz no lee su documento.
+  {
+    const e = await estadoE();
+    if (e.activo !== false || e.nivel !== 'ask' || e.conClave !== false || e.escuchando !== false || e.remoto !== null) fail('enlace: no viene apagado de fábrica: ' + JSON.stringify(e));
+    if (await window.rad.store.read('_enlace').then(() => true, () => false)) fail('enlace: la interfaz puede leer su documento (ahí va la clave)');
+  }
+  await go('ajustes', 'integrations');
+  const tE = view('ajustes').querySelector('[data-tarjeta="enlace"]');
+  const campoE = (n) => tE.querySelector(`[data-campo="${n}"]`);
+  const botonE = (n) => tE.querySelector(`[data-accion="${n}"]`);
+  const diceE = (n) => { const x = tE.querySelector(`[data-estado="${n}"]`); return shown(x.classList.contains('rad-swap') ? x : x.querySelector('.rad-swap')); };
+  if (campoE('enlace').checked || campoE('enlace-actua').checked || !botonE('enlace-copiar').disabled || !botonE('enlace-probar').disabled || !botonE('enlace-olvidar').disabled || !diceE('enlace').startsWith('Off')) fail('enlace: la tarjeta no lo muestra apagado: «' + diceE('enlace') + '»');
+  if (campoE('enlace-codigo').type !== 'password') fail('enlace: el campo del código se lee en pantalla');
+  type(campoE('enlace-codigo'), 'hola');
+  botonE('enlace-conectar').click();
+  await until(() => campoE('enlace-codigo').closest('.rad-field').hasAttribute('data-invalid'), 2000);
+  if (!campoE('enlace-codigo').closest('.rad-field').textContent.includes('That is not a connection code')) fail('enlace: un código inválido no dio su error');
+
+  // Se prende (contesta el primero de la lista) y se elige a Kai.
+  campoE('enlace').click();
+  await until(async () => (await estadoE()).escuchando, 4000);
+  campoE('enlace-agente').click();
+  await settle();
+  await pick('Kai smoke');
+  await until(async () => (await estadoE()).agente === idKai, 2000);
+  await settle();
+  if ((await estadoE()).agente !== idKai || !diceE('enlace').startsWith('Ready: Kai smoke answers')) fail('enlace: prendido no dice quién contesta: «' + diceE('enlace') + '»');
+  const codigo = await window.rad.invoke('enlace:simular-codigo');
+  type(campoE('enlace-codigo'), codigo);
+  botonE('enlace-conectar').click();
+  await until(() => tE.dataset.remoto === 'si', 4000);
+  await settle();
+  if (!diceE('enlace-remoto').startsWith('Connected to Kai smoke on ') || campoE('enlace-codigo').value !== '') fail('enlace: conectado no dice con quién, o el código quedó en el campo: «' + diceE('enlace-remoto') + '»');
+  if (JSON.stringify(await estadoE()).includes(codigo.slice(4, 40)) || document.body.innerHTML.includes(codigo)) fail('enlace: el código volvió a la interfaz');
+  enIngles('en la tarjeta Other agents');
+  await go('chat');
+
+  // Zac le encarga algo a Kai. En automático: la tarjeta de ask_agent no sale, la de Kai sí.
+  datosE.ponerModoTools('auto');
+  const c = datosE.crearChat(idZac);
+  const suyos = (id) => datosE.chatsDe(id).filter((x) => x.canal === 'agentes');
+  const encargo = (nombre, args) => `TOOLS: ${JSON.stringify([{ name: 'ask_agent', args: { message: `TOOLS: ${JSON.stringify([{ name: nombre, args }])}` } }])}`;
+  const ultimaTool = async () => (await datosE.hilo(c.id)).get().mensajes.filter((m) => m.rol === 'tool' && m.tool === 'ask_agent').at(-1);
+  const listoE = async () => { await until(() => !datosE.respondiendo(c.id), 30000); await settle(); };
+  await datosE.enviar(c.id, encargo('fs_write', { path: 'kai.txt', content: 'from kai\n' }));
+  await until(() => tarjetaPermiso(), 12000);
+  await settle();
+  {
+    // la misma tarjeta está en las dos PCs (que acá son una): la de la que pidió dice quién y dónde
+    const pide = datosE.confirmacion(c.id);
+    const enKai = suyos(idKai)[0];
+    if (pide?.name !== 'fs_write' || pide.remoto?.agente !== 'Kai smoke' || pide.sinConfiar !== true || !pide.vista) fail('enlace: la tarjeta de Kai no llegó al chat de Zac: ' + JSON.stringify(pide)?.slice(0, 300));
+    if (!enKai || datosE.confirmacion(enKai.id)?.name !== 'fs_write' || datosE.confirmacion(enKai.id)?.sinConfiar !== true) fail('enlace: en la PC que recibe no está su tarjeta, o deja no preguntar más');
+    const t = tarjetaPermiso();
+    if (!t?.textContent.includes('Kai smoke, on ') || t.querySelector('.dm-permiso-confiar')) fail('enlace: la tarjeta no dice que la pide Kai y en qué PC: «' + t?.textContent.slice(0, 160) + '»');
+    const espejo = suyos(idZac)[0];
+    if (!espejo?.espejo || !datosE.esperaAlOtro(espejo.id)) fail('enlace: mientras Kai trabaja, el espejo no lo muestra');
+    datosE.confirmar(c.id, true);
+  }
+  await listoE();
+  {
+    const f = await ultimaTool();
+    if (f?.estado !== 'ok' || !f.salida.includes('Kai smoke on ') || !f.salida.includes('(fs_write, ')) fail('enlace: la respuesta de Kai no volvió a Zac: ' + JSON.stringify(f)?.slice(0, 400));
+    if (tarjetaPermiso()) fail('enlace: contestada en una PC, la tarjeta quedó abierta en la otra');
+    const [deKai] = suyos(idKai);
+    const [espejo] = suyos(idZac);
+    const mk = (await datosE.hilo(deKai.id)).get().mensajes;
+    const me = (await datosE.hilo(espejo.id)).get().mensajes;
+    if (mk[0]?.de !== 'Zac smoke' || mk[0].canal !== 'agentes' || !mk[0].equipo || !mk.some((m) => m.rol === 'tool' && m.tool === 'fs_write' && m.estado === 'ok')) fail('enlace: el chat de Kai no guardó el encargo: ' + JSON.stringify(mk).slice(0, 300));
+    if (datosE.historialDe(mk)[0].texto.split('\n')[0] !== `[From Zac smoke, the agent on ${mk[0].equipo}]`) fail('enlace: al modelo no le llega quién escribió el mensaje');
+    if (me.map((m) => m.rol).join() !== 'user,assistant,tool,assistant' || me[0].de !== 'Zac smoke' || me[3].de !== 'Kai smoke' || me[3].estado !== 'ok' || me[3].texto !== mk.at(-1).texto || me[2].tool !== 'fs_write') fail('enlace: el espejo no quedó como la charla: ' + JSON.stringify(me).slice(0, 400));
+    if (datosE.esperaAlOtro(espejo.id)) fail('enlace: terminado, el espejo sigue esperando');
+  }
+
+  // Ni el automático ni decir que sí por escrito alcanzan: rechazada, no corre. Y sigue el mismo hilo.
+  await datosE.enviar(c.id, encargo('fs_write', { path: 'kai-no.txt', content: 'x' }));
+  await until(() => datosE.confirmacion(suyos(idKai)[0].id), 12000);
+  await settle();
+  datosE.confirmar(suyos(idKai)[0].id, false); // (esta vez, en la PC que recibe)
+  await until(() => !datosE.confirmacion(c.id), 4000);
+  await listoE();
+  {
+    const mk = (await datosE.hilo(suyos(idKai)[0].id)).get().mensajes;
+    if (suyos(idKai).length !== 1 || suyos(idZac).length !== 1) fail('enlace: el segundo encargo del mismo chat abrió otro hilo');
+    if (mk.filter((m) => m.rol === 'tool').at(-1)?.estado === 'ok') fail('enlace: rechazada en la PC que recibe, la tool corrió igual');
+    if (tarjetaPermiso() || datosE.confirmacion(c.id)) fail('enlace: contestada en la PC que recibe, la tarjeta de la otra no se cerró');
+  }
+
+  // «Let it act»: pregunta antes de prenderse, y entonces escribir no pide tarjeta; mandar a la papelera, sí.
+  await go('ajustes', 'integrations');
+  campoE('enlace-actua').click();
+  await until(() => modal(), 2000);
+  await settle();
+  primary().click();
+  await until(async () => (await estadoE()).nivel === 'allow', 3000);
+  await closed();
+  await go('chat');
+  if ((await estadoE()).nivel !== 'allow') fail('enlace: «Let it act without asking» no quedó prendido');
+  datosE.ponerModoTools('auto');
+  let saltoE = false;
+  const mirarE = datosE.on('confirmar', () => { if (datosE.confirmacion(c.id)) saltoE = true; });
+  await datosE.enviar(c.id, encargo('fs_write', { path: 'kai-solo.txt', content: 'alone\n' }));
+  await listoE();
+  if (saltoE || (await ultimaTool())?.estado !== 'ok') fail('enlace: con «Let it act», escribir un archivo pidió tarjeta o no corrió');
+  await datosE.enviar(c.id, encargo('fs_delete', { path: 'kai-solo.txt' }));
+  if (!await until(() => datosE.confirmacion(c.id)?.name === 'fs_delete', 12000)) fail('enlace: con «Let it act», mandar a la papelera no preguntó');
+  // Stop en el chat de Zac frena a Kai y cierra las tarjetas
+  datosE.frenar(c.id);
+  await listoE();
+  if (!await until(() => !datosE.respondiendo(suyos(idKai)[0].id), 6000)) fail('enlace: Stop en el chat de Zac no frenó a Kai');
+  if (!await until(async () => (await estadoE()).ocupado === null, 4000)) fail('enlace: después de un Stop, Kai quedó ocupado');
+  await settle();
+  if (tarjetaPermiso()) fail('enlace: después de un Stop quedó una tarjeta abierta');
+  mirarE();
+
+  // Channels › Agents: el subgrupo con el robotito, y el espejo, que se lee y no se escribe.
+  {
+    const [espejo] = suyos(idZac);
+    datosE.verChat(espejo.id);
+    await until(() => msgs().length >= 2, 4000);
+    await settle();
+    const sub = chatView.querySelector('[data-grupo="canal-agentes"]');
+    const fila = rows().find((r) => r.dataset.radKey === espejo.id);
+    if (!fila?.closest('[data-grupo="canal-agentes"]') || !fila.closest('[data-grupo="canales"]') || sub.hasAttribute('data-vacio') || !sub.textContent.includes('Agents')) fail('enlace: la charla no está en Channels › Agents');
+    const robot = [...sub.querySelectorAll('button svg')].map((s) => s.innerHTML);
+    const deLaTab = document.querySelector('.rad-tab[data-view="agentes"] svg')?.innerHTML;
+    if (!deLaTab || !robot.includes(deLaTab)) fail('enlace: el subgrupo Agents no lleva el robotito de la pestaña');
+    if (!shown(fila.querySelector('.dm-fila-fecha')).startsWith('Kai smoke · ')) fail('enlace: la fila no dice con quién habló: «' + shown(fila.querySelector('.dm-fila-fecha')) + '»');
+    const quienes = msgs().filter((m) => m.hasAttribute('data-turno')).map((m) => m.querySelector('.dm-msg-quien').textContent);
+    if (quienes[0] !== 'Zac smoke' || !quienes.includes('Kai smoke') || quienes.some((q) => q !== 'Zac smoke' && q !== 'Kai smoke')) fail('enlace: los nombres del espejo son ' + quienes.join());
+    if (msgs()[0].querySelector('.dm-msg-voz')?.textContent !== 'Sent to Kai smoke') fail('enlace: el mensaje del espejo no dice a quién fue');
+    if (!area.disabled || !send.disabled || !chatView.querySelector('.dm-mas').disabled || area.placeholder !== 'Read only. Write to Zac smoke in another chat.' || area.scrollHeight > area.clientHeight + 1) fail('enlace: en el espejo se puede escribir: «' + area.placeholder + '»');
+    const caja = composer.getBoundingClientRect().height;
+    if (await datosE.enviar(espejo.id, 'hola')) fail('enlace: se pudo mandar un mensaje al espejo');
+    enIngles('en una charla entre agentes');
+    datosE.verChat(c.id);
+    await settle();
+    if (area.disabled || area.placeholder !== 'Write a message' || area.hasAttribute('data-cambia')) fail('enlace: al salir del espejo, el campo no volvió: «' + area.placeholder + '»');
+    if (Math.abs(composer.getBoundingClientRect().height - caja) > 1) fail(`enlace: el campo cambia de alto en el espejo (${caja} contra ${composer.getBoundingClientRect().height})`);
+    data.enlaceCampo = `${r2(caja)} px de alto, igual que en un chat común`;
+  }
+
+  // Apagado allá: Zac lo dice. Y todo queda como estaba.
+  await window.rad.invoke('enlace:poner', { activo: false, nivel: 'ask' });
+  await datosE.enviar(c.id, encargo('fs_read', { paths: ['kai.txt'] }));
+  await listoE();
+  if (!(await ultimaTool())?.salida.includes('BlackCode is not listening there')) fail('enlace: con la otra PC apagada, la tool no lo dice: ' + JSON.stringify(await ultimaTool())?.slice(0, 300));
+  await window.rad.invoke('enlace:olvidar');
+  datosE.ponerModoTools(modoAntesE);
+  await datosE.borrarAgente(idZac);
+  await datosE.borrarAgente(idKai);
+  datosE.elegirAgente(agenteAntesE.id);
+  await settle();
+  data.enlace = 'un encargo de punta a punta, la tarjeta en las dos PCs, el rechazo, «Let it act» con la papelera que pregunta, Stop, Channels › Agents con su robotito, el espejo de solo lectura y la otra PC apagada';
+}
+// </enlace>
 
 // <telefono>
 // La llamada de voz (ElevenLabs Agents, etapa 1 de zac-telefono.md): el

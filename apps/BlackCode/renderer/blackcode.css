@@ -959,6 +959,14 @@
   .dm-redactor-fila .dm-area { flex: 1; min-width: 0; }
   .dm-selector { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
   .dm-mas { color: var(--rad-text-3); }
+  /* El espejo de una charla entre agentes: el campo no se usa, y su texto de
+     fondo se releva (la frase que se va se apaga antes de que entre la otra). */
+  .dm-mas:disabled { pointer-events: none; }
+  .dm-area::placeholder { transition: color var(--rad-dur-fast) var(--rad-ease-in-out); }
+  .dm-area[data-cambia]::placeholder { color: transparent; }
+  /* (un nombre largo se corta: no parte el renglón ni saca una scrollbar) */
+  .dm-redactor[data-espejo] .dm-area { overflow: hidden; }
+  .dm-redactor[data-espejo] .dm-area::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dm-mas:hover, .dm-mas[aria-expanded='true'] { color: var(--rad-text-1); }
   /* Mientras se arrastra un archivo sobre la conversación. */
   .dm-redactor { transition: background-color var(--rad-dur-fast) var(--rad-ease-out), box-shadow var(--rad-dur-fast) var(--rad-ease-out); }

@@ -77,8 +77,9 @@ const SIEMPRE_PIDE = Object.freeze(['fs_delete', 'browser_upload']);
 // runaway que en una tarea programada), generar imágenes gasta plata, el
 // canvas es de un chat con pantalla, y la pantalla es lo más privado que una
 // tool puede mirar. `screen_capture` está también en READ_ROUND_TOOLS del
-// motor: por eso «nunca» se mira ANTES que «lectura».
-const NUNCA = Object.freeze(['schedule', 'delegate', 'generate_image', 'canvas', 'screen_capture']);
+// motor: por eso «nunca» se mira ANTES que «lectura». Encargarle algo a un
+// agente de otra PC puede tardar minutos y pedir permisos: tampoco.
+const NUNCA = Object.freeze(['schedule', 'delegate', 'generate_image', 'canvas', 'screen_capture', 'ask_agent']);
 
 // Colgar: existe SOLO en una llamada (la suma chat.cjs al armar la sesión).
 const COLGAR = 'hang_up';

@@ -179,20 +179,22 @@ export function montarChat(el, { router }) {
   // Adentro de Channels, un subgrupo por tipo (Fran lo eligió en su maqueta
   // llamada-ui.html, 29/11/2026: «jerarquiza al mismo nivel channels con
   // recent»): lo dicho al micrófono (el Atom Echo o uno de la PC, como la
-  // webcam), lo de Telegram y las llamadas. Cada uno se pliega, y no ocupa
-  // lugar mientras está vacío.
+  // webcam), lo de Telegram, las llamadas y lo que se dicen dos agentes de PCs
+  // distintas. Cada uno se pliega, y no ocupa lugar mientras está vacío.
   const SUBCANALES = [
     // (Voice con la onda de Settings › Voice: pedido de Fran; el de Channels sigue con las ondas)
     { id: 'voz', nombre: 'Voice', icono: 'onda', es: (c) => c.voz === true },
     { id: 'telegram', nombre: 'Telegram', icono: 'avion', es: (c) => c.canal === 'telegram' },
     { id: 'llamadas', nombre: 'Calls', icono: 'llamada', es: (c) => c.canal === 'telefono' },
+    // (el robotito de la pestaña Agents: pedido de Fran, 07/12/2026)
+    { id: 'agentes', nombre: 'Agents', icono: 'agentes', es: (c) => c.canal === 'agentes' },
   ].map((t) => {
     const g = hacerGrupo(t.nombre, `canal-${t.id}`, t.icono);
     const seccion = h('section', 'dm-canales dm-subcanal', { 'data-grupo': `canal-${t.id}`, 'data-vacio': '', 'aria-label': t.nombre }, h('div', 'dm-canales-todo', {}, g.rotulo, g.caja));
     seccion.inert = true;
     return { ...t, ...g, seccion };
   });
-  const canalesCabeza = h('button', 'dm-canales-cabeza', { type: 'button', 'aria-expanded': 'true', 'data-accion': 'canales', 'data-rad-tip': 'What came in by mic, Telegram and calls, and the answers' },
+  const canalesCabeza = h('button', 'dm-canales-cabeza', { type: 'button', 'aria-expanded': 'true', 'data-accion': 'canales', 'data-rad-tip': 'What came in by mic, Telegram, calls and other agents, and the answers' },
     icono('chevron', 'dm-canales-chev'), icono('canal'), h('span', 'dm-canales-nombre', {}, 'Channels'));
   const canalesBorrar = h('button', 'rad-iconbutton dm-canales-borrar', { type: 'button', 'aria-label': 'Delete all channel chats', 'data-rad-tip': 'Delete all', 'data-accion': 'canales-borrar' }, icono('tacho'));
   const canalesCaja = h('div', 'dm-canales-caja', { 'data-abierto': '' }, h('div', 'dm-canales-in', {}, ...SUBCANALES.map((t) => t.seccion)));
@@ -525,11 +527,11 @@ export function montarChat(el, { router }) {
     const actual = datos.chatActual()?.id === c.id;
     if (actual) nodo.setAttribute('aria-current', 'true');
     else nodo.removeAttribute('aria-current');
-    nodo.toggleAttribute('data-respondiendo', datos.respondiendo(c.id));
+    nodo.toggleAttribute('data-respondiendo', datos.respondiendo(c.id) || datos.esperaAlOtro(c.id));
     nodo.toggleAttribute('data-voz', datos.deCanal(c));
     const fecha = nodo.querySelector('.dm-fila-fecha');
     // (uno de Telegram o de una llamada dice que lo es: comparten el grupo con los de voz)
-    if (fecha) swapText(fecha, c.canal === 'telegram' ? `Telegram · ${cuando(c.tocado)}` : c.canal === 'telefono' ? `Call · ${cuando(c.tocado)}` : cuando(c.tocado));
+    if (fecha) swapText(fecha, c.canal === 'telegram' ? `Telegram · ${cuando(c.tocado)}` : c.canal === 'telefono' ? `Call · ${cuando(c.tocado)}` : c.canal === 'agentes' ? `${c.con} · ${cuando(c.tocado)}` : cuando(c.tocado));
     // (seleccionando, el botón de acciones se esconde: tampoco se llega con Tab)
     nodo.querySelector('.dm-fila-mas').inert = seleccionando && !datos.deCanal(c);
     const marcado = seleccionando && elegidos.has(c.id);
@@ -686,7 +688,7 @@ export function montarChat(el, { router }) {
     if (!suyos.length) return;
     const si = await confirm({
       title: suyos.length === 1 ? 'Delete the channel chat?' : `Delete the ${suyos.length} channel chats?`,
-      text: `What you told ${a.nombre} by mic, on Telegram and on calls, and its answers. This can’t be undone.`,
+      text: `What you told ${a.nombre} by mic, on Telegram and on calls, its answers, and what it talked about with other agents. This can’t be undone.`,
       confirmLabel: 'Delete',
       danger: true,
     });
@@ -732,6 +734,9 @@ export function montarChat(el, { router }) {
       else if (m.canal === 'telegram') meta.append(h('span', 'dm-msg-voz', {}, icono('avion'), m.audio ? 'Voice message on Telegram' : 'Sent from Telegram'));
       // (de una llamada de voz: es lo que entendió ElevenLabs)
       else if (m.canal === 'telefono') meta.append(h('span', 'dm-msg-voz', {}, icono('llamada'), 'Said on a call'));
+      // (lo escribió un agente, no el usuario: en la PC que recibe dice de dónde
+      // vino; en el espejo, a quién se lo mandó)
+      else if (m.canal === 'agentes') meta.append(h('span', 'dm-msg-voz', {}, icono('agentes'), m.equipo ? `Sent from ${m.equipo}` : `Sent to ${datos.chatActual()?.con ?? 'the other agent'}`));
       meta.append(h('span', 'dm-msg-hora'));
       nodo.append(meta);
     }
@@ -757,7 +762,7 @@ export function montarChat(el, { router }) {
       if (cuerpo.textContent !== m.texto) cuerpo.textContent = m.texto;
       // (un mensaje de antes de que se guardara la hora, y que tampoco se dijo: sin renglón)
       const hay = ponerHora(nodo.querySelector('.dm-msg-hora'), m.t);
-      nodo.querySelector('.dm-msg-meta').toggleAttribute('data-vacia', !hay && !m.voz && m.canal !== 'telegram' && m.canal !== 'telefono');
+      nodo.querySelector('.dm-msg-meta').toggleAttribute('data-vacia', !hay && !m.voz && m.canal !== 'telegram' && m.canal !== 'telefono' && m.canal !== 'agentes');
       return;
     }
     pintar(cuerpo, m.texto);
@@ -827,11 +832,13 @@ export function montarChat(el, { router }) {
     });
     const agente = datos.agenteActual()?.nombre || 'Agent';
     const yo = datos.nombreUsuario();
+    // (en una charla entre agentes, el mensaje dice quién lo escribió)
+    const firmas = new Map(mensajes.filter((m) => m.de).map((m) => [m.id, m.de]));
     for (const nodo of hilo.col.children) {
       const q = nodo.querySelector(':scope > .dm-msg-quien');
       if (!q) continue;
       nodo.toggleAttribute('data-turno', abre.has(nodo.dataset.radKey));
-      const nombre = nodo.dataset.rol === 'user' ? yo : agente;
+      const nombre = firmas.get(nodo.dataset.radKey) ?? (nodo.dataset.rol === 'user' ? yo : agente);
       if (q.textContent !== nombre) q.textContent = nombre;
       // un tramo que se veía y quedó vacío sin abrir el turno se va del flujo:
       // que no sea de golpe (el que ya llega vacío, al abrir el chat, no anda)
@@ -928,14 +935,32 @@ export function montarChat(el, { router }) {
     area.style.height = 'auto';
     area.style.height = `${Math.min(area.scrollHeight, ALTO_MAX)}px`;
   };
+  // El espejo de una charla entre agentes se lee: el campo queda en su lugar,
+  // apagado, y dice dónde se escribe. (El texto de fondo se releva en orden.)
+  const ESCRIBIR = area.placeholder;
+  const enEspejo = () => datos.chatActual()?.espejo === true;
+  const ponerFondo = (texto) => {
+    if (ponerFondo.va === texto) return;
+    const primera = ponerFondo.va === undefined;
+    ponerFondo.va = texto;
+    clearTimeout(ponerFondo.reloj);
+    if (primera) { area.placeholder = texto; return; }
+    area.setAttribute('data-cambia', '');
+    ponerFondo.reloj = setTimeout(() => { area.placeholder = texto; area.removeAttribute('data-cambia'); }, ms('dur-fast'));
+  };
   const ponerRedactor = () => {
     const c = datos.chatActual();
+    const espejo = enEspejo();
+    area.disabled = espejo;
+    mas.disabled = espejo;
+    redactor.toggleAttribute('data-espejo', espejo);
+    ponerFondo(espejo ? `Read only. Write to ${datos.agenteActual().nombre} in another chat.` : ESCRIBIR);
     const ocupado = Boolean(c && datos.respondiendo(c.id));
     boton.dataset.modo = ocupado ? 'frenar' : 'enviar';
     const rotulo = ocupado ? 'Stop' : 'Send';
     boton.setAttribute('aria-label', rotulo);
     boton.setAttribute('data-rad-tip', rotulo);
-    boton.disabled = !ocupado && !area.value.trim() && !adjuntos.hay();
+    boton.disabled = espejo || (!ocupado && !area.value.trim() && !adjuntos.hay());
     setBusy(redactor, ocupado);
     // Con imágenes adjuntas y un modelo que no ve, se dice antes de mandar.
     const a = datos.agenteActual();
@@ -945,6 +970,7 @@ export function montarChat(el, { router }) {
 
   // ---------- Adjuntar ----------
   const sumar = async (archivos) => {
+    if (enEspejo()) return;
     for (const f of archivos) {
       try { await adjuntos.agregar(f); } catch (err) { toast({ text: err.message, kind: 'danger' }); }
     }
@@ -977,7 +1003,7 @@ export function montarChat(el, { router }) {
   });
   // Soltar archivos sobre la conversación. El resaltado va en el redactor.
   const traeArchivos = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
-  conv.addEventListener('dragover', (e) => { if (!traeArchivos(e) || enInicio()) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; redactor.setAttribute('data-soltar', ''); });
+  conv.addEventListener('dragover', (e) => { if (!traeArchivos(e) || enInicio() || enEspejo()) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; redactor.setAttribute('data-soltar', ''); });
   conv.addEventListener('dragleave', (e) => { if (!conv.contains(e.relatedTarget)) redactor.removeAttribute('data-soltar'); });
   conv.addEventListener('drop', (e) => {
     // (en la pantalla de inicio no hay campo donde dejar un archivo)
@@ -991,11 +1017,12 @@ export function montarChat(el, { router }) {
   // navegador de adentro intentaría abrirlo).
   for (const ev of ['dragover', 'drop']) document.addEventListener(ev, (e) => { if (traeArchivos(e)) e.preventDefault(); });
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'u' && router.current === 'chat') { e.preventDefault(); selectorArchivos.click(); }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'u' && router.current === 'chat') { e.preventDefault(); if (!enEspejo()) selectorArchivos.click(); }
   });
 
   async function mandar() {
     const texto = area.value;
+    if (enEspejo()) return;
     if (!texto.trim() && !adjuntos.hay()) return;
     let c = datos.chatActual();
     // mientras contesta no se manda: lo adjuntado queda en el redactor
