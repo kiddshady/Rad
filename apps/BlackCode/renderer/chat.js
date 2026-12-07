@@ -513,7 +513,7 @@ export function montarChat(el, { router }) {
     abrir.addEventListener('click', () => {
       const id = nodo.dataset.radKey;
       if (seleccionando && !nodo.hasAttribute('data-voz')) alternar(id);
-      else datos.elegirChat(id);
+      else datos.verChat(id);
     });
     menuButton(mas, () => acciones(nodo.dataset.radKey), { align: 'end' });
     ponerFila(nodo, c);
@@ -1037,6 +1037,7 @@ export function montarChat(el, { router }) {
     // abierto ya es un borrador, ese ya es el chat nuevo.
     const c = datos.chatActual();
     if (!datos.esBorrador(c)) datos.crearChat(datos.agenteActual().id);
+    consola.cerrar(); // (lo tapa; va antes del foco: tapado no lo toma)
     area.focus();
   });
 
@@ -1073,6 +1074,8 @@ export function montarChat(el, { router }) {
   datos.on('modelos', ponerCabeza);
   datos.on('tools', ponerCabeza);
   datos.on('seleccion', () => lienzo.alCambiarDeChat());
+  // (la terminal ocupa la hoja entera: sin esto, tocar un chat no hacía nada a la vista)
+  datos.on('ver-chat', () => consola.cerrar());
   datos.on('chats', () => lienzo.alCambiarDeChat());
   lienzo.alCambiarDeChat();
   datos.on('chats', () => { ponerCabeza(); dibujarLista(); ponerInicio(); ponerAviso(); });

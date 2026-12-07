@@ -3049,6 +3049,41 @@ else {
     term.querySelector('[data-accion="term-reiniciar"]').click();
     await until(() => cualT() === 'cmd' && />$/.test(renglones().at(-1) ?? ''), 8000);
     if (cualT() !== 'cmd') fail('terminal: después de terminar, el botón no levantó otra shell');
+
+    // Tocar un chat de la lista (también el que ya estaba elegido) o New chat
+    // la cierra: los tapa. Un cambio de chat que no pidió el usuario, no.
+    {
+      const datosT = await import('/datos.js');
+      const reabrir = async () => {
+        await until(() => !escena.hasAttribute('data-panel'), 3000);
+        key(document.body, 't', { ctrlKey: true });
+        await until(() => term.hasAttribute('data-abierto'), 3000);
+        await sleep(dur('base') + 260);
+      };
+      const filaDe = (id) => chatView.querySelector('.dm-fila[data-rad-key="' + id + '"]:not([data-rad-leaving]) .dm-fila-abrir');
+      const ids = [...chatView.querySelectorAll('.dm-fila:not([data-rad-leaving])')].map((n) => n.dataset.radKey).filter((id) => datosT.chat(id));
+      if (ids.length < 2) fail('terminal: hacen falta dos chats en la lista para probar que se cierra (' + ids.length + ')');
+      else {
+        const volverA = datosT.chatActual()?.id ?? ids[0];
+        datosT.elegirChat(ids[0]);
+        await settle();
+        datosT.elegirChat(ids[1]);
+        await settle();
+        if (!term.hasAttribute('data-abierto')) fail('terminal: un cambio de chat que no pidió el usuario la cerró');
+        filaDe(ids[0]).click();
+        if (term.hasAttribute('data-abierto') || datosT.chatActual()?.id !== ids[0]) fail('terminal: tocar otro chat no la cerró, o no lo eligió');
+        await reabrir();
+        filaDe(ids[0]).click();
+        if (term.hasAttribute('data-abierto')) fail('terminal: tocar el chat que ya estaba elegido no la cerró');
+        await reabrir();
+        chatView.querySelector('[data-accion="nuevo-chat"]').click();
+        if (term.hasAttribute('data-abierto') || document.activeElement !== chatView.querySelector('.dm-redactor textarea')) fail('terminal: New chat no la cerró, o el foco no quedó en el campo para escribir (' + (document.activeElement?.className || document.activeElement?.tagName) + ')');
+        await reabrir();
+        datosT.elegirChat(volverA);
+        await settle();
+        data.terminalChats = 'se cierra al tocar otro chat, el mismo, o New chat (con el foco en el campo)';
+      }
+    }
     term.querySelector('[data-accion="term-cerrar"]').click();
     await until(() => !escena.hasAttribute('data-panel'), 3000);
     if (term.hasAttribute('data-abierto') || botonT.getAttribute('aria-pressed') !== 'false') fail('terminal: su botón de cerrar no la cerró');

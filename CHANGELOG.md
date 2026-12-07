@@ -1,5 +1,16 @@
 # Changelog
 
+## BlackCode 1.51.0 (2026-12-07): tocar un chat cierra la terminal
+
+Con la terminal ocupando toda la hoja, tocar otro chat lo cambiaba atrás y no
+se veía nada. Fran: «excelente idea, hagámoslo».
+
+- **Se cierra sola** al tocar un chat de la lista (también el que ya estaba
+  elegido), al tocar New chat, que deja el foco en el campo, y con el «Open» de
+  un aviso de voz. La shell sigue viva, como siempre al cerrar el panel.
+- Los cambios de chat que no pide el usuario no la cierran: para eso está
+  `datos.verChat`, aparte de `elegirChat`.
+
 ## BlackCode 1.50.0 (2026-12-07): la terminal ocupa toda la hoja
 
 Fran: que al abrirse «ocupe todo el panel en vez de que llegue al tope del

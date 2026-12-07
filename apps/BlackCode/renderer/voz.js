@@ -28,7 +28,7 @@ function abrirChat(chatId) {
   const c = datos.chat(chatId);
   if (!c) return;
   datos.elegirAgente(c.agente);
-  datos.elegirChat(c.id);
+  datos.verChat(c.id);
   shell?.router.go('chat');
 }
 

@@ -619,6 +619,14 @@ export function elegirChat(id) {
   if (antes && antes !== id) descartarBorrador(antes);
 }
 
+/** El usuario pidió VER un chat (lo tocó en la lista o en un aviso): lo elige,
+ *  aunque ya fuera el elegido, y lo que lo tape se corre. Un cambio que no
+ *  pidió él va por elegirChat y no le toca la terminal. */
+export function verChat(id) {
+  elegirChat(id);
+  avisar('ver-chat');
+}
+
 export function renombrarChat(id, titulo) {
   const limpio = titulo.trim();
   if (!limpio || !chat(id)) return;
