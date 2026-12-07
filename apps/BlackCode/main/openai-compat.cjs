@@ -223,7 +223,7 @@ function crear({ nombre, base, explicar, detalleDe, cuerpo = () => ({}), cabecer
         convo.push({
           role: 'user',
           content: [
-            { type: 'text', text: `[The app attaches the ${fotos.length === 1 ? 'screenshot' : `${fotos.length} screenshots`} taken by screen_capture above, in call order. This message is not from the user.]` },
+            { type: 'text', text: `[The app attaches the ${fotos.length === 1 ? 'image' : `${fotos.length} images`} returned by the tool calls above, in call order. This message is not from the user.]` },
             ...fotos.map((u) => ({ type: 'image_url', image_url: { url: u } })),
           ],
         });

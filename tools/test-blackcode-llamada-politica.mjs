@@ -107,7 +107,7 @@ const LECTURA = motor.READ_ROUND_TOOLS;
   const conActuar = (actuar) => motor.activeToolNames({ tools: todas, telefono: { actuar } });
   const apagado = conActuar({ notas: false, archivos: false, comandos: false, escritorio: false });
   ok('con todo apagado, exactamente lo de antes', ordenado(apagado) === ordenado(deAntes), `${ordenado(apagado)} / ${ordenado(deAntes)}`);
-  ok('…que es lectura sin la pantalla, colgar y MCP', ordenado(apagado) === ordenado(['browser_read', 'chat_read', 'chat_search', 'code_search', 'fetch', 'fs_read', 'hang_up', 'job_output', 'mcp_fake_luz', 'notepad', 'recall', 'skill', 'web_search']), ordenado(apagado));
+  ok('…que es lectura sin la pantalla, colgar y MCP', ordenado(apagado) === ordenado(['browser_read', 'chat_read', 'chat_search', 'code_search', 'fetch', 'fs_read', 'fs_view', 'hang_up', 'job_output', 'mcp_fake_luz', 'notepad', 'recall', 'skill', 'web_search']), ordenado(apagado));
   ok('false, {}, undefined y un true suelto dan lo mismo', [false, {}, undefined, true, null].every((a) => ordenado(conActuar(a)) === ordenado(deAntes)));
   for (const g of P.NOMBRES_GRUPOS) {
     const r = conActuar({ [g]: true });

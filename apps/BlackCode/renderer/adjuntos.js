@@ -1,24 +1,21 @@
-// Los adjuntos de un mensaje: imágenes y archivos de texto que el usuario
-// elige con el botón +, pega o suelta sobre el redactor.
+// Los adjuntos de un mensaje: lo que el usuario elige con el botón +, pega o
+// suelta sobre el redactor.
 //
-// Son los adjuntos de NeonCode, con sus números y sus reglas:
-//   - dos clases y nada más: IMÁGENES (lo que el navegador sepa decodificar) y
-//     archivos de TEXTO (por tipo, por extensión, o chicos y sin tipo). Un PDF
-//     o un binario se rechaza, y se dice por qué;
-//   - una imagen se achica antes de guardarla (lado mayor 1568 px, sin
-//     agrandar): alcanza para leer el texto de una captura sin inflar el
-//     pedido. Sale en PNG, que deja el texto nítido, y en JPEG solo si pesa
-//     demasiado;
-//   - un archivo de texto viaja ANTEPUESTO al mensaje, entre <file name="…"> y
-//     </file>; el modelo lo lee como parte de lo que escribió el usuario;
-//   - todo se lee acá, en la interfaz, de los archivos que el usuario eligió:
-//     el proceso principal no abre ninguna ruta por un adjunto;
+// Desde la 1.53.0 un archivo viaja POR SU RUTA (lo pidió Fran el 07/12/2026):
+// el mensaje dice dónde está y el agente lo abre con sus tools, la parte que
+// necesite. Así entra cualquier archivo (un PDF, un video, un Excel) y un libro
+// entero no viaja de nuevo en cada turno. Lo que no cambió de NeonCode:
+//   - las IMÁGENES viajan como imágenes. Se achican antes de guardarlas (lado
+//     mayor 1568 px, sin agrandar): alcanza para leer el texto de una captura
+//     sin inflar el pedido. PNG, y JPEG solo si pesa demasiado. Una que el
+//     navegador no decodifica (HEIC, PSD) va por su ruta;
+//   - un archivo de TEXTO va entero, entre <file name="…"> y </file>, cuando la
+//     ruta no sirve: no tiene (pegado, Telegram), está en la red (las tools no
+//     entran ahí) o el agente no puede leer archivos;
+//   - el proceso principal no abre ninguna ruta por un adjunto: la abre una
+//     tool, si el agente la llama;
 //   - quitar es por identidad y no por posición: con [A, B, C], dos clics
 //     seguidos en la × de B se llevaban a C.
-// Lo que acá es distinto: el lado es 1568 (el que el modelo procesa sin
-// reescalar; allá 1600), el nombre de un archivo se limpia antes de ponerlo en
-// la etiqueta, y un modelo que no ve imágenes no las recibe (allá viajaban
-// igual y el proveedor rebotaba el pedido entero).
 
 import { reconcile } from '/@core/list.js';
 import { contextMenu } from '/@core/menu.js';
@@ -26,14 +23,14 @@ import { h, icono } from './piezas.js';
 import { abrirVisor, menuDeDato } from './visor.js';
 
 export const MAX_IMAGENES = 4;
-export const MAX_ARCHIVOS = 6;
-export const MAX_TEXTO = 256 * 1024; // por archivo: no reventar el contexto
+export const MAX_ARCHIVOS = 10; // los que fs_read abre de una vez
+export const MAX_TEXTO = 256 * 1024; // por archivo que va entero: no reventar el contexto
+/** De dónde salió un File: su ruta, o ''. (Un objeto para que el humo la pueda cambiar.) */
+export const origen = { de: (file) => window.rad.pathOf(file) };
 const LADO = 1568;
 const PESADA = 2_000_000; // caracteres del data URL en PNG a partir de los que pasa a JPEG
 // (La lista de extensiones es la de NeonCode.)
 const TEXT_EXT = /\.(md|markdown|txt|log|json|jsonl|csv|tsv|xml|ya?ml|toml|ini|env|conf|c|h|cpp|hpp|cc|cs|go|rs|java|kt|rb|php|py|js|mjs|cjs|jsx|ts|tsx|vue|svelte|sh|ps1|bat|sql|html?|css|scss|less|gitignore|dockerfile)$/i;
-/** Lo que se le pasa al selector de archivos del sistema. */
-export const ACEPTA = 'image/*,text/*,.md,.markdown,.txt,.log,.json,.jsonl,.csv,.tsv,.xml,.yml,.yaml,.toml,.ini,.env,.conf,.c,.h,.cpp,.hpp,.cc,.cs,.go,.rs,.java,.kt,.rb,.php,.py,.js,.mjs,.cjs,.jsx,.ts,.tsx,.vue,.svelte,.sh,.ps1,.bat,.sql,.html,.htm,.css,.scss,.less';
 
 export const pesa = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 102.4) / 10} KB` : `${Math.round(n / 104857.6) / 10} MB`);
 
@@ -51,7 +48,7 @@ export async function achicar(file) {
   return url;
 }
 
-/** Qué es un archivo: 'imagen', 'texto' o null (no se puede adjuntar). */
+/** Qué es un archivo: 'imagen', 'texto' o null (otra cosa: va solo por su ruta). */
 export function claseDe(file) {
   const tipo = String(file?.type ?? '');
   const nombre = String(file?.name ?? '');
@@ -64,13 +61,19 @@ export function claseDe(file) {
 
 // El nombre va adentro de una etiqueta que lee el modelo: sin comillas ni
 // ángulos, que la cerrarían antes de tiempo.
-const nombreLimpio = (n) => String(n ?? 'file').replace(/["<>\r\n]/g, '_').slice(0, 200);
+const limpio = (s, max) => String(s ?? '').replace(/["<>\r\n]/g, '_').slice(0, max);
+const nombreLimpio = (n) => limpio(n ?? 'file', 200);
 
-/** El texto que le llega al modelo de un mensaje del usuario: sus archivos de
- *  texto, cada uno en su etiqueta, y después lo que escribió. */
-export function paraElModelo(m) {
+/** El texto que le llega al modelo de un mensaje del usuario: sus archivos,
+ *  cada uno en su etiqueta, y después lo que escribió. `lee`: ¿el agente de
+ *  este turno puede abrir una ruta? */
+export function paraElModelo(m, lee = true) {
   const archivos = Array.isArray(m?.archivos) ? m.archivos : [];
-  const partes = archivos.map((f) => `<file name="${nombreLimpio(f.name)}">\n${f.content}\n</file>`);
+  const partes = archivos.map((f) => {
+    if (typeof f.content === 'string') return `<file name="${nombreLimpio(f.name)}">\n${f.content}\n</file>`;
+    return lee ? `<file path="${limpio(f.path, 4000)}" size="${pesa(f.size ?? 0)}"/>`
+      : `[The user attached "${nombreLimpio(f.name)}" (${pesa(f.size ?? 0)}), but you have no tool to open files in this chat.]`;
+  });
   if (String(m?.texto ?? '').trim()) partes.push(m.texto);
   return partes.join('\n\n');
 }
@@ -103,7 +106,7 @@ export function adjuntosDe(m) {
     })));
   }
   if (archivos.length) {
-    caja.append(h('div', 'dm-adjuntos-archivos', {}, ...archivos.map((f) => h('span', 'dm-adjunto-archivo', {}, icono('nota'), h('span', 'dm-adjunto-nombre', {}, f.name)))));
+    caja.append(h('div', 'dm-adjuntos-archivos', {}, ...archivos.map((f) => h('span', 'dm-adjunto-archivo', f.path ? { 'data-rad-tip': f.path } : {}, icono('nota'), h('span', 'dm-adjunto-nombre', {}, f.name)))));
   }
   return caja;
 }
@@ -113,10 +116,10 @@ let serie = 0;
 /**
  * Los adjuntos del redactor. `alCambiar()` avisa cada vez que entra o sale uno.
  * Devuelve { tira, agregar(file), agregarImagen(dataUrl, nombre), hay(),
- * tomar(), guardar(), restaurar(estado), vaciar() }.
+ * sinAbrir(), tomar({ lee }), guardar(), restaurar(estado), vaciar() }.
  */
 export function crearAdjuntos({ alCambiar = () => {} } = {}) {
-  let items = []; // { id, clase: 'imagen' | 'texto', name, dataUrl? , size?, content? }
+  let items = []; // { id, clase: 'imagen' | 'archivo', name, dataUrl?, size?, path?, content? }
   const lista = h('div', 'dm-adjuntos-lista', { role: 'list' });
   const tira = h('div', 'dm-adjuntos-tira', {}, h('div', 'dm-adjuntos-tira-in', {}, lista));
 
@@ -132,7 +135,7 @@ export function crearAdjuntos({ alCambiar = () => {} } = {}) {
           const ver = mirable(h('button', 'dm-adjunto-ver', { type: 'button', 'aria-label': `View ${x.name}` }, h('img', '', { src: x.dataUrl, alt: '' })), x.dataUrl, x.name);
           return h('div', 'dm-adjunto dm-adjunto-miniatura', { role: 'listitem', 'data-clase': 'imagen' }, ver, quitar);
         }
-        return h('div', 'dm-adjunto dm-adjunto-chip', { role: 'listitem', 'data-clase': 'texto' },
+        return h('div', 'dm-adjunto dm-adjunto-chip', { role: 'listitem', 'data-clase': 'archivo', ...(x.path ? { 'data-rad-tip': x.path } : {}) },
           icono('nota'), h('span', 'dm-adjunto-nombre', {}, x.name), h('span', 'dm-adjunto-peso', {}, pesa(x.size)), quitar);
       },
     });
@@ -150,32 +153,38 @@ export function crearAdjuntos({ alCambiar = () => {} } = {}) {
    *  si no se puede. */
   async function agregar(file) {
     const clase = claseDe(file);
+    // (una ruta de red no sirve: las tools solo entran en los discos de la PC)
+    const dada = String(origen.de(file) ?? '');
+    const path = /^[\\/]{2}/.test(dada) ? '' : dada;
     const nombre = file?.name || (clase === 'imagen' ? 'image.png' : 'file.txt');
     if (clase === 'imagen') {
       if (cuenta('imagen') >= MAX_IMAGENES) throw new Error(`Up to ${MAX_IMAGENES} images per message.`);
       let dataUrl;
-      try { dataUrl = await achicar(file); } catch { throw new Error(`${nombre}: this image can’t be read.`); }
-      agregarImagen(dataUrl, nombre);
-      return;
+      try { dataUrl = await achicar(file); } catch { if (!path) throw new Error(`${nombre}: this image can’t be read.`); }
+      if (dataUrl) { agregarImagen(dataUrl, nombre); return; }
     }
+    if (cuenta('archivo') >= MAX_ARCHIVOS) throw new Error(`Up to ${MAX_ARCHIVOS} files per message.`);
+    let content;
     if (clase === 'texto') {
-      if (cuenta('texto') >= MAX_ARCHIVOS) throw new Error(`Up to ${MAX_ARCHIVOS} text files per message.`);
+      // (con ruta también se lee: es lo que viaja si el agente no puede abrir archivos)
       let crudo;
-      try { crudo = await file.text(); } catch { throw new Error(`${nombre}: could not be read.`); }
+      try { crudo = await file.slice(0, MAX_TEXTO).text(); } catch { throw new Error(`${nombre}: could not be read.`); }
       // ¿es texto de verdad? Unos cuantos nulos o caracteres rotos al principio dicen que no
-      if ((crudo.slice(0, 4000).match(/[\u0000�]/g) || []).length > 8) throw new Error(`${nombre}: looks like a binary file.`);
-      const content = crudo.length > MAX_TEXTO ? `${crudo.slice(0, MAX_TEXTO)}\n…[truncated]` : crudo;
-      items = [...items, { id: `a${++serie}`, clase: 'texto', name: nombre, size: file.size, content }];
-      pintar();
-      alCambiar();
-      return;
+      if ((crudo.slice(0, 4000).match(/[\u0000�]/g) || []).length <= 8) content = file.size > MAX_TEXTO ? `${crudo}\n…[truncated]` : crudo;
+      else if (!path) throw new Error(`${nombre}: looks like a binary file.`);
     }
-    throw new Error(`${nombre}: this kind of file can’t be attached (images and text files only).`);
+    // (una carpeta soltada también llega como un File: no se deja leer)
+    try { await file.slice(0, 1).arrayBuffer(); } catch { throw new Error(`${nombre}: could not be read.`); }
+    if (!path && content === undefined) throw new Error(`${nombre}: this can’t be attached from here. Save it on this PC and attach that file.`);
+    items = [...items, { id: `a${++serie}`, clase: 'archivo', name: nombre, size: file.size, ...(path ? { path } : {}), ...(content === undefined ? {} : { content }) }];
+    pintar();
+    alCambiar();
   }
 
-  const estado = () => ({
+  // Con un agente que lee archivos va la ruta; si no, el texto (si lo es).
+  const estado = (lee) => ({
     imagenes: items.filter((x) => x.clase === 'imagen').map((x) => x.dataUrl),
-    archivos: items.filter((x) => x.clase === 'texto').map(({ name, size, content }) => ({ name, size, content })),
+    archivos: items.filter((x) => x.clase === 'archivo').map(({ name, size, path, content }) => (path && (lee || content === undefined) ? { name, size, path } : { name, size, content })),
   });
 
   pintar();
@@ -184,9 +193,11 @@ export function crearAdjuntos({ alCambiar = () => {} } = {}) {
     agregar,
     agregarImagen,
     hay: () => items.length > 0,
-    cuantas: () => ({ imagenes: cuenta('imagen'), archivos: cuenta('texto') }),
+    cuantas: () => ({ imagenes: cuenta('imagen'), archivos: cuenta('archivo') }),
+    /** ¿Hay alguno que solo se puede abrir por su ruta? (un agente sin tools no lo ve) */
+    sinAbrir: () => items.some((x) => x.clase === 'archivo' && x.content === undefined),
     /** Lo adjuntado, listo para el mensaje; el borrador queda vacío. */
-    tomar() { const e = estado(); items = []; pintar(); alCambiar(); return e; },
+    tomar({ lee = true } = {}) { const e = estado(lee); items = []; pintar(); alCambiar(); return e; },
     /** El borrador tal cual, para guardarlo al cambiar de chat… */
     guardar: () => items,
     /** …y para volver a ponerlo. */

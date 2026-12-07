@@ -225,12 +225,12 @@ for (const api of ['anthropic', 'venice']) {
   if (pedidos.length !== 2) { failures.push(`${api}: llegaron ${pedidos.length} pedidos al servidor, se esperaban 2 (la llamada y su resultado)`); continue; }
   const [p1, p2] = pedidos;
   const nombres = (p1.tools ?? []).map((t) => t.name ?? t.function?.name);
-  // un modelo de Venice que no declara visión no recibe screen_capture
+  // un modelo de Venice que no declara visión no recibe screen_capture ni fs_view
   // …y sin otra PC conectada, ask_agent no viaja (main/enlace.cjs)
-  const esperadas = (api === 'venice' ? total - 1 : total) - 1;
+  const esperadas = (api === 'venice' ? total - 2 : total) - 1;
   if (nombres.includes('ask_agent')) failures.push(`${api}: ask_agent viajó sin otra PC conectada`);
   if (nombres.length !== esperadas || !nombres.includes('fs_write')) failures.push(`${api}: el pedido llevó ${nombres.length} tools (${nombres.join(', ') || 'ninguna'}); el agente tiene ${total} prendidas y se esperaban ${esperadas}`);
-  if (api === 'venice' && nombres.includes('screen_capture')) failures.push('venice: se le ofreció screen_capture a un modelo que no declara visión');
+  if (api === 'venice' && (nombres.includes('screen_capture') || nombres.includes('fs_view'))) failures.push('venice: se le ofreció screen_capture o fs_view a un modelo que no declara visión');
   const system = api === 'anthropic' ? textoDe(p1.system) : textoDe(p1.messages?.[0]?.content);
   if (!system.startsWith('You are the smoke agent.') || !system.includes('HOW TOOLS ACTUALLY WORK')) failures.push(`${api}: el system no lleva las instrucciones del agente y el protocolo de tools: ${system.slice(0, 120)}`);
   const volvio = api === 'anthropic'

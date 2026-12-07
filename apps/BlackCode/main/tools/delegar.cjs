@@ -46,6 +46,7 @@
 //     (no hay), el deshacer por turno.
 
 const { cwdDe } = require('./base.cjs');
+const { CON_OJOS } = require('./motor.cjs');
 const guardas = require('./guardas.cjs');
 
 const DELEGATE_MAX = 4;              // hijos por llamada
@@ -113,7 +114,7 @@ async function correrSubagente(padre, { brief, i, n, padreCall, destino, access 
       convoId: padre.convoId,
       ac,
       // un modelo sin ojos no puede usar una captura (ver chat.cjs)
-      tools: (padre.tools ?? []).filter((t) => destino.ve || t !== 'screen_capture'),
+      tools: (padre.tools ?? []).filter((t) => destino.ve || !CON_OJOS.has(t)),
       confirma: () => padre.needsConfirm?.() === true,
       callPrefix: `${padreCall || padre.reqId}.${i + 1}`,
       subagente: { access, parentCall: padreCall, n: i + 1, paralelo: n > 1 },

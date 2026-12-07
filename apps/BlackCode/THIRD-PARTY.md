@@ -12,6 +12,8 @@ and under which license.
 | [Roboto Mono](https://github.com/googlefonts/RobotoMono) | `@rad/fonts` | OFL-1.1 — © The Roboto Mono Project Authors |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | `renderer/vendor/terminal-blocks/` (block elements and box drawing only), modified | OFL-1.1 — © The JetBrains Mono Project Authors |
 | [xterm.js](https://xtermjs.org) | `renderer/vendor/xterm/` (module, fit addon, stylesheet), modified | MIT — © The xterm.js authors, © Christopher Jeffrey |
+| [PDF.js](https://mozilla.github.io/pdf.js/) | `renderer/vendor/pdfjs/` (module, worker, character maps), modified | Apache-2.0 — © Mozilla Foundation |
+| PDF.js decoders and fonts | `renderer/vendor/pdfjs/wasm/`, `iccs/` and `standard_fonts/` (OpenJPEG, PDFium's JBIG2, qcms, Foxit and Liberation fonts) | each with its own license file next to it |
 | [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk) | `node_modules/@modelcontextprotocol/sdk` and its dependencies | MIT — © Anthropic, PBC |
 | [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) | `node_modules/@noble/ciphers` | MIT — © 2022 Paul Miller |
 | [esphome-client](https://github.com/hjdhjd/esphome-client) | `node_modules/esphome-client` | ISC — © 2017-2026 HJD |
@@ -33,6 +35,12 @@ it fills by hand became `<dm-estilo>` elements, and the one place that set a
 `style` attribute now uses `style.setProperty`. The versions are in
 `renderer/vendor/xterm/VERSION` and the license text in
 `renderer/vendor/xterm/LICENSE`.
+
+`renderer/vendor/pdfjs/` is PDF.js's own distribution, copied by
+`scripts/vendor-pdfjs.mjs` with one change: it keeps the soft hyphen (U+00AD)
+in the text it extracts, because some books use it as their only hyphen. The
+version is in `renderer/vendor/pdfjs/VERSION` and the license text in
+`renderer/vendor/pdfjs/LICENSE`.
 
 `renderer/vendor/terminal-blocks/blocks.woff2` holds the block elements and box
 drawing characters of JetBrains Mono, stretched to Roboto Mono's cell and

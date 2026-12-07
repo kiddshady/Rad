@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -120,13 +120,34 @@ const servidor = http.createServer((req, res) => {
 });
 await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
 const SMOKE_URL = `http://127.0.0.1:${servidor.address().port}/`;
+// Los archivos que el guion adjunta por su ruta: un PDF de dos páginas (la
+// segunda sin texto, como un escaneo) y un video de 4 segundos, si hay ffmpeg.
+const ADJUNTOS = fs.mkdtempSync(path.join(os.tmpdir(), 'blackcode-humo-adjuntos-'));
+process.on('exit', () => { try { fs.rmSync(ADJUNTOS, { recursive: true, force: true }); } catch { /* queda en temporales */ } });
+const SMOKE_PDF = path.join(ADJUNTOS, 'paper.pdf');
+{
+  const dibujo = ['BT /F1 24 Tf 60 700 Td (Krebs cycle, smoke page) Tj ET', '0 0 1 rg 100 100 300 300 re f'];
+  const objetos = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    ...[5, 6].map((c) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${c} 0 R /Resources << /Font << /F1 7 0 R >> >> >>`),
+    ...dibujo.map((d) => `<< /Length ${d.length} >>\nstream\n${d}\nendstream`), '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let pdf = '%PDF-1.4\n';
+  const donde = objetos.map((o, i) => { const en = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return en; });
+  const tabla = pdf.length;
+  pdf += `xref\n0 ${objetos.length + 1}\n0000000000 65535 f \n${donde.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objetos.length + 1} /Root 1 0 R >>\nstartxref\n${tabla}\n%%EOF\n`;
+  fs.writeFileSync(SMOKE_PDF, pdf, 'latin1');
+}
+let SMOKE_MP4 = path.join(ADJUNTOS, 'clip.mp4');
+if (spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=4:size=640x360:rate=10', '-pix_fmt', 'yuv420p', SMOKE_MP4], { windowsHide: true }).status !== 0) {
+  SMOKE_MP4 = '';
+  console.log('smoke: sin ffmpeg, no se prueba mirar un video');
+}
 // El guion que corre la app: el de siempre, con la dirección de esa página
 // adelante. Con RAD_SMOKE_TRAZA=1 va envuelto en un try/catch que devuelve la
 // traza: una excepción del guion dice en qué línea fue.
 function armarGuion(carpeta) {
   let fuente = fs.readFileSync(SCRIPT, 'utf8');
   // (…y dónde está el servidor MCP de mentira, que la app lanza con node)
-  const cabeza = `const SMOKE_URL = ${JSON.stringify(SMOKE_URL)}; const SMOKE_MCP = ${JSON.stringify(path.join(ROOT, 'tools', 'fake-mcp-server.cjs').replace(/\\/g, '/'))};`;
+  const cabeza = `const SMOKE_URL = ${JSON.stringify(SMOKE_URL)}; const SMOKE_MCP = ${JSON.stringify(path.join(ROOT, 'tools', 'fake-mcp-server.cjs').replace(/\\/g, '/'))}; const SMOKE_PDF = ${JSON.stringify(SMOKE_PDF)}; const SMOKE_MP4 = ${JSON.stringify(SMOKE_MP4)};`;
   if (process.env.RAD_SMOKE_TRAZA) {
     fuente = fuente.replace('const failures = [];', 'var failures = [];');
     fuente = `${cabeza} try {\n${fuente}\n} catch (e) { return { failures: [...failures, 'TRAZA (línea del guion = la del error menos 2): ' + (e.stack || e)], data: {} }; }`;

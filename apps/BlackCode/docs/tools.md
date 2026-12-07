@@ -20,6 +20,7 @@ encabezado de qué parte de NeonCode salió y qué se le adaptó.
 | `sesion.cjs` | La sesión de un turno: presupuesto de rondas y qué va al principio y al final de cada pedido |
 | `base.cjs` | Carpeta de trabajo, escritura atómica, salida acotada de un proceso |
 | `fs.cjs`, `diff.cjs` | `fs_read`, `fs_write`, `fs_edit`, `fs_delete` y el diff de la tarjeta de permiso |
+| `ver.cjs` | `fs_view`: mirar una imagen, las páginas de un PDF o un video en cuadros |
 | `shell.cjs` | `shell_exec` (PowerShell) y `cmd_exec` |
 | `jobs.cjs` | `job_start`, `job_output`, `job_kill`: procesos que siguen vivos después del turno |
 | `code.cjs` | `run_code`: un fragmento de Python o de Node, en una carpeta que se conserva |
@@ -51,7 +52,7 @@ agente. La barra de estado repite la cuenta.
 
 | Grupo | Tools |
 |---|---|
-| Files | `fs_read`, `fs_write`, `fs_edit`, `fs_delete`, `code_search` |
+| Files | `fs_read`, `fs_view`, `fs_write`, `fs_edit`, `fs_delete`, `code_search` |
 | Commands | `shell_exec`, `cmd_exec`, `job_start`, `job_output`, `job_kill` |
 | Code | `run_code` |
 | Databases | `db_query`, `sqlite_query` |
@@ -1406,6 +1407,32 @@ nunca se buscan llaves.
   hechos sobre el código portado de `web_search`. Ninguno se probó contra
   Tavily ni Brave desde las pruebas: lo confirma Fran usándolos.
 
+## Adjuntos por ruta, PDF y videos (1.53.0)
+
+- **Un archivo adjunto viaja por su ruta**: al modelo le llega
+  `<file path="C:\…\x.pdf" size="2.3 MB"/>` y lo abre con sus tools. Las
+  imágenes siguen yendo como imágenes. El texto va entero si no tiene ruta
+  (pegado, Telegram), si está en la red, o si el agente no puede leer archivos
+  (`leeArchivos`: un modelo sin tools, o sin `fs_read`); de un PDF, en ese caso,
+  se avisa en el redactor antes de mandar.
+- **Abrir un adjunto no pide permiso** (`esAdjunto`, en `chat.cjs`): vale para
+  ese archivo exacto, en ese chat, y solo con `fs_read` y `fs_view`. Un turno de
+  voz sin «Let voice act» pregunta igual.
+- **`fs_read` lee por partes**: 24.000 caracteres por llamada (12.000 en una
+  llamada de voz), y dice con qué `offset` o `pages` se sigue. Un PDF, de a 40
+  páginas y hasta 400 MB.
+- **`fs_view`**: hasta 4 páginas de un PDF por llamada, o un video en una hoja
+  de 9 cuadros (hasta 16) con el tiempo de cada uno. Se puede pedir un tramo. Sin
+  sonido. Solo la recibe un modelo que ve (`CON_OJOS`). Los videos necesitan
+  ffmpeg en el PATH.
+- **Quién abre los archivos**: una página escondida (`main/ojos.cjs` y
+  `renderer/ojos.js`), sin puente a la app, que se cierra al minuto sin uso. Un
+  archivo que la cuelga falla su pedido a los 90 segundos y el siguiente abre
+  otra. Una página escondida no tiene cuadros de animación: pdf.js dibuja con
+  `intent: 'print'` y las fotos van con `createImageBitmap` (`img.decode()` se
+  queda esperando para siempre).
+- **pdf.js**: `npm run pdfjs -w blackcode -- <carpeta de pdfjs-dist>`.
+
 ## Defectos conocidos que vinieron con el código
 
 Se portaron sin tocar, para no mezclar un port con arreglos. Están anotados
@@ -1415,8 +1442,7 @@ para arreglarlos de a uno, con su prueba:
   PowerShell no tiene ese problema. (Las comillas dobles se arreglaron en la
   1.46.0, y `shell_exec` corre sin el perfil del usuario.)
 - `fs_edit` puede dañar un archivo que no sea UTF-8.
-- `fs_read` lee el archivo entero antes de recortar, y descarta sin avisar las
-  rutas después de la décima.
+- `fs_read` descarta sin avisar las rutas después de la décima.
 - Una expresión regular inválida en `code_search` devuelve un volcado de error
   en vez de un mensaje.
 - `fetch` y `http_request` pueden alcanzar direcciones locales y de la red de

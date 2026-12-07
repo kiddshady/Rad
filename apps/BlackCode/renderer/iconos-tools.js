@@ -49,7 +49,7 @@ const PATHS = {
 // que cuenta qué pasó es el resto de la fila. Están también las tools que BlackCode
 // todavía no tiene: llegan con su ícono puesto.
 const DE_TOOL = {
-  fs_read: 'carpeta', fs_write: 'lapiz', fs_edit: 'lapiz', fs_delete: 'tacho',
+  fs_read: 'carpeta', fs_view: 'ojo', fs_write: 'lapiz', fs_edit: 'lapiz', fs_delete: 'tacho',
   code_search: 'lupa', web_search: 'lupa',
   shell_exec: 'terminal', cmd_exec: 'terminal',
   job_start: 'terminal', job_output: 'terminal', job_kill: 'terminal',

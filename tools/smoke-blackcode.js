@@ -1209,7 +1209,7 @@ else {
   await sleep(dur('base') + 260);
   await until(() => statusRight().includes('Toolsmith'), 3000);
   // todas (35) menos las tres de la web
-  if (!statusRight().endsWith('· 32 tools')) fail(`la barra de estado no dice cuántas tools tiene el agente: «${statusRight()}»`);
+  if (!statusRight().endsWith('· 33 tools')) fail(`la barra de estado no dice cuántas tools tiene el agente: «${statusRight()}»`);
 
   // Escribir un archivo. En modo manual (el de fábrica) primero pide permiso:
   // la tarjeta dice qué va a correr y qué va a cambiar, y hasta que no se
@@ -1493,14 +1493,14 @@ else {
     if (dice() !== 'Tools: off' || boton.hasAttribute('data-prendidas') || !statusRight().endsWith('· no tools')) fail(`apagar todas desde la conversación: el botón dice «${dice()}» y la barra «${statusRight()}»`);
     await abrir();
     await pick('Turn all on');
-    if (dice() !== '35 tools' || !boton.hasAttribute('data-prendidas') || !statusRight().endsWith('· 35 tools')) fail(`prender todas desde la conversación: el botón dice «${dice()}» y la barra «${statusRight()}»`);
+    if (dice() !== '36 tools' || !boton.hasAttribute('data-prendidas') || !statusRight().endsWith('· 36 tools')) fail(`prender todas desde la conversación: el botón dice «${dice()}» y la barra «${statusRight()}»`);
     await abrir();
     const marcadas = [...menus()[0].querySelectorAll('.rad-menu-item[aria-checked="true"]')].length;
     // («todas» no prende Images: es opcional, porque gasta plata en cada llamada)
     if (marcadas !== 14 || menus()[0].querySelector('.rad-menu-item[aria-checked="true"]')?.parentElement.querySelectorAll('.rad-menu-item[aria-checked]').length !== 16) fail(`con todas prendidas el menú marca ${marcadas} grupos de 16 (tienen que ser 14: Images y Other agents no entran en «todas»)`);
     if ([...menus()[0].querySelectorAll('.rad-menu-item[aria-checked="true"]')].some((i) => i.textContent.trim() === 'Images')) fail('«Turn all on» prendió Images, que gasta plata: es opcional');
     await pick('Web');
-    if (dice() !== '32 tools') fail(`apagar un grupo desde la conversación dejó «${dice()}»`);
+    if (dice() !== '33 tools') fail(`apagar un grupo desde la conversación dejó «${dice()}»`);
     // y las recibe el modelo: el pedido siguiente corre una de esas tools
     // (en modo manual, que es como quedó: pide permiso y se le da)
     await pedir([[{ name: 'fs_read', args: { paths: ['note.txt'] } }]]);
@@ -1508,7 +1508,7 @@ else {
     primary()?.click();
     await until(() => !composer.querySelector('.rad-busy') && ultimo()?.dataset.estado === 'ok' && cuenta() === '1 tool · 1 done', 20000);
     if (cuenta() !== '1 tool · 1 done') fail(`después de prender las tools desde la conversación, el contador dice «${cuenta()}»`);
-    data.toolsEnElChat = `${antes} → Tools: off → 35 tools → 32 tools`;
+    data.toolsEnElChat = `${antes} → Tools: off → 36 tools → 33 tools`;
   }
 
   // 11c. El canvas: el agente deja un documento en el panel de al lado, lo
@@ -1725,6 +1725,9 @@ else {
     const antes = ['a', 'b'];
     const lista = [{ id: '1', tools: ['a', 'b'] }, { id: '2', tools: ['a'] }, { id: '3', tools: [] }];
     const nueva = datosM.sumarToolsNuevas(lista, antes, ['a', 'b', 'c']);
+    // (fs_view extiende a fs_read: la recibe quien ya tenía esa)
+    const conVer = datosM.sumarToolsNuevas([{ id: '1', tools: ['fs_read'] }, { id: '2', tools: ['b'] }], ['fs_read', 'b'], ['fs_read', 'b', 'fs_view', 'c']);
+    if (conVer?.[0].tools.join() !== 'fs_read,fs_view' || conVer[1].tools.join() !== 'b') fail('tools nuevas: fs_view le llegó a ' + JSON.stringify(conVer));
     if (!nueva || nueva[0].tools.join() !== 'a,b,c' || nueva[1].tools.join() !== 'a' || nueva[2].tools.length) fail('tools nuevas: ' + JSON.stringify(nueva));
     if (datosM.sumarToolsNuevas(lista, ['a', 'b', 'c'], ['a', 'b', 'c']) !== null) fail('tools nuevas: sin tools nuevas igual cambió algo');
   }
@@ -2563,17 +2566,17 @@ else {
     await until(() => mini?.naturalWidth > 0, 3000);
     // la imagen se achica: 2400×1200 queda en 1568×784
     if (mini?.naturalWidth !== 1568 || mini?.naturalHeight !== 784) fail('adjuntos: la imagen quedó de ' + mini?.naturalWidth + '×' + mini?.naturalHeight + ', se esperaba 1568×784');
-    const chip = items().find((n) => n.dataset.clase === 'texto');
+    const chip = items().find((n) => n.dataset.clase === 'archivo');
     if (!chip?.textContent.includes('notes.md') || !chip.textContent.includes('17 B')) fail('adjuntos: el archivo de texto figura como «' + chip?.textContent + '»');
     if (enviar.disabled) fail('adjuntos: con adjuntos y sin texto no se puede mandar');
     // (la tira se despliega: se mide cuando terminó)
     await until(() => tira.getBoundingClientRect().height > 60, 2000);
     await settle();
     if (tira.getBoundingClientRect().height < 60 || tira.getBoundingClientRect().bottom > area.getBoundingClientRect().top + 2) fail('adjuntos: la tira no va arriba del texto (mide ' + Math.round(tira.getBoundingClientRect().height) + ' px, termina en ' + Math.round(tira.getBoundingClientRect().bottom) + ' y el texto empieza en ' + Math.round(area.getBoundingClientRect().top) + ')');
-    // Lo que no se puede adjuntar se rechaza, y se dice.
+    // Un PDF sin ruta (pegado de otra app) no se puede adjuntar, y se dice.
     soltar([pdf]);
     await until(() => avisos().some((n) => n.textContent.includes('paper.pdf')), 3000);
-    if (items().length !== 2 || !avisos().some((n) => n.textContent.includes('paper.pdf') && n.textContent.includes('can’t be attached'))) fail('adjuntos: un PDF no se rechazó con su aviso');
+    if (items().length !== 2 || !avisos().some((n) => n.textContent.includes('paper.pdf') && n.textContent.includes('can’t be attached'))) fail('adjuntos: un PDF sin ruta no se rechazó con su aviso');
     // Pegar una imagen (una captura del portapapeles).
     area.dispatchEvent(new ClipboardEvent('paste', { clipboardData: carga([await foto('pasted.png')]), bubbles: true, cancelable: true }));
     await until(() => fotos().length === 2, 4000);
@@ -2638,8 +2641,90 @@ else {
     if (solo?.querySelectorAll('.dm-adjunto-imagen').length !== 1 || solo.querySelector('.dm-msg-cuerpo').getBoundingClientRect().height > 1) fail('adjuntos: un mensaje que es solo una imagen no se mandó, o muestra una burbuja vacía');
     if (!ultimo().textContent.includes('images in the last message: 1')) fail('adjuntos: la imagen sola no le llegó al proveedor');
 
-    // Un modelo que no ve: se avisa antes de mandar, y la imagen no viaja.
+    // Por su ruta (1.53.0): al proveedor le llega dónde está, no el contenido.
+    // (un File armado acá no tiene ruta: se la da el guion)
+    const { origen } = await import('/adjuntos.js');
+    const deVerdad = origen.de;
+    const RUTAS = { 'paper.pdf': SMOKE_PDF, 'clip.mp4': SMOKE_MP4, 'notes.md': 'C:\\smoke\\notes.md', 'net.md': '\\\\nas\\net.md' };
+    origen.de = (f) => RUTAS[f.name] ?? '';
     const anterior = datosM.agenteActual();
+    const modoAntes = datosM.modoTools();
+    try {
+      datosM.ponerModoTools('manual');
+      chatView.querySelector('[data-accion="nuevo-chat"]').click();
+      await settle();
+      soltar([pdf, apunte, new File(['from the network'], 'net.md', { type: 'text/markdown' })]);
+      await until(() => items().length === 3, 4000);
+      if (items().length !== 3 || items()[0]?.dataset.radTip !== SMOKE_PDF) fail('adjuntos por ruta: quedaron ' + items().length + ' y el tooltip del PDF dice ' + items()[0]?.dataset.radTip);
+      if (composer.hasAttribute('data-con-nota')) fail('adjuntos por ruta: avisa que no puede abrirlos un agente que sí puede');
+      type(area, 'Read these');
+      key(area, 'Enter');
+      await quieto();
+      const eco3 = ultimo().textContent;
+      if (!eco3.includes('<file path="' + SMOKE_PDF + '" size="21 B"/>') || !eco3.includes('<file path="C:\\smoke\\notes.md"') || eco3.includes('line two')) fail('adjuntos por ruta: al proveedor le llegó ' + eco3.slice(0, 400));
+      if (!eco3.includes('<file name="net.md">') || !eco3.includes('from the network')) fail('adjuntos por ruta: uno de la red no viajó entero');
+      const chipRuta = msgs().filter((m) => m.dataset.rol === 'user').at(-1)?.querySelector('.dm-adjunto-archivo');
+      if (chipRuta?.dataset.radTip !== SMOKE_PDF) fail('adjuntos por ruta: el chip del mensaje no dice dónde está el archivo');
+      // Abrirlo no pide permiso, ni en manual: adjuntarlo fue dárselo. Y se abre de verdad.
+      const corre = async (que, llamada) => {
+        const habia = tools().length;
+        await pedir([[llamada]]);
+        await until(() => permiso() || (tools().length > habia && !composer.querySelector('.rad-busy') && ultimo()?.dataset.estado === 'ok'), 30000);
+        if (permiso()) { fail(que + ': pidió permiso para abrir un archivo adjuntado'); primary().click(); await closed(); }
+        await quieto();
+        return { salida: tools().at(-1)?.querySelector('.dm-tool-pre').textContent ?? '' };
+      };
+      const texto = await corre('fs_read', { name: 'fs_read', args: { paths: [SMOKE_PDF] } });
+      if (!texto.salida.includes('[PDF — 2 pages; this is pages 1-2]') || !texto.salida.includes('Krebs cycle, smoke page') || !texto.salida.includes('Page 2 has no text')) fail('fs_read de un PDF devolvió: ' + texto.salida.slice(0, 300));
+      const dibujadas = () => tools().at(-1)?.querySelectorAll('.dm-tool-imagen') ?? [];
+      const hojas = await corre('fs_view', { name: 'fs_view', args: { path: SMOKE_PDF } });
+      await until(() => dibujadas().length === 2 && [...dibujadas()].every((i) => i.naturalWidth > 0), 4000);
+      if (!hojas.salida.includes('pages 1 to 2 are attached as images') || dibujadas().length !== 2) fail('fs_view de un PDF: ' + dibujadas().length + ' imágenes en la fila, y devolvió ' + hojas.salida.slice(0, 200));
+      else {
+        // la segunda página tiene un cuadrado azul abajo a la izquierda: se dibujó de verdad
+        const c = document.createElement('canvas');
+        const img = dibujadas()[1];
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        const x = c.getContext('2d');
+        x.drawImage(img, 0, 0);
+        const px = [...x.getImageData(Math.round(c.width * 0.4), Math.round(c.height * 0.7), 1, 1).data];
+        if (c.height !== 900 || px[2] < 200 || px[0] > 60) fail('fs_view: la página 2 se dibujó de ' + c.width + '×' + c.height + ' y en el cuadrado azul hay ' + px.join());
+      }
+      if (SMOKE_MP4) {
+        soltar([new File(['x'], 'clip.mp4', { type: 'video/mp4' })]);
+        await until(() => items().length === 1, 4000);
+        const video = await corre('fs_view (video)', { name: 'fs_view', args: { path: SMOKE_MP4 } });
+        await until(() => dibujadas()[0]?.naturalWidth > 0, 4000);
+        if (!video.salida.includes('video, 0:04 long, 640×360, 10 fps, no sound') || !video.salida.includes('9 frames') || dibujadas().length !== 1) fail('fs_view de un video devolvió: ' + video.salida.slice(0, 300));
+      }
+      // …y otro archivo, que no se adjuntó, pregunta como siempre.
+      await pedir([[{ name: 'fs_read', args: { paths: [SMOKE_PDF + '.txt'] } }]]);
+      await until(() => permiso(), 5000);
+      if (!permiso()) fail('adjuntos por ruta: leer un archivo que no se adjuntó no pidió permiso');
+      else { [...permiso().querySelectorAll('.rad-button')].find((b) => b.textContent === 'Decline').click(); await closed(); }
+      await quieto();
+      // Un agente sin tools: el texto va entero, y de lo demás se avisa antes.
+      const conTools = { ...datosM.agenteActual(), tools: [...datosM.toolsDe(datosM.agenteActual())] };
+      datosM.editarAgente(conTools.id, { ...conTools, tools: [] });
+      chatView.querySelector('[data-accion="nuevo-chat"]').click();
+      await settle();
+      soltar([apunte]);
+      await until(() => items().length === 1, 4000);
+      if (composer.hasAttribute('data-con-nota')) fail('adjuntos por ruta: un texto avisa que no se puede abrir, y va entero');
+      soltar([pdf]);
+      await until(() => items().length === 2 && composer.hasAttribute('data-con-nota'), 4000);
+      await settle();
+      if (!shown(chatView.querySelector('.dm-redactor-nota')).includes('can’t open files')) fail('adjuntos por ruta: sin tools no se avisa antes de mandar un PDF («' + shown(chatView.querySelector('.dm-redactor-nota')) + '»)');
+      type(area, 'And now?');
+      key(area, 'Enter');
+      await quieto();
+      const eco4 = ultimo().textContent;
+      if (!eco4.includes('line two') || eco4.includes('<file path=') || !eco4.includes('you have no tool to open files')) fail('adjuntos por ruta: a un agente sin tools le llegó ' + eco4.slice(0, 400));
+      datosM.editarAgente(conTools.id, conTools);
+      await settle();
+    } finally { origen.de = deVerdad; datosM.ponerModoTools(modoAntes); }
+
+    // Un modelo que no ve: se avisa antes de mandar, y la imagen no viaja.
     const ciego = datosM.listaAgentes().find((a) => !datosM.modeloVe(a.proveedor, a.modelo));
     if (!ciego) fail('adjuntos: el humo no tiene un agente con un modelo que no ve');
     else {
@@ -2660,7 +2745,7 @@ else {
       datosM.elegirAgente(anterior.id);
       await settle();
     }
-    data.adjuntos = 'soltar y pegar, imagen achicada a ' + mini?.naturalWidth + '×' + mini?.naturalHeight + ', PDF rechazado, tope de 4, quitar, visor, mandar con archivo, imagen sola y modelo que no ve';
+    data.adjuntos = 'soltar y pegar, imagen achicada a ' + mini?.naturalWidth + '×' + mini?.naturalHeight + ', PDF sin ruta rechazado, tope de 4, quitar, visor, mandar con archivo, imagen sola y modelo que no ve';
   }
 
   // 11g. La búsqueda en la web: Settings elige con qué busca web_search y guarda

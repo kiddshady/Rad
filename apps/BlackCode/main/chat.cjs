@@ -95,7 +95,7 @@ const ESPERA_MODELOS_MS = 8000;
 const RESULTADO_LLAMADA = 300;
 
 function limpiar(pedido) {
-  const { id, chat = '', agente = '', proveedor = 'anthropic', modelo, instrucciones, mensajes, tools = [], modo = 'manual', memoria = false, glosario = false, carpeta = '', voz = false, telegram = '', telefono = false, enlace = null } = pedido ?? {};
+  const { id, chat = '', agente = '', proveedor = 'anthropic', modelo, instrucciones, mensajes, tools = [], modo = 'manual', memoria = false, glosario = false, carpeta = '', voz = false, telegram = '', telefono = false, enlace = null, adjuntos = [] } = pedido ?? {};
   if (typeof id !== 'string' || !id) throw new Error('[blackcode] el pedido no trae id');
   if (!RESPONDER[proveedor]) throw new Error(`[blackcode] proveedor desconocido: ${JSON.stringify(proveedor)}`);
   if (typeof modelo !== 'string' || !modelo) throw new Error('[blackcode] el pedido no trae modelo');
@@ -152,6 +152,8 @@ function limpiar(pedido) {
     glosario: glosario === true,
     // la carpeta de trabajo de ese chat ('' = la de inicio)
     carpeta: typeof carpeta === 'string' ? carpeta : '',
+    // las rutas de los archivos que el usuario adjuntó en este chat (ver esAdjunto)
+    adjuntos: Array.isArray(adjuntos) ? adjuntos.filter((x) => typeof x === 'string' && x) : [],
     // ¿lo último se dijo por el micrófono? (si además se contesta en voz alta, el agente lo sabe)
     voz: voz === true,
     // ¿vino de Telegram? 'texto', o 'voz' si era un audio y se contesta con otro
@@ -167,6 +169,16 @@ function limpiar(pedido) {
 }
 
 // ---------- La tarjeta de permiso ----------
+/** ¿Esa llamada solo abre archivos que el usuario adjuntó en este chat? Esa no
+ *  pregunta: adjuntarlo ya fue dárselo (hasta la 1.52.1 viajaba adentro del
+ *  mensaje). Vale para ese archivo exacto, y solo para leerlo. */
+function esAdjunto(name, args, adjuntos) {
+  const pide = name === 'fs_read' ? [args?.paths].flat() : name === 'fs_view' ? [args?.path] : [];
+  const clave = (p) => path.resolve(p).toLowerCase();
+  const dados = new Set((adjuntos ?? []).map(clave));
+  return pide.length > 0 && pide.every((p) => typeof p === 'string' && path.isAbsolute(p) && dados.has(clave(p)));
+}
+
 // En una LLAMADA de voz lo dicho en voz alta nunca autoriza nada (decidido por
 // Fran el 04/12/2026): autoriza el nivel que él dejó en Settings › Calls para
 // cada grupo, o un clic suyo en la tarjeta («Allow», o «Allow for this call»,
@@ -488,6 +500,8 @@ function wire(rad, { llave, enlace = null }) {
     alCambiar: () => avisarMcp(),
   });
   const paraMcp = { mcp };
+  // la página escondida con la que fs_read y fs_view abren PDF, imágenes y videos
+  const ojos = require('./ojos.cjs').crear();
   // ---------- Las tareas programadas ----------
   // Un pedido que un agente corre solo, a una hora o cada tanto; el resultado
   // queda en una bandeja (la pestaña Tasks). Las tareas y sus resultados van
@@ -559,6 +573,7 @@ function wire(rad, { llave, enlace = null }) {
     const anotar = (que) => fs.promises.appendFile(abiertos, `${que}\n`);
     herramientas.iniciar({
       carpeta: taller,
+      ojos,
       // (lo reservado es la carpeta entera de la app, no solo sus documentos;
       // en el humo el taller vive adentro y es del agente)
       reservada: path.dirname(rad.store.dir), permitidas: [taller],
@@ -584,11 +599,11 @@ function wire(rad, { llave, enlace = null }) {
     const carpeta = path.join(path.dirname(rad.store.dir), 'tools');
     fs.mkdirSync(carpeta, { recursive: true });
     const { desktopCapturer, screen } = require('electron');
-    herramientas.iniciar({ carpeta, reservada: path.dirname(rad.store.dir), alProducir, trash: (ruta) => shell.trashItem(ruta), shell, capturador: desktopCapturer, pantallas: screen, ...paraElCanvas, ...paraElNavegador, ...paraLaBusqueda, ...paraLosSubagentes, ...paraLaMemoria, ...paraLasImagenes, ...paraMcp, ...paraLasTareas, ...paraLosAgentes, abrirAfuera: (u) => shell.openExternal(u) });
+    herramientas.iniciar({ carpeta, ojos, reservada: path.dirname(rad.store.dir), alProducir, trash: (ruta) => shell.trashItem(ruta), shell, capturador: desktopCapturer, pantallas: screen, ...paraElCanvas, ...paraElNavegador, ...paraLaBusqueda, ...paraLosSubagentes, ...paraLaMemoria, ...paraLasImagenes, ...paraMcp, ...paraLasTareas, ...paraLosAgentes, abrirAfuera: (u) => shell.openExternal(u) });
     herramientas.setCwd(rad.store.read(DOC_TOOLS)?.carpeta);
   }
   // Al salir, lo que quedó corriendo en segundo plano se mata.
-  require('electron').app.on('before-quit', () => herramientas.cerrar());
+  require('electron').app.on('before-quit', () => { herramientas.cerrar(); ojos.cerrar(); });
   // Los servidores MCP activos se conectan al abrir la app, de a uno y sin
   // frenar nada (un local puede tardar: npx baja el paquete la primera vez).
   // Al salir se cierran: los locales son procesos hijos.
@@ -1127,7 +1142,7 @@ function wire(rad, { llave, enlace = null }) {
         // (en una llamada se suma hang_up, la de colgar: no está en ningún grupo)
         // (y sin las de un servidor MCP que pregunta antes de cada llamada: en
         // una llamada no hay pantalla para la tarjeta, como en una tarea)
-        tools: [...(pedido.proveedor === 'anthropic' || elModelo?.vision === true ? pedido.tools : pedido.tools.filter((n) => n !== 'screen_capture')), ...(pedido.telefono ? ['hang_up'] : [])]
+        tools: [...(pedido.proveedor === 'anthropic' || elModelo?.vision === true ? pedido.tools : pedido.tools.filter((n) => !herramientas.conOjos.has(n))), ...(pedido.telefono ? ['hang_up'] : [])]
           .flatMap((n) => (pedido.telefono ? mcp.expandir([n]).filter((x) => !mcp.pregunta(x)) : [n])),
         // (un turno de una llamada de voz: las de lectura, y las de los grupos
         // que Fran prendió en Settings › Calls; ver motor.cjs y llamada-politica.cjs)
@@ -1140,7 +1155,7 @@ function wire(rad, { llave, enlace = null }) {
         // pregunta antes de cada llamada, ni el manual de un turno de voz sin
         // «Let voice act»: el chat de voz se reusa media hora y lo dicho cerca
         // del Echo (o un video) corría tools sin tarjeta (auditoría, 02/12/2026).
-        confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || mcp.pregunta(name) || (pedido.modo !== 'auto' && (pedido.voz || !confiada(pedido.chat, name))),
+        confirma: (name, args) => (name === 'schedule' && herramientas.agendaPide(args)) || mcp.pregunta(name) || (pedido.modo !== 'auto' && (pedido.voz || (!confiada(pedido.chat, name) && !esAdjunto(name, args, pedido.adjuntos)))),
         // los runners avisan sin saber su callId: se lo pone la corrida
         notify(canal, datos) {
           const callId = datos.callId ?? this._callId;
@@ -1298,7 +1313,7 @@ function wire(rad, { llave, enlace = null }) {
         convoId: '',
         ac: control,
         cwd: carpetaInicio,
-        tools: ve ? suyas : suyas.filter((n) => n !== 'screen_capture'),
+        tools: ve ? suyas : suyas.filter((n) => !herramientas.conOjos.has(n)),
         tarea: { actuar },
         confirma: false,
         // (sin interfaz que mostrar filas: cada aviso cuenta como señal de vida)
@@ -1390,4 +1405,4 @@ function wire(rad, { llave, enlace = null }) {
 }
 
 // (esperarTarjeta y reglaDeLlamada, sueltas para tools/test-blackcode-tools-loop.mjs)
-module.exports = { wire, esperarTarjeta, contestarTarjeta, reglaDeLlamada, PLAZO_TARJETA_MS };
+module.exports = { wire, esAdjunto, esperarTarjeta, contestarTarjeta, reglaDeLlamada, PLAZO_TARJETA_MS };

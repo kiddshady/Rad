@@ -3,7 +3,7 @@
 // El puente: lo único del main que ve el renderer, bajo window.rad.
 // Corre en sandbox, así que solo puede requerir electron.
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 function arg(name) {
   const hit = process.argv.find((a) => a.startsWith(`--rad-${name}=`));
@@ -42,6 +42,9 @@ contextBridge.exposeInMainWorld('rad', {
     ipcRenderer.on(name, listener);
     return () => ipcRenderer.removeListener(name, listener);
   },
+  // La ruta en el disco de un File que eligió, soltó o pegó el usuario; '' si no
+  // tiene (una captura del portapapeles, uno armado en la página).
+  pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   openExternal: (url) => ipcRenderer.invoke('rad:open-external', url),
 
   updates: {

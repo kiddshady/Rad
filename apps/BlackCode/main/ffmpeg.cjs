@@ -17,7 +17,8 @@ const path = require('node:path');
 const PLAZO_MS = 120000;
 const SALIDA_MAX = 64 * 1024 * 1024;
 
-function correr(args, { comando = 'ffmpeg', lanzar = spawn, plazoMs = PLAZO_MS, entrada = null } = {}) {
+// (`que`: cómo nombrar lo que se convierte en un error; `signal`: el Stop del turno)
+function correr(args, { comando = 'ffmpeg', lanzar = spawn, plazoMs = PLAZO_MS, entrada = null, que = 'audio', signal = null } = {}) {
   return new Promise((resolve, reject) => {
     let p;
     try { p = lanzar(comando, args, { stdio: [entrada ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true }); } catch (err) { reject(new Error(`ffmpeg could not be started: ${err.message}`)); return; }
@@ -25,18 +26,20 @@ function correr(args, { comando = 'ffmpeg', lanzar = spawn, plazoMs = PLAZO_MS, 
     let largo = 0;
     let error = '';
     let listo = false;
-    const fin = (err, buf) => { if (listo) return; listo = true; clearTimeout(t); if (err) reject(err); else resolve(buf); };
+    const parar = () => { try { p.kill(); } catch { /* ya se fue */ } fin(new Error('stopped')); };
+    const fin = (err, buf) => { if (listo) return; listo = true; clearTimeout(t); signal?.removeEventListener('abort', parar); if (err) reject(err); else resolve(buf); };
     const t = setTimeout(() => { try { p.kill(); } catch { /* ya se fue */ } fin(new Error('ffmpeg took too long.')); }, plazoMs);
+    if (signal?.aborted) parar(); else signal?.addEventListener('abort', parar, { once: true });
     p.on('error', (err) => fin(new Error(err.code === 'ENOENT' ? 'ffmpeg was not found. Install it and put it in the PATH.' : `ffmpeg could not be started: ${err.message}`)));
     p.stdout.on('data', (d) => {
       largo += d.length;
-      if (largo > SALIDA_MAX) { try { p.kill(); } catch { /* ya */ } fin(new Error('The audio is too long.')); return; }
+      if (largo > SALIDA_MAX) { try { p.kill(); } catch { /* ya */ } fin(new Error(`The ${que} is too long.`)); return; }
       partes.push(d);
     });
     p.stderr.on('data', (d) => { error = (error + d.toString()).slice(-2000); });
     p.on('close', (codigo) => {
       if (codigo === 0) fin(null, Buffer.concat(partes));
-      else fin(new Error(`ffmpeg could not convert the audio${error.trim() ? `: ${error.trim().split('\n').pop().slice(0, 200)}` : '.'}`));
+      else fin(new Error(`ffmpeg could not convert the ${que}${error.trim() ? `: ${error.trim().split('\n').pop().slice(0, 200)}` : '.'}`));
     });
     if (entrada) { p.stdin.on('error', () => {}); p.stdin.end(entrada); }
   });

@@ -1,5 +1,25 @@
 # Changelog
 
+## BlackCode 1.53.0 y Rad core 0.28.0 (2026-12-07): adjuntar cualquier archivo
+
+Fran: «que todos los archivos al adjuntarse no pasen sino que se adjunte la ruta
+no más, y que después el agente vaya a buscarlos». Y lo mismo con los mp4, en
+cuadros.
+
+- **Se adjunta cualquier archivo**, hasta 10 por mensaje: va su ruta, y el agente
+  abre la parte que necesita. Las imágenes siguen yendo como imágenes. Si el
+  agente no puede leer archivos, el texto va entero como antes, y de lo demás se
+  avisa antes de mandar.
+- **Abrir lo que adjuntaste no pide permiso.** Cualquier otro archivo, como
+  siempre.
+- **`fs_read` lee PDF** y lee por partes: dice cómo seguir, y acepta un rango de
+  páginas. Un binario ya no llega como basura, y un texto en UTF-16 se lee.
+- **`fs_view`** (nueva, en Files): el agente mira una imagen, las páginas de un
+  PDF (un escaneo, una fórmula) o un video en cuadros con su tiempo. Sin sonido.
+  La recibe todo agente que ya tenía `fs_read`.
+- **Núcleo**: `rad.pathOf(file)` da la ruta de un archivo que eligió o soltó el
+  usuario.
+
 ## BlackCode 1.52.1 y Rad core 0.27.1 (2026-12-07): retoques con poco espacio
 
 Los vio Fran con la ventana angosta y un canvas abierto.

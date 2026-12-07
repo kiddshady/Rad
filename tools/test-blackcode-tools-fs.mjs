@@ -150,12 +150,72 @@ async function probarRead() {
   seccion('fs_read: el listado gasta presupuesto');
   // Antes NADA contaba los listados (solo sumaban los archivos leídos), así que
   // diez carpetas grandes llenaban el contexto sin tope ninguno. Van ocho —
-  // cada bloque ronda los 2.1k y el presupuesto son 12k, así que corta a mitad
-  // de camino y no en la última.
-  out = await read(run, { paths: Array(8).fill('grande') });
+  // cada bloque ronda los 2.1k y el presupuesto de una llamada son 12k, así que
+  // corta a mitad de camino y no en la última. (En el chat son 24k.)
+  out = await read({ ...run, telefono: true }, { paths: Array(8).fill('grande') });
   ok_('varias carpetas grandes cortan por presupuesto', /total read budget reached/.test(out));
   const bloques = (out.match(/\[directory — /g) || []).length;
   ok_(`  y corta ANTES de listarlas todas (listó ${bloques} de 8)`, bloques < 8, String(bloques));
+
+  seccion('fs_read: por partes (1.53.0)');
+  const LETRAS = Array.from({ length: 5000 }, (_, i) => `linea ${String(i).padStart(4, '0')}`).join('\n'); // 54.999 caracteres
+  mk('largo.txt', LETRAS);
+  let junto = '';
+  let sigue = 0;
+  let vueltas = 0;
+  while (sigue !== null && vueltas++ < 9) {
+    out = await read(run, { paths: ['largo.txt'], offset: sigue });
+    const m = /\n…\[truncated \d+ chars: continue with offset: (\d+)\]$/.exec(out);
+    junto += out.slice(out.indexOf(' ==\n') + 4, m ? m.index : undefined);
+    sigue = m ? Number(m[1]) : null;
+  }
+  ok_('siguiendo el offset que da cada lectura se arma el archivo entero', junto === LETRAS, `${vueltas} lecturas, ${junto.length} caracteres`);
+  t('  en las lecturas justas', vueltas, 3);
+  out = await read(run, { paths: ['largo.txt'], offset: 99999 });
+  ok_('un offset pasado del final lo dice', out.startsWith('error: offset 99999 is past the end: this file has 54999 chars'), out);
+  out = await read(run, { paths: Array(4).fill('largo.txt') });
+  ok_('varios archivos se reparten el presupuesto', (out.match(/continue with offset: 6000\]/g) || []).length === 4, out.slice(-200));
+  out = await read({ ...run, telefono: true }, { paths: ['largo.txt'] });
+  ok_('en una llamada la lectura es corta', /continue with offset: 4000\]$/.test(out), out.slice(-80));
+  out = await read(run, { paths: ['largo.txt', 'chico/a.txt'], offset: 10 });
+  t('offset va con un solo archivo', out, 'error: offset and pages work with one path at a time');
+
+  seccion('fs_read: lo que no es texto');
+  mk('cosa.xlsx', Buffer.from([0x50, 0x4b, 3, 4, 0, 0, 0, 0]));
+  out = await read(run, { paths: ['cosa.xlsx'] });
+  ok_('un binario no llega como basura: dice con qué abrirlo', out.startsWith('error: this is a binary file') && out.includes('run_code'), out);
+  mk('foto.png', Buffer.from([0x89, 0x50, 0, 0]));
+  out = await read(run, { paths: ['foto.png'] });
+  ok_('una imagen manda a fs_view', out.includes('use fs_view'), out);
+  mk('ps5.txt', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('ácido 1', 'utf16le')]));
+  out = await read(run, { paths: ['ps5.txt'] });
+  ok_('un texto en UTF-16 (el > de PowerShell 5) se lee', out.endsWith('==\nácido 1'), out);
+
+  seccion('fs_read: PDF');
+  mk('libro.pdf', Buffer.from('%PDF-1.7 de mentira'));
+  out = await read(run, { paths: ['libro.pdf'] });
+  ok_('sin la página escondida, un error claro', out.startsWith('error: PDF files cannot be opened in this session'), out);
+  // un libro de 100 páginas; la 3 es un escaneo
+  const pedidos = [];
+  configurar({ ojos: { async pedir(que, { datos, desde, hasta, max }) {
+    pedidos.push({ que, desde, hasta, max, bytes: datos.length });
+    const paginas = [];
+    for (let n = desde; n <= Math.min(hasta, 100); n++) paginas.push({ n, texto: n === 3 ? '' : `texto ${n}` });
+    return { total: 100, paginas };
+  } } });
+  out = await read({ ...run, ve: true }, { paths: ['libro.pdf'] });
+  t('pide el primer tramo', pedidos.at(-1), { que: 'pdfTexto', desde: 1, hasta: 40, max: 24000, bytes: 19 });
+  ok_('  dice cuántas hay, numera las páginas y da la que sigue', out.includes('[PDF — 100 pages; this is pages 1-40]') && out.includes('--- page 40 ---\ntexto 40') && out.endsWith('…[truncated: continue with pages: "41-"]'), out.slice(-200));
+  ok_('  y un escaneo manda a mirarlo', out.includes('[Page 3 has no text: probably scanned or an image. Look at them with fs_view.]'));
+  out = await read(run, { paths: ['libro.pdf'], pages: '3' });
+  ok_('  (a un modelo que no ve, al OCR)', out.includes('This model cannot see images'), out);
+  out = await read(run, { paths: ['libro.pdf'], pages: '40–55' });
+  ok_('un rango pedido sale entero y sin «truncated»', out.includes('this is pages 40-55]') && !out.includes('truncated'), out.slice(-120));
+  out = await read(run, { paths: ['libro.pdf'], pages: 200 });
+  ok_('una página que no existe', out.startsWith('error: there is no page 200: this PDF has 100 pages'), out);
+  out = await read(run, { paths: ['libro.pdf'], pages: 'todas' });
+  ok_('un rango que no se entiende', out.startsWith('error: pages must be one page or one range'), out);
+  configurar({ ojos: null });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -19,7 +19,7 @@ import { montarNavegador } from './navegador.js';
 import { montarTerminal } from './terminal.js';
 import { openMenu } from '/@core/menu.js';
 import { toast } from '/@core/toast.js';
-import { crearAdjuntos, adjuntosDe, ACEPTA } from './adjuntos.js';
+import { crearAdjuntos, adjuntosDe } from './adjuntos.js';
 import { ponerHora } from './hora.js';
 import { abrirAjustes } from './ajustes.js';
 import { chatAMarkdown, chatAMarkdownCompleto, chatAHtml, nombreDeArchivo } from './exportar.js';
@@ -109,6 +109,10 @@ async function piezasDelInforme() {
     iconos: { agente: ICONOS.agentes, reloj: ICONOS.reloj, chevron: ICONOS.chevron, archivo: ICONOS.nota, exportar: ICONOS.exportar, tool: (nombre) => iconoTool(nombre).innerHTML },
   };
 }
+
+// Los avisos del redactor: se leen antes de mandar.
+const NOTA_CIEGO = 'This model can’t see images: they will stay in the chat, but it won’t get them.';
+const NOTA_CERRADO = 'This agent can’t open files: it will only know the name of what you attached.';
 
 export function montarChat(el, { router }) {
   el.classList.add('dm-chat');
@@ -289,11 +293,11 @@ export function montarChat(el, { router }) {
   // el botón + a la izquierda. También entran pegando o soltando archivos.
   const adjuntos = crearAdjuntos({ alCambiar: () => ponerRedactor() });
   const mas = h('button', 'rad-iconbutton dm-mas', { type: 'button', 'data-accion': 'adjuntar', 'aria-label': 'Attach files or photos', 'data-rad-tip': 'Attach files or photos', 'data-rad-tip-key': 'Ctrl+U', 'data-rad-tip-side': 'top' }, icono('mas'));
-  const selectorArchivos = h('input', 'dm-selector', { type: 'file', multiple: true, accept: ACEPTA, tabindex: '-1', 'aria-hidden': 'true' });
-  // El aviso de que el modelo no ve imágenes: siempre la misma frase, en un
-  // renglón que se despliega (antes entraba con display y un relevo desde
+  const selectorArchivos = h('input', 'dm-selector', { type: 'file', multiple: true, tabindex: '-1', 'aria-hidden': 'true' });
+  // El aviso de que el modelo no ve imágenes: en un renglón que se
+  // despliega, igual que el de un archivo que el agente no puede abrir (antes entraba con display y un relevo desde
   // vacío: el campo saltaba 21 px y el texto llegaba a los ~200 ms).
-  const sinOjos = h('p', 'dm-redactor-nota rad-swap', { role: 'status' }, h('span', null, {}, 'This model can’t see images: they will stay in the chat, but it won’t get them.'));
+  const sinOjos = h('p', 'dm-redactor-nota rad-swap', { role: 'status' }, h('span', null, {}, NOTA_CIEGO));
   const redactor = h('form', 'dm-redactor', {}, adjuntos.tira, h('div', 'dm-redactor-pliegue', {}, h('div', 'dm-redactor-pliegue-in', {}, sinOjos)), h('div', 'dm-redactor-fila', {}, mas, area, boton), selectorArchivos);
   // La escena: la conversación y, a su derecha, el panel que esté abierto (el
   // canvas, el navegador o la terminal). El panel empuja a la conversación; no
@@ -984,7 +988,11 @@ export function montarChat(el, { router }) {
     // Con imágenes adjuntas y un modelo que no ve, se dice antes de mandar.
     const a = datos.agenteActual();
     const ciego = adjuntos.cuantas().imagenes > 0 && !datos.modeloVe(a.proveedor, a.modelo);
-    redactor.toggleAttribute('data-con-nota', ciego);
+    // …y con un archivo que solo se abre por su ruta, si el agente no puede.
+    const cerrado = adjuntos.sinAbrir() && !datos.leeArchivos(a);
+    const nota = cerrado ? NOTA_CERRADO : NOTA_CIEGO;
+    if ((ciego || cerrado) && redactor.dataset.nota !== nota) { redactor.dataset.nota = nota; swapText(sinOjos, nota); }
+    redactor.toggleAttribute('data-con-nota', ciego || cerrado);
   };
 
   // ---------- Adjuntar ----------
@@ -1052,7 +1060,7 @@ export function montarChat(el, { router }) {
     area.value = '';
     ajustarAlto();
     if (hilo) hilo.pegado = true;
-    const salio = await datos.enviar(c.id, texto, adjuntos.tomar()).catch(() => false);
+    const salio = await datos.enviar(c.id, texto, adjuntos.tomar({ lee: datos.leeArchivos(datos.agente(c.agente)) })).catch(() => false);
     // Si no salió, lo escrito y lo adjuntado vuelven al redactor: hasta la
     // 1.36.0 el campo se vaciaba antes y se perdía (auditoría, 02/12/2026).
     // Solo si el usuario sigue en ese chat y no empezó otra cosa.

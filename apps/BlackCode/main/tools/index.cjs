@@ -13,6 +13,7 @@ const defs = require('./defs.cjs');
 const sesion = require('./sesion.cjs');
 const base = require('./base.cjs');
 const archivos = require('./fs.cjs');
+const ver = require('./ver.cjs');
 const comandos = require('./shell.cjs');
 const trabajos = require('./jobs.cjs');
 const busqueda = require('./search.cjs');
@@ -69,14 +70,16 @@ function sincronizarMcp() {
  *   skills             las skills de la app (main/skills.cjs): skill y create_skill
  *   mcp                los servidores MCP (main/mcp.cjs): sus tools, sus grupos y su runner
  *   tareas             { tareas, agentes() }: las tareas programadas (main/tareas.cjs) y los agentes, para schedule
+ *   ojos               la página escondida que abre PDF e imágenes (main/ojos.cjs): fs_read y fs_view
  *   imagenes           { getKey(), ajustes(), deMentira }: la llave de Venice, lo
  *                      elegido en Settings y si es el humo (generate_image)
  */
-function iniciar({ carpeta = null, trash = null, shell = null, capturador = null, pantallas = null, titulosDeChats = null, avisar = null, ventana = null, modeloVe = null, abrirAfuera = null, alProducir = null, getKey = null, getSecret = null, webSearch = null, subagentes = null, memoria: memoriaApp = null, chats: chatsApp = null, skills: skillsApp = null, imagenes: imagenesApp = null, mcp: mcpDeLaApp = null, tareas: tareasApp = null, otrosAgentes = null, reservada = null, permitidas = [] } = {}) {
+function iniciar({ carpeta = null, trash = null, shell = null, capturador = null, pantallas = null, titulosDeChats = null, avisar = null, ventana = null, modeloVe = null, abrirAfuera = null, alProducir = null, getKey = null, getSecret = null, webSearch = null, subagentes = null, memoria: memoriaApp = null, chats: chatsApp = null, skills: skillsApp = null, imagenes: imagenesApp = null, mcp: mcpDeLaApp = null, tareas: tareasApp = null, otrosAgentes = null, ojos = null, reservada = null, permitidas = [] } = {}) {
   // (la carpeta de la app: ninguna tool que toma una ruta entra ahí, salvo a lo
   // que es para el agente: las imágenes que generó y el taller de run_code; ver base.cjs)
   base.setReservada(reservada, { permitidas: [...permitidas, ...(carpeta ? [path.join(carpeta, 'images'), path.join(carpeta, 'code-workspace')] : [])] });
-  archivos.configurar({ trash });
+  archivos.configurar({ trash, ...(ojos ? { ojos } : {}) });
+  if (ojos) ver.configurar({ ojos });
   web.configurar({ getKey, getSecret, webSearch });
   abrir.configurar({ shell });
   captura.configurar({ capturador, pantallas, jobs: trabajos.jobs });
@@ -115,7 +118,7 @@ function iniciar({ carpeta = null, trash = null, shell = null, capturador = null
   delegar.configurar({ crearSesion: (opciones) => module.exports.crearSesion(opciones), ...(subagentes ?? {}) });
   if (listo) return;
   motor.registrar({
-    ...archivos.runners, ...comandos.runners, ...trabajos.runners, ...busqueda.runners,
+    ...archivos.runners, ...ver.runners, ...comandos.runners, ...trabajos.runners, ...busqueda.runners,
     ...codigo.runners, ...datos.runners, ...web.runners, ...abrir.runners, ...captura.runners, ...lienzo.runners, ...navegador.runners, ...notas.runners, ...delegar.runners, ...memoria.runners, ...llamada.runners, ...chats.runners, ...imagenes.runners, ...skills.runners, ...agenda.runners, ...agentes.runners,
   });
   listo = true;
@@ -224,6 +227,8 @@ module.exports = {
   // las imágenes generadas: sus modelos (Settings) y leer un archivo para mostrarlo
   imagenes,
   argsDigest: motor.argsDigest,
+  // las que solo sirven con un modelo que ve
+  conOjos: motor.CON_OJOS,
   // ¿esa llamada a schedule cambia algo? (crear o borrar: piden permiso siempre; listar, no)
   agendaPide: (args) => agenda.accionDe(args) !== 'list',
   // ¿esa llamada toca credenciales o la carpeta de la app? El motivo, o null (sensibles.cjs)

@@ -19,13 +19,29 @@ const { TECLAS_VALIDAS } = require('./browser/agent-browser.cjs');
 
 const TOOL_DEFS = [{
   name: 'fs_read',
-  description: 'Read up to 10 text files at once and return their contents. A directory path returns its listing instead. Paths resolve against the current working directory.',
+  description: 'Read up to 10 files at once and return their text. Opens plain text and PDF files. A directory path returns its listing instead. A long file comes in parts: the result says how to continue (offset for text, pages for a PDF). Paths resolve against the current working directory.',
   parameters: {
     type: 'object',
     properties: {
       paths: { type: 'array', items: { type: 'string' }, description: 'File or directory paths to read (max 10).' },
+      offset: { type: 'number', description: 'Text files, one path: the character to start from, to continue a truncated read.' },
+      pages: { type: 'string', description: 'PDF files, one path: which pages, like "7", "3-9" or "12-". Default: from the first.' },
     },
     required: ['paths'],
+  },
+}, {
+  name: 'fs_view',
+  description: 'LOOK at a file on disk: an image, the pages of a PDF (scans, figures, formulas, layout), or a video, which is shown as frames in one image with the time on each. A video has no sound here. To read the text of a PDF use fs_read.',
+  parameters: {
+    type: 'object',
+    properties: {
+      path: { type: 'string', description: 'The image, PDF or video file.' },
+      pages: { type: 'string', description: 'PDF: which pages, like "7" or "3-6" (max 4 per call). Default: from the first.' },
+      start: { type: 'string', description: 'Video: where to start, in seconds ("12.5") or as a time ("1:23"). Default: the beginning.' },
+      end: { type: 'string', description: 'Video: where to stop. Default: the end.' },
+      frames: { type: 'number', description: 'Video: how many frames, spread evenly from start to end (1 to 16, default 9). Use 1 with start for one large frame.' },
+    },
+    required: ['path'],
   },
 }, {
   name: 'fs_write',
@@ -610,7 +626,7 @@ const TOOL_DEFS = [{
 
 // Los grupos con que se prenden y se apagan en un agente.
 const GRUPOS = [
-  { id: 'files', nombre: 'Files', tools: ['fs_read', 'fs_write', 'fs_edit', 'fs_delete', 'code_search'] },
+  { id: 'files', nombre: 'Files', tools: ['fs_read', 'fs_view', 'fs_write', 'fs_edit', 'fs_delete', 'code_search'] },
   { id: 'commands', nombre: 'Commands', tools: ['shell_exec', 'cmd_exec', 'job_start', 'job_output', 'job_kill'] },
   { id: 'code', nombre: 'Code', tools: ['run_code'] },
   { id: 'data', nombre: 'Databases', tools: ['db_query', 'sqlite_query'] },
@@ -688,6 +704,8 @@ function validar(name, args) {
     if (v == null || !tipo || !es[tipo]) continue;
     // los modelos chicos mandan un número como texto, o un texto donde va una
     // lista de uno: los runners ya lo contemplan, así que eso no es un error
+    // (y al revés: el segundo 12 o la página 7, sin comillas)
+    if (typeof v === 'number' && (k === 'pages' || k === 'start' || k === 'end')) continue;
     if (tipo === 'number' || tipo === 'integer' || tipo === 'boolean' || tipo === 'array') continue;
     if (!es[tipo](v)) return `argument "${k}" should be ${tipo === 'object' ? 'an object' : `a ${tipo}`}`;
   }

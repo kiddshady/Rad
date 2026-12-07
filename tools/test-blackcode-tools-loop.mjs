@@ -446,7 +446,7 @@ try {
     check(roles === 'system,user,assistant,tool,tool,tool,user,user', `venice, captura: la segunda ronda viajó como ${roles}`);
     check(p2.messages.slice(3, 6).every((m) => typeof m.content === 'string') && p2.messages[3].content.startsWith('captured display 1 of 1'), 'venice, captura: un resultado de tool dejó de ser texto');
     const fotos = p2.messages[6];
-    check(Array.isArray(fotos.content) && fotos.content.length === 3 && fotos.content[0].type === 'text' && fotos.content[0].text.startsWith('[The app attaches the 2 screenshots taken by screen_capture above, in call order.'), `venice, captura: el mensaje de las imágenes es ${JSON.stringify(fotos.content)?.slice(0, 200)}`);
+    check(Array.isArray(fotos.content) && fotos.content.length === 3 && fotos.content[0].type === 'text' && fotos.content[0].text.startsWith('[The app attaches the 2 images returned by the tool calls above, in call order.'), `venice, captura: el mensaje de las imágenes es ${JSON.stringify(fotos.content)?.slice(0, 200)}`);
     check(fotos.content.slice(1).every((b) => b.type === 'image_url' && b.image_url.url === `data:image/jpeg;base64,${FOTO.toString('base64')}`), 'venice, captura: las imágenes no viajaron como image_url');
     check(typeof p2.messages[7].content === 'string' && p2.messages[7].content.includes('1. screen_capture(screen) -> ok'), 'venice, captura: el registro del turno no va último, después de las imágenes');
     // en la ronda siguiente las imágenes siguen en su lugar y no se repiten
@@ -677,7 +677,7 @@ try {
     check(chat.includes("require('./achicar.cjs').recortar(pedido.mensajes)"), 'cableado: las imágenes del chat viajan sin tope');
     // el redactor: si el envío no sale, lo escrito y lo adjuntado vuelven
     const redactor = fs.readFileSync(path.join(NIX, '..', 'renderer', 'chat.js'), 'utf8');
-    check(/const salio = await datos\.enviar\(c\.id, texto, adjuntos\.tomar\(\)\)\.catch\(\(\) => false\);\s*[\s\S]{0,300}if \(!salio && datos\.chatActual\(\)\?\.id === c\.id\) \{\s*if \(!area\.value\.trim\(\)\) \{ area\.value = texto;[\s\S]{0,80}adjuntos\.restaurar\(guardados\)/.test(redactor), 'cableado: si el envío no sale, el texto se pierde');
+    check(/const salio = await datos\.enviar\(c\.id, texto, adjuntos\.tomar\([^;]*\)\)\.catch\(\(\) => false\);\s*[\s\S]{0,300}if \(!salio && datos\.chatActual\(\)\?\.id === c\.id\) \{\s*if \(!area\.value\.trim\(\)\) \{ area\.value = texto;[\s\S]{0,80}adjuntos\.restaurar\(guardados\)/.test(redactor), 'cableado: si el envío no sale, el texto se pierde');
   }
 
   // 24. Un turno de LLAMADA que puede actuar (etapa 3, 1.43.0): con los grupos

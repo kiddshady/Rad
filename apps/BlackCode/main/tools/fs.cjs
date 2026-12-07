@@ -49,9 +49,12 @@ const { diffLines, splitLines } = require('./diff.cjs'); // puro: qué cambia un
 // ---------------------------------------------------------------------------
 let trash = null;
 let undoJournal = null;
+// la página escondida que abre los PDF (main/ojos.cjs): pedir(que, datos, { signal })
+let ojos = null;
 
 function configurar(deps = {}) {
   if ('trash' in deps) trash = typeof deps.trash === 'function' ? deps.trash : null;
+  if ('ojos' in deps) ojos = deps.ojos || null;
   if ('undo' in deps) undoJournal = deps.undo || null;
 }
 
@@ -81,8 +84,12 @@ function undoConfirmar(pend, datos) {
 // ---------------------------------------------------------------------------
 
 const FS_READ_MAX_FILES = 10;
-const FS_READ_FILE_CHARS = 4000;
-const FS_READ_TOTAL_CHARS = 12000;
+// Cuánto devuelve una lectura. Un archivo solo se lleva todo el presupuesto;
+// varios se lo reparten. En una llamada de voz va lo de antes de la 1.53.0: ahí
+// cada carácter de más es espera. Lo que no entra se sigue con `offset`.
+const FS_READ_TOTAL_CHARS = 24000;
+const FS_READ_FILE_CHARS = 4000; // el mínimo por archivo cuando son muchos
+const FS_READ_LLAMADA = { total: 12000, archivo: 4000 };
 // Cuántos nombres entran en el listado de un directorio. Era 50 y cortaba EN
 // SILENCIO: C:\ tiene 65 entradas, así que el modelo veía 50 y daba la carpeta
 // por completa. 200 entra cómodo en cualquier carpeta de trabajo (C:\ y C:\tools
@@ -91,17 +98,79 @@ const FS_READ_DIR_ENTRIES = 200;
 // Más que esto no se carga entero: se lee el principio (un log de 2 GB llegaba
 // a memoria completo para quedarse con 4000 caracteres, o reventaba).
 const FS_READ_MAX_BYTES = 4 << 20;
+// …y siguiendo con `offset`, hasta acá.
+const FS_READ_OFFSET_BYTES = 32 << 20;
+// Un PDF: cuánto puede pesar y cuántas páginas de texto por lectura.
+const PDF_MAX_BYTES = 400 * 1048576;
+const PDF_PAGINAS = 40;
+
+// Lo que se mira con fs_view (ver.cjs). Los tipos son los que Chromium decodifica.
+const IMAGENES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.jfif': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp', '.avif': 'image/avif', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
+const ES_VIDEO = /\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|mpe?g|3gp|ogv|m2ts)$/i;
+const seMira = (abs) => ES_VIDEO.test(abs) || path.extname(abs).toLowerCase() in IMAGENES;
+
+/** Un rango de páginas («7», «3-9», «12-»), o null si no se entiende. Los
+ *  guiones largos también valen: los escriben los modelos. */
+function rango(pages) {
+  if (pages == null || String(pages).trim() === '') return { desde: 1, hasta: Infinity };
+  const m = /^\s*(\d+)\s*(?:([-–—])\s*(\d*))?\s*$/.exec(String(pages));
+  if (!m) return null;
+  const desde = Number(m[1]);
+  const hasta = !m[2] ? desde : m[3] ? Number(m[3]) : Infinity;
+  return desde >= 1 && hasta >= desde ? { desde, hasta } : null;
+}
+const RANGO_MAL = 'pages must be one page or one range, like "7", "3-9" or "12-"';
+
+/** El texto de los bytes de un archivo, o null si es un binario. Un texto en
+ *  UTF-16 (lo que guarda el > de PowerShell 5) está lleno de ceros: lo dice su marca. */
+function decodificar(buf) {
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2, buf.length - (buf.length % 2)).toString('utf16le');
+  if (buf.subarray(0, 8192).includes(0)) return null;
+  return buf.toString('utf8');
+}
+const pesa = (n) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${Math.round(n / 104857.6) / 10} MB`);
+const binario = (abs, size) => `this is a binary file (${pesa(size)}), not text. ${seMira(abs) ? 'To look at it, use fs_view.' : 'Open it with code instead (run_code), with a library for its format.'}`;
 
 async function leerPrincipio(abs, bytes) {
   const fh = await fsp.open(abs, 'r');
   try {
     const buf = Buffer.alloc(bytes);
     const { bytesRead } = await fh.read(buf, 0, bytes, 0);
-    return buf.subarray(0, bytesRead).toString('utf8');
+    return buf.subarray(0, bytesRead);
   } finally { await fh.close(); }
 }
 
-async function runFsRead(run, { paths } = {}) {
+/** El texto de un PDF, de a un tramo de páginas. */
+async function leerPdf(run, abs, size, pages, max) {
+  if (!ojos) throw new Error('PDF files cannot be opened in this session');
+  if (size > PDF_MAX_BYTES) throw new Error(`this PDF is too big to open here (${pesa(size)}; the limit is ${pesa(PDF_MAX_BYTES)})`);
+  const r = rango(pages);
+  if (!r) throw new Error(`${RANGO_MAL}`);
+  const tope = Math.min(r.hasta, r.desde + PDF_PAGINAS - 1);
+  const { total, paginas } = await ojos.pedir('pdfTexto', { datos: await fsp.readFile(abs), desde: r.desde, hasta: tope, max }, { signal: run.ac?.signal });
+  if (!paginas.length) throw new Error(`there is no page ${r.desde}: this PDF has ${total} page${total === 1 ? '' : 's'}`);
+  const ultima = paginas.at(-1).n;
+  const vacias = paginas.filter((p) => !p.texto).map((p) => p.n);
+  const cuerpo = paginas.map((p) => `--- page ${p.n} ---\n${p.texto.length > max ? `${p.texto.slice(0, max)}\n…[this page goes on: ${p.texto.length - max} more chars]` : p.texto || '(no text)'}`).join('\n\n');
+  const notas = [];
+  if (vacias.length) notas.push(`[${vacias.length === 1 ? `Page ${vacias[0]} has` : `Pages ${vacias.join(', ')} have`} no text: probably scanned or an image. ${run.ve === true ? 'Look at them with fs_view.' : 'This model cannot see images; reading them needs OCR (run_code).'}]`);
+  if (ultima < Math.min(r.hasta, total)) notas.push(`…[truncated: continue with pages: "${ultima + 1}-${Number.isFinite(r.hasta) ? Math.min(r.hasta, total) : ''}"]`);
+  return [`[PDF — ${total} page${total === 1 ? '' : 's'}; this is ${ultima === r.desde ? `page ${ultima}` : `pages ${r.desde}-${ultima}`}]`, cuerpo, ...notas].join('\n');
+}
+
+/** Un archivo de texto, desde `offset`. */
+async function leerTexto(abs, size, offset, max) {
+  const cap = offset > 0 ? FS_READ_OFFSET_BYTES : FS_READ_MAX_BYTES;
+  const parcial = size > cap; // de uno enorme se lee el principio
+  const txt = decodificar(parcial ? await leerPrincipio(abs, cap) : await fsp.readFile(abs));
+  if (txt === null) throw new Error(binario(abs, size));
+  if (offset > 0 && offset >= txt.length) throw new Error(`offset ${offset} is past ${parcial ? `the first ${pesa(cap)} of this file, which is as far as fs_read goes. Use code_search or run_code` : `the end: this file has ${txt.length} chars`}`);
+  const fin = Math.min(txt.length, offset + max);
+  const quedan = txt.length - fin;
+  return txt.slice(offset, fin) + (quedan || parcial ? `\n…[truncated ${parcial ? 'a large file' : `${quedan} chars`}: continue with offset: ${fin}]` : '');
+}
+
+async function runFsRead(run, { paths, offset, pages } = {}) {
   const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean).slice(0, FS_READ_MAX_FILES);
   if (!list.length) return 'error: paths is required';
   const first = path.basename(String(list[0]));
@@ -109,9 +178,14 @@ async function runFsRead(run, { paths } = {}) {
     reqId: run.reqId, kind: 'fs_read',
     label: list.length > 1 ? `${first} +${list.length - 1} more` : first,
   });
+  const desde = Math.max(0, Math.floor(Number(offset) || 0));
+  if (list.length > 1 && (desde || pages)) return 'error: offset and pages work with one path at a time';
+  const tope = run.telefono ? FS_READ_LLAMADA.total : FS_READ_TOTAL_CHARS;
+  const max = run.telefono ? FS_READ_LLAMADA.archivo : Math.max(FS_READ_FILE_CHARS, Math.floor(tope / list.length));
   const parts = [];
   let total = 0;
-  for (const p of list) {
+  for (const [i, p] of list.entries()) {
+    const ultimo = i === list.length - 1; // (después del último no queda nada que cortar)
     const abs = resolverEn(run, p);
     try {
       const st = await fsp.stat(abs);
@@ -138,21 +212,19 @@ async function runFsRead(run, { paths } = {}) {
         // el listado también gasta presupuesto: diez carpetas grandes llenaban
         // el contexto sin que nada las contara (solo sumaban los archivos)
         total += block.length;
-        if (total > FS_READ_TOTAL_CHARS) { parts.push('…[total read budget reached — ask for fewer paths]'); break; }
+        if (total > tope && !ultimo) { parts.push('…[total read budget reached — ask for fewer paths]'); break; }
         continue;
       }
       // Solo archivos de verdad: un dispositivo (CON, NUL, COM1…) o algo que
       // no es un archivo dejaba readFile esperando para siempre, sin Stop.
       if (!st.isFile()) { parts.push(`== ${abs} ==\nerror: that is not a regular file`); continue; }
-      // y de uno enorme se lee el principio: lo que viaja son 4000 caracteres
-      let txt = st.size > FS_READ_MAX_BYTES ? await leerPrincipio(abs, FS_READ_MAX_BYTES) : await fsp.readFile(abs, 'utf8');
-      if (txt.length > FS_READ_FILE_CHARS) {
-        txt = `${txt.slice(0, FS_READ_FILE_CHARS)}\n…[truncated ${txt.length - FS_READ_FILE_CHARS} chars]`;
-      }
+      const txt = /\.pdf$/i.test(abs) ? await leerPdf(run, abs, st.size, pages, max) : await leerTexto(abs, st.size, desde, max);
       parts.push(`== ${abs} ==\n${txt}`);
       total += txt.length;
-      if (total > FS_READ_TOTAL_CHARS) { parts.push('…[total read budget reached — ask for fewer files]'); break; }
+      if (total > tope && !ultimo) { parts.push('…[total read budget reached — ask for fewer files]'); break; }
     } catch (err) {
+      // (uno solo que falla es un fracaso de la llamada: que la fila lo diga)
+      if (list.length === 1) return `error: ${err.message}\n== ${abs} ==`;
       parts.push(`== ${abs} ==\nerror: ${err.message}`);
     }
   }
@@ -495,4 +567,6 @@ module.exports = {
   applyEdits, normalizeEdits, countHits, esAppend,
   FS_READ_MAX_FILES, FS_READ_FILE_CHARS, FS_READ_TOTAL_CHARS, FS_READ_DIR_ENTRIES,
   PREVIEW_MAX_CHARS, DELETE_SCAN_MAX,
+  // (para fs_view)
+  rango, RANGO_MAL, IMAGENES, ES_VIDEO, PDF_MAX_BYTES, pesa,
 };

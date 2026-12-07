@@ -154,8 +154,12 @@ function activeToolNames(run) {
 //
 // `screen_capture` y `job_output` también son lectura: mirar la pantalla no la
 // cambia, y leer la salida de un job tampoco cambia el job.
-const READ_ROUND_TOOLS = new Set(['fs_read', 'code_search', 'chat_search', 'chat_read', 'rag_search',
+const READ_ROUND_TOOLS = new Set(['fs_read', 'fs_view', 'code_search', 'chat_search', 'chat_read', 'rag_search',
   'notepad', 'recall', 'skill', 'list_skills', 'web_search', 'fetch', 'browser_read', 'screen_capture', 'job_output']);
+
+// Las que le devuelven una imagen al modelo y nada más: a uno que no ve no se
+// le ofrecen (la imagen le llegaría igual y el proveedor rebotaría el pedido).
+const CON_OJOS = new Set(['screen_capture', 'fs_view']);
 
 // Las del browser que CAMBIAN la pestaña (todas menos browser_read). Ver el
 // filtro de subagentes en paralelo en activeToolNames.
@@ -184,7 +188,12 @@ function argsDigest(name, args) {
     // que la tool llegara a correr, matando el turno entero por un chip.
     case 'fs_read': {
       const ps = a.paths != null ? (Array.isArray(a.paths) ? a.paths : [a.paths]) : [a.path];
-      return cut(ps.filter(Boolean).map(base).join(', '));
+      const nombres = cut(ps.filter(Boolean).map(base).join(', '));
+      return a.pages ? cut(`${nombres} · p ${a.pages}`, 80) : Number(a.offset) > 0 ? cut(`${nombres} · from ${a.offset}`, 80) : nombres;
+    }
+    case 'fs_view': {
+      const tramo = a.start != null || a.end != null ? ` · ${a.start ?? '0:00'}${Number(a.frames) === 1 ? '' : `–${a.end ?? 'end'}`}` : '';
+      return cut(`${base(a.path)}${a.pages ? ` · p ${a.pages}` : tramo}`, 80);
     }
     case 'fs_write': case 'fs_delete': return base(a.path);
     // os_open declara `target`, no `path`: agrupada con las de arriba leía
@@ -338,7 +347,7 @@ const failedOut = (out, name) => {
 // `action`). En los tres, equivocarse hacia adentro sería bloquear una escritura
 // legítima porque devolvió dos veces la misma confirmación.
 const IDEMPOTENT_TOOLS = new Set([
-  'fs_read', 'web_search', 'chat_search', 'chat_read', 'rag_search', 'code_search', 'notepad', 'recall', 'skill', 'fetch', 'list_skills',
+  'fs_read', 'fs_view', 'web_search', 'chat_search', 'chat_read', 'rag_search', 'code_search', 'notepad', 'recall', 'skill', 'fetch', 'list_skills',
 ]);
 
 const THRASH = {
@@ -461,7 +470,7 @@ function thrashRecord(st, name, args, status, out) {
 // Qué argumento de cada tool es una ruta. `os_open` no está acá: su `target`
 // puede ser una URL y resolverla como ruta la rompería — se trata aparte.
 const ARGS_DE_RUTA = {
-  fs_read: ['paths'], fs_write: ['path'], fs_edit: ['path'], fs_delete: ['path'],
+  fs_read: ['paths'], fs_view: ['path'], fs_write: ['path'], fs_edit: ['path'], fs_delete: ['path'],
   sqlite_query: ['db'], code_search: ['path'],
 };
 
@@ -687,5 +696,5 @@ function anotarRechazo(run, name, args, out) {
 module.exports = {
   registrar, reemplazar, configurar, registradas, activeToolNames, runTool, anotarRechazo, argsDigest, failedOut,
   thrashCheck, thrashRecord, thrashState, thrashOf, congelarRutas, rondaEsLectura,
-  READ_ROUND_TOOLS, BROWSER_ACTION_TOOLS, IDEMPOTENT_TOOLS, THRASH, CHIP_CHARS, DELEGATE_CHIP_CHARS,
+  READ_ROUND_TOOLS, CON_OJOS, BROWSER_ACTION_TOOLS, IDEMPOTENT_TOOLS, THRASH, CHIP_CHARS, DELEGATE_CHIP_CHARS,
 };

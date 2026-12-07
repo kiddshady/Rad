@@ -394,6 +394,9 @@ export const todasLasTools = () => herramientas.grupos.filter((g) => !g.opcional
 // Las tools que había antes de que la app anotara cuáles conoce (0.7.4).
 const TOOLS_HASTA_0_7_4 = ['fs_read', 'fs_write', 'fs_edit', 'fs_delete', 'code_search', 'shell_exec', 'cmd_exec', 'job_start', 'job_output', 'job_kill',
   'run_code', 'db_query', 'sqlite_query', 'fetch', 'web_search', 'http_request', 'os_open', 'screen_capture'];
+// Una tool nueva que extiende a otra la recibe quien ya tenía esa, aunque tenga
+// otras apagadas: mirar un archivo (fs_view) es leerlo.
+const VA_CON = { fs_view: 'fs_read' };
 /**
  * Cuando la app suma tools, el agente que tenía TODAS las de antes recibe las
  * nuevas: quien eligió «todo» sigue teniendo todo, sin volver a prenderlo. El
@@ -407,9 +410,10 @@ export function sumarToolsNuevas(lista, conocidas, todas) {
   let cambio = false;
   const out = lista.map((a) => {
     const suyas = toolsDe(a);
-    if (!deAntes.every((t) => suyas.includes(t))) return a;
+    const recibe = deAntes.every((t) => suyas.includes(t)) ? nuevas : nuevas.filter((t) => suyas.includes(VA_CON[t]));
+    if (!recibe.length) return a;
     cambio = true;
-    return { ...a, tools: [...new Set([...suyas, ...nuevas])] };
+    return { ...a, tools: [...new Set([...suyas, ...recibe])] };
   });
   return cambio ? out : null;
 }
@@ -826,7 +830,8 @@ const SALIDA_VIAJA = 600;
 // ver noSeOyo) tampoco: no lo dijo. Sus tools sí viajan, y como quedan sin
 // respuesta van en su propio registro («corrieron, el turno se cortó»).
 const viaja = (m) => (m.rol === 'tool' ? m.estado !== 'run' && !m.sub : (m.texto.trim() || conAdjuntos(m)) && m.estado !== 'error' && m.estado !== 'rechazo' && m.noOido !== true);
-const alViaje = (m) => {
+// (`lee`: ¿el agente de este turno puede abrir la ruta de un adjunto?)
+const alViaje = (m, lee) => {
   if (m.rol === 'tool') {
     // Los archivos que dejó la llamada (las imágenes generadas): el registro
     // que recibe el modelo en los turnos siguientes dice dónde quedaron.
@@ -843,10 +848,12 @@ const alViaje = (m) => {
   // (lo escribió el agente de otra PC, no el usuario: el modelo lo tiene que saber en cada mensaje)
   if (m.rol === 'user' && m.canal === 'agentes' && m.de) return { rol: 'user', texto: `[From ${m.de}, the agent on ${m.equipo || 'another computer'}]\n${m.texto}`, ...cuando };
   if (m.rol !== 'user' || !conAdjuntos(m)) return { rol: m.rol, texto: m.texto, ...cuando };
-  return { rol: 'user', texto: paraElModelo(m), ...(m.imagenes?.length ? { imagenes: m.imagenes } : {}), ...cuando };
+  return { rol: 'user', texto: paraElModelo(m, lee), ...(m.imagenes?.length ? { imagenes: m.imagenes } : {}), ...cuando };
 };
 /** Lo que viajaría al modelo de una lista de mensajes (para el humo). */
-export const historialDe = (mensajes) => mensajes.filter(viaja).map(alViaje);
+export const historialDe = (mensajes, lee = true) => mensajes.filter(viaja).map((m) => alViaje(m, lee));
+/** ¿Ese agente puede abrir un archivo por su ruta? */
+export const leeArchivos = (a) => Boolean(a) && modeloConTools(a.proveedor, a.modelo) && toolsDe(a).includes('fs_read');
 /** ¿Ese modelo acepta imágenes? Los de Anthropic, todos; uno de Venice, solo
  *  si Venice lo declara. */
 export const modeloVe = (prov, id) => prov === 'anthropic' || modelosDe(prov).find((m) => m.id === id)?.vision === true;
@@ -866,7 +873,8 @@ export function modeloDelTurno(chatId, otro = null) {
 }
 
 /** Manda un mensaje y abre la respuesta. Devuelve si lo mandó. `adjuntos`
- *  es { imagenes: [dataUrl], archivos: [{ name, size, content }] }: con
+ *  es { imagenes: [dataUrl], archivos: [{ name, size, path }] } (o
+ *  `content` en vez de `path`, si va entero: ver adjuntos.js). Con
  *  adjuntos, el texto puede faltar. */
 export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = false, modo = null, telegram = null, telefono = false, modelo: otroModelo = null, enlace = null } = {}) {
   const limpio = texto.trim();
@@ -900,7 +908,7 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
     // (`canal: 'agentes'`: lo escribió el agente `de`, desde la PC `equipo`)
     ...(enlace ? { canal: 'agentes', de: enlace.de, equipo: enlace.equipo } : {}) };
   const suyo ={ id: nuevoId(), rol: 'assistant', texto: '', estado: 'escribiendo', modelo: a.modelo };
-  const historial = [...valor.mensajes.filter(viaja), mio].map(alViaje);
+  const historial = [...valor.mensajes.filter(viaja), mio].map((m) => alViaje(m, leeArchivos(a)));
   // Las tools del agente, si su modelo las acepta.
   const tools = modeloConTools(a.proveedor, a.modelo) ? toolsDe(a) : [];
   const primero = valor.mensajes.length === 0;
@@ -930,6 +938,8 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
     await window.rad.invoke('chat:enviar', {
       id: pedido, chat: chatId, agente: a.id, proveedor: a.proveedor, modelo: a.modelo, instrucciones: a.instrucciones, mensajes: historial,
       // (un turno de voz no hereda el modo de la app: lleva el suyo, ver voz.js)
+      // lo que el usuario adjuntó por su ruta: abrirlo no pide permiso
+      adjuntos: [...valor.mensajes, mio].flatMap((m) => (m.rol === 'user' && Array.isArray(m.archivos) ? m.archivos : [])).map((f) => f.path).filter(Boolean),
       tools, modo: modo === 'auto' || modo === 'manual' ? modo : modoTools(),
       // la memoria de la app: la ve el agente que tiene prendido su grupo
       // Memory, también si su modelo no acepta tools

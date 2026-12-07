@@ -1,7 +1,7 @@
 {
   "name": "blackcode",
   "productName": "BlackCode",
-  "version": "1.52.1",
+  "version": "1.53.0",
   "private": true,
   "description": "BlackCode: an AI chat with several agents, each with its own provider, model, instructions and chats.",
   "author": "Kidd Shady · Umbrovex Systems",
@@ -11,6 +11,7 @@
     "icon": "node scripts/icon.mjs",
     "katex": "node scripts/vendor-katex.mjs",
     "xterm": "node scripts/vendor-xterm.mjs",
+    "pdfjs": "node scripts/vendor-pdfjs.mjs",
     "pack": "electron-builder --win dir --publish never",
     "build": "electron-builder --win --publish never"
   },
