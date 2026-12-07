@@ -1,5 +1,23 @@
 # Changelog
 
+## BlackCode 1.53.1 y Rad core 0.28.1 (2026-12-07): las charlas entre agentes se miran
+
+Fran: «necesito que el chat sea entre los agentes y yo me pueda meter a ver no
+más».
+
+- **En Channels › Agents no hay campo para escribir**, en ninguna de las dos PCs
+  ni en el celu: la conversación ocupa su lugar. Antes, en la PC que pide estaba
+  apagado y en la que recibe se podía escribir.
+- **Mientras el agente de esa PC trabaja en un encargo**, abajo hay un renglón
+  que lo dice, con su Stop.
+- **El celu sabe quién escribió cada mensaje** (`de`) y con quién es la charla:
+  antes le ponía a todo el nombre del agente de la PC.
+- **`fs_view` de un video no deja lugares vacíos**: con 9 cuadros verticales en
+  5 × 2 sobraba uno, que parecía un cuadro negro del video. Ahora saca los que
+  llenan la imagen. Y un video filmado con el celu parado cuenta como vertical.
+- **Núcleo**: un tooltip con una ruta larga baja de renglón después de una
+  barra. La ruta de un adjunto se salía del globo.
+
 ## BlackCode 1.53.0 y Rad core 0.28.0 (2026-12-07): adjuntar cualquier archivo
 
 Fran: «que todos los archivos al adjuntarse no pasen sino que se adjunte la ruta

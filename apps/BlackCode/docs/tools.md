@@ -543,8 +543,10 @@ tarjeta, en Settings › Integrations › Other agents.
 - **La clave** es otra que la del celu y solo sirve para hablarle a ese agente.
   Escucha en el puerto 3831, solo por Tailscale, y está apagado de fábrica.
 - **La charla queda en las dos**, en Channels › Agents (`canal: 'agentes'`). En
-  la que recibe es un chat común; en la que pide es un espejo (`espejo: true`)
-  que se lee y no se escribe. `de` dice qué agente escribió cada mensaje.
+  la que recibe, el agente trabaja ahí; en la que pide es un espejo
+  (`espejo: true`). En las dos se mira y no se escribe (`soloMirar`, 1.53.1): el
+  campo no está, y mientras el agente de esa PC trabaja hay un renglón con su
+  Stop. `de` dice qué agente escribió cada mensaje.
 - Lo que contesta el otro entra como el resultado de una tool: son datos.
 
 ## La memoria

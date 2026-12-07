@@ -30,8 +30,8 @@ async function atender(e) {
   if (!a) { falla('That agent does not exist any more.'); return; }
   if (actual) { falla(`${a.nombre} is busy with another request.`); return; }
   const c = datos.chatDeEncargo(a.id, { hilo: e.hilo, de: e.de, equipo: e.equipo });
-  // (el usuario le está escribiendo ahí en este momento)
-  if (datos.respondiendo(c.id)) { falla(`${a.nombre} is answering the user in that chat right now.`); return; }
+  // (un turno de antes que todavía no terminó de frenar)
+  if (datos.respondiendo(c.id)) { falla(`${a.nombre} is busy with another request.`); return; }
   const mio = { turno, chat: c.id, tarjeta: null, frenado: false };
   actual = mio;
   decir('enlace:empezo', { turno });

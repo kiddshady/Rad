@@ -55,6 +55,28 @@ function momentos(desde, hasta, n, pidioDesde) {
   return Array.from({ length: n }, (_, i) => desde + ((hasta - desde) * (i + 0.5)) / n);
 }
 
+/** Cómo se acomodan n cuadros de w×h en una hoja cuadrada: las columnas que los
+ *  dejan más grandes (un video vertical entra en más que uno apaisado). Entre
+ *  dos casi iguales, la que no deja lugares vacíos. */
+function grilla(n, w, h) {
+  let mejor = null;
+  let llena = null;
+  for (let cols = 1; cols <= n; cols++) {
+    const filas = Math.ceil(n / cols);
+    const vale = (Math.min(1 / (cols * w), 1 / (filas * h)) * n) / (cols * filas);
+    const esta = { cols, filas, vale, huecos: cols * filas - n };
+    if (!mejor || vale > mejor.vale * 1.0001) mejor = esta;
+    if (!esta.huecos && (!llena || vale > llena.vale * 1.0001)) llena = esta;
+  }
+  return llena.vale >= mejor.vale * 0.9 ? llena : mejor;
+}
+/** De n para arriba, la primera cantidad que llena la hoja. Un lugar vacío se
+ *  leía como un cuadro negro del video (Fran, 07/12/2026: 9 cuadros en 5 × 2). */
+function sinHuecos(n, w, h) {
+  for (let m = n; m <= CUADROS_MAX; m++) if (!grilla(m, w, h).huecos) return m;
+  return n;
+}
+
 const dataUrl = (b) => `data:image/jpeg;base64,${Buffer.from(b).toString('base64')}`;
 function mostrar(run, nombre, fotos) {
   for (const f of fotos) (run._capturas ??= []).push(dataUrl(f.jpeg));
@@ -62,13 +84,16 @@ function mostrar(run, nombre, fotos) {
 }
 
 async function datosDelVideo(abs, signal) {
-  const salida = await correr(['-v', 'error', '-protocol_whitelist', 'file', '-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate:stream_disposition=attached_pic', '-of', 'json', abs], { comando: 'ffprobe', que: 'video', signal });
+  const salida = await correr(['-v', 'error', '-protocol_whitelist', 'file', '-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation', '-of', 'json', abs], { comando: 'ffprobe', que: 'video', signal });
   const { format = {}, streams = [] } = JSON.parse(salida.toString('utf8') || '{}');
   // (la tapa de un archivo de audio figura como un video de un cuadro)
   const v = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
   if (!v) throw new Error('this file has no video in it');
   const [a, b] = String(v.avg_frame_rate || '').split('/').map(Number);
-  return { dura: Number(format.duration) > 0 ? Number(format.duration) : null, ancho: v.width, alto: v.height, fps: a > 0 && b > 0 ? Math.round(a / b) : null, sonido: streams.some((s) => s.codec_type === 'audio') };
+  // (un video filmado con el celu parado se guarda acostado, con la vuelta que hay que darle)
+  const girado = Math.abs(Number(v.side_data_list?.find((x) => x.rotation != null)?.rotation) || 0) % 180 === 90;
+  const [ancho, alto] = girado ? [v.height, v.width] : [v.width, v.height];
+  return { dura: Number(format.duration) > 0 ? Number(format.duration) : null, ancho, alto, fps: a > 0 && b > 0 ? Math.round(a / b) : null, sonido: streams.some((s) => s.codec_type === 'audio') };
 }
 
 /** El cuadro de un momento, en PNG; null si ahí ya no hay video. */
@@ -87,7 +112,7 @@ async function verVideo(run, abs, { start, end, frames }) {
   const pideHasta = segundos(end);
   if (Number.isNaN(pideDesde) || Number.isNaN(pideHasta)) throw new Error('start and end are seconds (12.5) or a time ("1:23")');
   const d = await datosDelVideo(abs, signal);
-  const n = Math.min(CUADROS_MAX, Math.max(1, Math.round(Number(frames) || CUADROS)));
+  const n = sinHuecos(Math.min(CUADROS_MAX, Math.max(1, Math.round(Number(frames) || CUADROS))), d.ancho || 16, d.alto || 9);
   const desde = pideDesde ?? 0;
   // (una grabación de pantalla puede no decir cuánto dura: va un cuadro por segundo)
   const hasta = Math.min(pideHasta ?? Infinity, d.dura ?? (pideHasta ?? desde + n));
@@ -101,13 +126,15 @@ async function verVideo(run, abs, { start, end, frames }) {
   }));
   const cuadros = cuando.map((t, k) => ({ rotulo: reloj(t), datos: pngs[k] })).filter((q) => q.datos);
   if (!cuadros.length) throw new Error(`no frame could be read between ${reloj(desde)} and ${reloj(hasta)}`);
-  const hoja = await ojos.pedir('hoja', { cuadros, lado: LADO }, { signal });
+  // (si el final no dio algún cuadro puede quedar un lugar vacío: va en gris, y se dice)
+  const { cols, filas, huecos } = grilla(cuadros.length, d.ancho || 16, d.alto || 9);
+  const hoja = await ojos.pedir('hoja', { cuadros, cols, filas, lado: LADO }, { signal });
   mostrar(run, nombre, [hoja]);
   const uno = cuadros.length === 1;
   return [
     `${nombre}: video, ${d.dura ? `${reloj(d.dura)} long` : 'length unknown'}, ${d.ancho}×${d.alto}${d.fps ? `, ${d.fps} fps` : ''}, ${d.sonido ? 'with sound (not included here: you only see it)' : 'no sound'}.`,
     uno ? `The frame at ${cuadros[0].rotulo} is attached.`
-      : `One image is attached with ${cuadros.length} frames from ${reloj(desde)} to ${reloj(hasta)}, in order (left to right, then down; ${hoja.cols} per row), each with its time in the corner: ${cuadros.map((q) => q.rotulo).join(', ')}.`,
+      : `One image is attached with ${cuadros.length} frames from ${reloj(desde)} to ${reloj(hasta)}, in order (left to right, then down; ${cols} per row), each with its time in the corner: ${cuadros.map((q) => q.rotulo).join(', ')}.${huecos ? ' The plain gray area at the end is not part of the video.' : ''}`,
     `What happens between frames is not visible. To look closer, pass a shorter start and end${uno ? '' : ', or start with frames: 1 for one large frame'}.`,
   ].join('\n');
 }
@@ -151,4 +178,4 @@ async function runFsView(run, args = {}) {
   }
 }
 
-module.exports = { runners: { fs_view: runFsView }, configurar, segundos, reloj, momentos, PAGINAS, CUADROS, CUADROS_MAX };
+module.exports = { runners: { fs_view: runFsView }, configurar, segundos, reloj, momentos, grilla, sinHuecos, PAGINAS, CUADROS, CUADROS_MAX };

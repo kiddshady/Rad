@@ -30,7 +30,9 @@ function show(target) {
   el.id = nextId('rad-tip');
   el.setAttribute('role', 'tooltip');
   const label = document.createElement('span');
-  label.textContent = text;
+  // Una ruta no tiene espacios donde partir el renglón: se ofrece partir
+  // después de cada barra (lo que igual no entre, lo parte el CSS).
+  for (const trozo of text.split(/(?<=[\\/])(?=[^\\/])/)) label.append(...(label.hasChildNodes() ? [document.createElement('wbr')] : []), trozo);
   el.append(label);
   const key = target.getAttribute('data-rad-tip-key');
   if (key) {

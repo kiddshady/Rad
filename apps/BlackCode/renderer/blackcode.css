@@ -590,7 +590,7 @@
   /* La conversación. */
   .dm-conv {
     display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
     min-width: 0;
     min-height: 0;
     /* (la cabecera se acomoda al ancho que deja el panel de al lado) */
@@ -656,7 +656,7 @@
   /* Sin chat elegido (así arranca siempre la app), en el lugar de la
      conversación, el aviso y el campo para escribir va la pantalla de inicio:
      el símbolo de BlackCode y dos frases, centrados. Cada parte de la
-     conversación tiene su fila, y la pantalla de inicio ocupa las tres de
+     conversación tiene su fila, y la pantalla de inicio ocupa las cuatro de
      abajo, encima de lo que ahí está oculto. El cambio va en orden: lo que
      se va termina de irse y recién ahí entra lo otro. */
   .dm-conv > :nth-child(1) { grid-row: 1; grid-column: 1; }
@@ -664,8 +664,9 @@
   .dm-conv > :nth-child(3) { grid-row: 3; grid-column: 1; }
   .dm-conv > :nth-child(4) { grid-row: 4; grid-column: 1; }
   .dm-conv > :nth-child(5) { grid-row: 5; grid-column: 1; }
+  .dm-conv > :nth-child(6) { grid-row: 6; grid-column: 1; }
   .dm-conv > .dm-inicio {
-    grid-row: 3 / 6;
+    grid-row: 3 / 7;
     grid-column: 1;
     display: grid;
     align-content: center;
@@ -694,6 +695,24 @@
     visibility: hidden;
     pointer-events: none;
     transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), visibility 0s linear var(--rad-dur-fast);
+  }
+  /* Una charla entre agentes se mira: el campo para escribir no está y la
+     conversación llega hasta abajo. Va en orden con el relevo de los chats: el
+     campo se esfuma con la conversación que se va, su lugar se suelta (o se
+     toma) de un paso cuando no se ve ninguna de las dos, y después entra la
+     otra. Sin recorte: así el resplandor del campo no se corta nunca. */
+  .dm-conv > .dm-redactor-caja {
+    transition: opacity var(--rad-dur-base) var(--rad-ease-out) var(--rad-dur-fast), visibility 0s,
+      height 0s linear var(--rad-dur-fast) allow-discrete, padding 0s linear var(--rad-dur-fast);
+  }
+  .dm-conv[data-mirar] > .dm-redactor-caja {
+    height: 0;
+    padding-block: 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), visibility 0s linear var(--rad-dur-fast),
+      height 0s linear var(--rad-dur-fast) allow-discrete, padding 0s linear var(--rad-dur-fast);
   }
   .dm-conv-titulo[data-vacio] { display: none; }
   .dm-inicio-marca { width: 92px; height: 92px; margin-bottom: var(--rad-space-3); user-select: none; -webkit-user-drag: none; }
@@ -968,6 +987,15 @@
   }
   .dm-aviso-caja > .rad-icon { color: var(--rad-warning); }
   .dm-aviso-texto { flex: 1; min-width: 0; }
+  /* El agente de acá trabajando en lo que le encargó otro: no es una
+     advertencia, es lo que está pasando, con su Stop. */
+  .dm-encargo .dm-aviso-caja {
+    margin-block: var(--rad-space-1) var(--rad-space-4);
+    background: var(--rad-surface-2);
+    box-shadow: var(--rad-shadow-1);
+    color: var(--rad-text-2);
+  }
+  .dm-encargo .dm-aviso-caja > .rad-icon { color: var(--rad-text-3); }
 
   /* ---------- El campo para escribir ---------- */
 
@@ -989,14 +1017,9 @@
   .dm-redactor-fila .dm-area { flex: 1; min-width: 0; }
   .dm-selector { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
   .dm-mas { color: var(--rad-text-3); }
-  /* El espejo de una charla entre agentes: el campo no se usa, y su texto de
-     fondo se releva (la frase que se va se apaga antes de que entre la otra). */
-  .dm-mas:disabled { pointer-events: none; }
-  .dm-area::placeholder { transition: color var(--rad-dur-fast) var(--rad-ease-in-out); }
-  .dm-area[data-cambia]::placeholder { color: transparent; }
-  /* (un nombre largo, o el campo angosto al lado de un panel: el texto de
+  /* (el campo angosto al lado de un panel: el texto de
      fondo se corta, no parte el renglón ni saca una scrollbar) */
-  .dm-redactor[data-espejo] .dm-area, .dm-redactor .dm-area:placeholder-shown { overflow: hidden; text-overflow: ellipsis; }
+  .dm-redactor .dm-area:placeholder-shown { overflow: hidden; text-overflow: ellipsis; }
   .dm-redactor .dm-area::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dm-mas:hover, .dm-mas[aria-expanded='true'] { color: var(--rad-text-1); }
   /* Mientras se arrastra un archivo sobre la conversación. */

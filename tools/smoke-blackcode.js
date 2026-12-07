@@ -7688,7 +7688,7 @@ await go('ajustes', 'about');
 // y espera su respuesta. Acá las dos PCs son esta misma app, que se conecta a sí
 // misma en 127.0.0.1: el encargo hace el camino entero (la tool, HTTP, el turno
 // del otro, su tarjeta, la vuelta). La charla queda en Channels › Agents de los
-// dos, con el robotito de la pestaña; el espejo se lee y no se escribe.
+// dos, con el robotito de la pestaña; se miran y no se escribe en ellas.
 {
   const datosE = await import('/datos.js');
   const estadoE = () => window.rad.invoke('enlace:estado');
@@ -7814,7 +7814,7 @@ await go('ajustes', 'about');
   if (tarjetaPermiso()) fail('enlace: después de un Stop quedó una tarjeta abierta');
   mirarE();
 
-  // Channels › Agents: el subgrupo con el robotito, y el espejo, que se lee y no se escribe.
+  // Channels › Agents: el subgrupo con el robotito, y las charlas, que se miran y no se escriben.
   {
     const [espejo] = suyos(idZac);
     datosE.verChat(espejo.id);
@@ -7830,15 +7830,42 @@ await go('ajustes', 'about');
     const quienes = msgs().filter((m) => m.hasAttribute('data-turno')).map((m) => m.querySelector('.dm-msg-quien').textContent);
     if (quienes[0] !== 'Zac smoke' || !quienes.includes('Kai smoke') || quienes.some((q) => q !== 'Zac smoke' && q !== 'Kai smoke')) fail('enlace: los nombres del espejo son ' + quienes.join());
     if (msgs()[0].querySelector('.dm-msg-voz')?.textContent !== 'Sent to Kai smoke') fail('enlace: el mensaje del espejo no dice a quién fue');
-    if (!area.disabled || !send.disabled || !chatView.querySelector('.dm-mas').disabled || area.placeholder !== 'Read only. Write to Zac smoke in another chat.' || area.scrollHeight > area.clientHeight + 1) fail('enlace: en el espejo se puede escribir: «' + area.placeholder + '»');
-    const caja = composer.getBoundingClientRect().height;
+    // El campo no está (en el espejo y en el chat del que recibe), y la conversación toma su lugar.
+    const cajaE = chatView.querySelector('.dm-redactor-caja');
+    const marcoE = chatView.querySelector('.dm-hilo-marco');
+    const convE = chatView.querySelector('.dm-conv');
+    const sinCampo = (donde) => {
+      const cs = getComputedStyle(cajaE);
+      if (!cajaE.inert || cs.visibility !== 'hidden' || Number(cs.opacity) !== 0 || cajaE.getBoundingClientRect().height > 0.5) fail(`enlace: ${donde} se ve el campo para escribir (${cs.visibility}, ${cs.opacity}, ${cajaE.getBoundingClientRect().height} px)`);
+      if (Math.abs(marcoE.getBoundingClientRect().bottom - convE.getBoundingClientRect().bottom) > 1) fail(`enlace: ${donde} la conversación no llega hasta abajo`);
+    };
+    sinCampo('en el espejo');
     if (await datosE.enviar(espejo.id, 'hola')) fail('enlace: se pudo mandar un mensaje al espejo');
+    const [deKai] = suyos(idKai);
+    if (await datosE.enviar(deKai.id, 'hola')) fail('enlace: en la PC que recibe, el usuario le pudo escribir a la charla');
     enIngles('en una charla entre agentes');
+    datosE.verChat(deKai.id);
+    await settle();
+    sinCampo('en la PC que recibe');
+    if (chatView.querySelector('.dm-encargo').hasAttribute('data-abierto')) fail('enlace: sin trabajar, el renglón del encargo está abierto');
+    // Mientras Kai trabaja, el renglón con su Stop, que lo frena. (pide permiso y queda esperando)
+    datosE.enviar(c.id, encargo('fs_delete', { path: 'kai-solo.txt' }));
+    if (!await until(() => datosE.confirmacion(deKai.id), 12000)) fail('enlace: Kai no llegó a pedir permiso');
+    await settle();
+    const renglon = chatView.querySelector('.dm-encargo');
+    if (!renglon.hasAttribute('data-abierto') || renglon.inert || shown(renglon.querySelector('.dm-aviso-texto')) !== 'Kai smoke is working on what Zac smoke asked.' || renglon.getBoundingClientRect().height < 30) fail('enlace: trabajando, el renglón con su Stop no está: «' + shown(renglon.querySelector('.dm-aviso-texto')) + '»');
+    if (cajaE.getBoundingClientRect().height > 0.5) fail('enlace: trabajando volvió el campo');
+    renglon.querySelector('[data-accion="frenar-encargo"]').click();
+    if (!await until(() => !datosE.respondiendo(deKai.id), 6000)) fail('enlace: el Stop del renglón no frenó a Kai');
+    await listoE();
+    if (renglon.hasAttribute('data-abierto') || tarjetaPermiso()) fail('enlace: frenado, el renglón o la tarjeta siguen');
+    // De vuelta en un chat común: el campo entra entero, y la conversación sigue en su final.
     datosE.verChat(c.id);
     await settle();
-    if (area.disabled || area.placeholder !== 'Write a message' || area.hasAttribute('data-cambia')) fail('enlace: al salir del espejo, el campo no volvió: «' + area.placeholder + '»');
-    if (Math.abs(composer.getBoundingClientRect().height - caja) > 1) fail(`enlace: el campo cambia de alto en el espejo (${caja} contra ${composer.getBoundingClientRect().height})`);
-    data.enlaceCampo = `${r2(caja)} px de alto, igual que en un chat común`;
+    const s2 = [...chatView.querySelectorAll('.dm-hilo')].at(-1);
+    if (cajaE.inert || getComputedStyle(cajaE).visibility !== 'visible' || Number(getComputedStyle(cajaE).opacity) !== 1 || cajaE.getBoundingClientRect().height < 50) fail('enlace: al salir de la charla, el campo no volvió');
+    if (s2.scrollHeight - s2.clientHeight - s2.scrollTop > 2) fail('enlace: al volver el campo, la conversación no quedó en su final');
+    data.enlaceCampo = 'sin campo en las dos puntas, con el Stop mientras trabaja';
   }
 
   // Apagado allá: Zac lo dice. Y todo queda como estaba.
@@ -7852,7 +7879,7 @@ await go('ajustes', 'about');
   await datosE.borrarAgente(idKai);
   datosE.elegirAgente(agenteAntesE.id);
   await settle();
-  data.enlace = 'un encargo de punta a punta, la tarjeta en las dos PCs, el rechazo, «Let it act» con la papelera que pregunta, Stop, Channels › Agents con su robotito, el espejo de solo lectura y la otra PC apagada';
+  data.enlace = 'un encargo de punta a punta, la tarjeta en las dos PCs, el rechazo, «Let it act» con la papelera que pregunta, Stop, Channels › Agents con su robotito, las charlas que se miran sin escribir y la otra PC apagada';
 }
 // </enlace>
 

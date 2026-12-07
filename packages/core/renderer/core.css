@@ -614,7 +614,11 @@
     max-width: var(--rad-tooltip-max-width);
     pointer-events: none;
     user-select: none;
+    /* (algo largo sin espacios, como una ruta, baja de renglón: se salía del globo) */
+    overflow-wrap: anywhere;
   }
+  .rad-tooltip > * { min-width: 0; }
+  .rad-tooltip-key { flex: none; white-space: nowrap; }
   .rad-overlays > .rad-tooltip { pointer-events: none; z-index: 2; }
 
   .rad-menu {

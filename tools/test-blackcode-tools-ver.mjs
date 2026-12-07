@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const TOOLS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'BlackCode', 'main', 'tools');
-const { runners, configurar, segundos, reloj, momentos } = require(path.join(TOOLS, 'ver.cjs'));
+const { runners, configurar, segundos, reloj, momentos, grilla, sinHuecos } = require(path.join(TOOLS, 'ver.cjs'));
 
 const fallas = [];
 let n = 0;
@@ -37,6 +37,15 @@ try {
   ok('momentos: el centro de cada tramo', momentos(0, 90, 9, false).join() === '5,15,25,35,45,55,65,75,85');
   ok('momentos: uno solo es el que se pidió', momentos(70, 83, 1, true).join() === '70');
 
+  // La hoja no deja lugares vacíos, que parecían cuadros negros del video.
+  for (const [w, h] of [[16, 9], [4, 3], [1, 1], [9, 16], [420, 936], [21, 9], [9, 21]]) {
+    for (let m = 1; m <= 16; m++) {
+      const va = sinHuecos(m, w, h);
+      ok(`hoja de ${m} cuadros de ${w}×${h}, sin huecos`, va >= m && va <= 16 && va - m <= 3 && grilla(va, w, h).huecos === 0, `${va}: ${JSON.stringify(grilla(va, w, h))}`);
+    }
+  }
+  ok('un video apaisado, 3 × 3; el de un celu, 5 × 2', sinHuecos(9, 16, 9) === 9 && grilla(9, 16, 9).cols === 3 && sinHuecos(9, 420, 936) === 10 && grilla(10, 420, 936).cols === 5);
+
   ok('sin página escondida', await ver(corrida(), { path: 'a.png' }) === 'error: fs_view is not available in this session');
   const pedidos = [];
   let sonda = { format: { duration: '90' }, streams: [{ codec_type: 'video', width: 1280, height: 720, avg_frame_rate: '30000/1001' }, { codec_type: 'audio' }] };
@@ -45,7 +54,7 @@ try {
     ojos: { async pedir(que, d) {
       pedidos.push({ que, ...d });
       if (que === 'imagen') return { original: [3000, 2000], ...foto('img') };
-      if (que === 'hoja') return { cols: 3, filas: 3, ...foto('hoja') };
+      if (que === 'hoja') return foto('hoja');
       const fotos = [];
       for (let i = d.desde; i <= Math.min(d.hasta, 30); i++) fotos.push({ n: i, ...foto(`p${i}`) });
       return { total: 30, fotos };
@@ -93,6 +102,9 @@ try {
   sonda = { format: {}, streams: [{ codec_type: 'video', width: 640, height: 480, avg_frame_rate: '0/0' }] };
   out = await ver(corrida(), { path: 'tema.webm', frames: 3 });
   ok('video: sin duración, un cuadro por segundo', pedidos.at(-1).cuadros.map((q) => q.rotulo).join() === '0:00.5,0:01.5,0:02.5' && out.includes('length unknown, 640×480, no sound'), out);
+  sonda = { format: { duration: '10' }, streams: [{ codec_type: 'video', width: 1920, height: 1080, avg_frame_rate: '30/1', side_data_list: [{ rotation: -90 }] }] };
+  out = await ver(corrida(), { path: 'clase.mp4' });
+  ok('video: filmado con el celu parado, es vertical', out.includes('1080×1920') && pedidos.at(-1).cuadros.length === pedidos.at(-1).cols * pedidos.at(-1).filas, out);
   sonda = { format: { duration: '200' }, streams: [{ codec_type: 'video', disposition: { attached_pic: 1 } }, { codec_type: 'audio' }] };
   out = await ver(corrida(), { path: 'clase.mp4' });
   ok('la tapa de un audio no es un video', out === 'error: this file has no video in it', out);

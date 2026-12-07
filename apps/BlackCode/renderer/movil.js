@@ -30,13 +30,15 @@ const refs = (chatId, m, cuantas) => Array.from({ length: cuantas }, (_, n) => `
 /** Un mensaje como viaja al celu. */
 function alCelu(chatId, m) {
   const imagenes = Array.isArray(m.imagenes) ? refs(chatId, m, m.imagenes.length) : [];
+  // (en una charla entre agentes, qué agente lo escribió)
+  const firma = m.de ? { de: m.de } : {};
   if (m.rol === 'tool') {
     return { id: m.id, rol: 'tool', tool: m.tool, texto: m.texto ?? '', estado: m.estado, ms: m.ms ?? null, sub: Boolean(m.sub), imagenes };
   }
   if (m.rol === 'user') {
-    return { id: m.id, rol: 'user', texto: m.texto, t: m.t ?? null, voz: m.voz === true, imagenes, archivos: (m.archivos ?? []).map((a) => a.name) };
+    return { id: m.id, rol: 'user', texto: m.texto, t: m.t ?? null, voz: m.voz === true, imagenes, archivos: (m.archivos ?? []).map((a) => a.name), ...firma };
   }
-  return { id: m.id, rol: 'assistant', texto: m.texto, estado: m.estado ?? 'ok', nota: m.nota ?? '', t: m.t ?? null, tools: Array.isArray(m.tools) ? m.tools.length : 0 };
+  return { id: m.id, rol: 'assistant', texto: m.texto, estado: m.estado ?? 'ok', nota: m.nota ?? '', t: m.t ?? null, tools: Array.isArray(m.tools) ? m.tools.length : 0, ...firma };
 }
 
 function tarjeta(chatId) {
@@ -94,7 +96,9 @@ const PEDIDOS = {
         llamable: Boolean(datos.agenteElDe(a)),
       })),
       chats: agentes.flatMap((a) => datos.chatsDe(a.id)).sort((x, y) => y.tocado - x.tocado).map((c) => ({
-        id: c.id, agente: c.agente, titulo: c.titulo, fijado: c.fijado === true, canal: datos.deCanal(c), tipoCanal: tipoCanal(c), tocado: c.tocado, cuenta: c.cuenta ?? 0, respondiendo: datos.respondiendo(c.id),
+        id: c.id, agente: c.agente, titulo: c.titulo, fijado: c.fijado === true, canal: datos.deCanal(c), tipoCanal: tipoCanal(c), tocado: c.tocado, cuenta: c.cuenta ?? 0, respondiendo: datos.respondiendo(c.id) || datos.esperaAlOtro(c.id),
+        // (una charla entre agentes: con quién habló, y que se mira sin escribir)
+        ...(datos.soloMirar(c) ? { con: c.con, soloMirar: true } : {}),
       })),
     };
   },
@@ -106,7 +110,7 @@ const PEDIDOS = {
     const hasta = Number.isInteger(Number(antes)) && antes !== null && antes !== '' ? Math.max(0, Math.min(todos.length, Number(antes))) : todos.length;
     const desde = Math.max(0, hasta - POR_PAGINA);
     return {
-      chat: { id: c.id, agente: c.agente, agenteNombre: nombreDe(c.agente), titulo: c.titulo, canal: datos.deCanal(c) },
+      chat: { id: c.id, agente: c.agente, agenteNombre: nombreDe(c.agente), titulo: c.titulo, canal: datos.deCanal(c), ...(datos.soloMirar(c) ? { con: c.con, soloMirar: true } : {}) },
       total: todos.length,
       desde,
       mensajes: todos.slice(desde, hasta).map((m) => alCelu(id, m)),
@@ -124,8 +128,8 @@ const PEDIDOS = {
   async enviar({ chat: id, texto, imagenes }) {
     const c = datos.chat(id);
     if (!c) throw new Fallo(404, 'That chat does not exist anymore.');
+    if (datos.soloMirar(c)) throw new Fallo(409, `This is what ${nombreDe(c.agente)} and ${c.con} told each other. Write to ${nombreDe(c.agente)} in another chat.`);
     if (datos.respondiendo(id)) throw new Fallo(409, `${nombreDe(c.agente)} is still answering in this chat.`);
-    if (c.espejo) throw new Fallo(409, `This is what ${nombreDe(c.agente)} and ${c.con} told each other. Write to ${nombreDe(c.agente)} in another chat.`);
     const a = datos.agente(c.agente);
     if (imagenes?.length && !datos.modeloVe(a.proveedor, a.modelo)) throw new Fallo(400, `${a.nombre}'s model cannot see images.`);
     const ok = await datos.enviar(id, texto ?? '', imagenes?.length ? { imagenes, archivos: [] } : null);

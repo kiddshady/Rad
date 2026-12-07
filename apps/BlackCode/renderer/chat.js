@@ -353,16 +353,28 @@ export function montarChat(el, { router }) {
     h('p', 'dm-inicio-sub', {}, 'Create a new chat or select one from the sidebar to talk with an agent.'));
   const marco = h('div', 'dm-hilo-marco', {}, celda, bFinal);
   const cajaRedactor = h('div', 'dm-redactor-caja', {}, redactor);
+  // Una charla entre agentes se mira: el campo para escribir no está. Mientras
+  // el agente de esta PC trabaja en un encargo, en su lugar se despliega este
+  // renglón: sin él, desde acá no habría con qué frenarlo.
+  const frenarEncargo = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet', 'data-accion': 'frenar-encargo' }, 'Stop');
+  frenarEncargo.addEventListener('click', () => { const c = datos.chatActual(); if (c) datos.frenar(c.id); });
+  const encargo = h('div', 'dm-aviso dm-encargo', { role: 'status' },
+    h('div', 'dm-aviso-in', {}, h('div', 'dm-aviso-caja', {},
+      icono('agentes'), h('span', 'dm-aviso-texto rad-swap'), frenarEncargo)));
+  encargo.inert = true;
   const conv = h('section', 'dm-conv', {},
     h('header', 'dm-conv-cabeza', { 'data-rad-chrome': '' }, titulo, botonLlamada(), nav.boton, consola.boton, lienzo.botonBiblioteca, botonExportar, botonTools),
-    lienzo.barra, marco, aviso, cajaRedactor, inicio);
+    lienzo.barra, marco, aviso, encargo, cajaRedactor, inicio);
   const enInicio = () => !datos.chatActual();
+  const mirando = () => datos.soloMirar(datos.chatActual());
   const ponerInicio = () => {
     const si = enInicio();
     conv.toggleAttribute('data-inicio', si);
+    const mira = mirando();
+    conv.toggleAttribute('data-mirar', mira);
     // lo que no se ve tampoco se toca ni recibe el foco
     marco.inert = si;
-    cajaRedactor.inert = si;
+    cajaRedactor.inert = si || mira;
     inicio.setAttribute('aria-hidden', String(!si));
   };
   escena.append(conv, lienzo.panel, nav.panel, consola.panel);
@@ -927,7 +939,11 @@ export function montarChat(el, { router }) {
     // scrollee. Los mensajes fuera de la vista tienen un alto estimado (no se
     // maquetan): al abrir un chat largo, «el final» se corre a medida que los
     // de abajo toman su alto de verdad, y sin esto quedaba parado más arriba.
-    new ResizeObserver(() => { if (este.pegado && !este.bajando) seguir(este); if (este === hilo) ponerAlFinal(); }).observe(col);
+    // Y cuando cambia el lugar que tiene: al salir de una charla entre agentes
+    // vuelve el campo para escribir, y la conversación se acorta.
+    const alto = new ResizeObserver(() => { if (este.pegado && !este.bajando) seguir(este); if (este === hilo) ponerAlFinal(); });
+    alto.observe(col);
+    alto.observe(scroller);
     dibujarMensajes();
     // (relevo en orden: la conversación vieja se va del todo y después entra
     // la nueva; el primer llenado aparece sin relevo)
@@ -958,32 +974,19 @@ export function montarChat(el, { router }) {
     area.style.height = 'auto';
     area.style.height = `${Math.min(area.scrollHeight, ALTO_MAX)}px`;
   };
-  // El espejo de una charla entre agentes se lee: el campo queda en su lugar,
-  // apagado, y dice dónde se escribe. (El texto de fondo se releva en orden.)
-  const ESCRIBIR = area.placeholder;
-  const enEspejo = () => datos.chatActual()?.espejo === true;
-  const ponerFondo = (texto) => {
-    if (ponerFondo.va === texto) return;
-    const primera = ponerFondo.va === undefined;
-    ponerFondo.va = texto;
-    clearTimeout(ponerFondo.reloj);
-    if (primera) { area.placeholder = texto; return; }
-    area.setAttribute('data-cambia', '');
-    ponerFondo.reloj = setTimeout(() => { area.placeholder = texto; area.removeAttribute('data-cambia'); }, ms('dur-fast'));
-  };
   const ponerRedactor = () => {
     const c = datos.chatActual();
-    const espejo = enEspejo();
-    area.disabled = espejo;
-    mas.disabled = espejo;
-    redactor.toggleAttribute('data-espejo', espejo);
-    ponerFondo(espejo ? `Read only. Write to ${datos.agenteActual().nombre} in another chat.` : ESCRIBIR);
     const ocupado = Boolean(c && datos.respondiendo(c.id));
+    // (en una charla entre agentes el Stop va en su renglón: el campo no está)
+    const trabaja = ocupado && mirando();
+    if (trabaja) swapText(encargo.querySelector('.dm-aviso-texto'), `${datos.agenteActual().nombre} is working on what ${c.con} asked.`);
+    encargo.toggleAttribute('data-abierto', trabaja);
+    encargo.inert = !trabaja;
     boton.dataset.modo = ocupado ? 'frenar' : 'enviar';
     const rotulo = ocupado ? 'Stop' : 'Send';
     boton.setAttribute('aria-label', rotulo);
     boton.setAttribute('data-rad-tip', rotulo);
-    boton.disabled = espejo || (!ocupado && !area.value.trim() && !adjuntos.hay());
+    boton.disabled = !ocupado && !area.value.trim() && !adjuntos.hay();
     setBusy(redactor, ocupado);
     // Con imágenes adjuntas y un modelo que no ve, se dice antes de mandar.
     const a = datos.agenteActual();
@@ -997,7 +1000,7 @@ export function montarChat(el, { router }) {
 
   // ---------- Adjuntar ----------
   const sumar = async (archivos) => {
-    if (enEspejo()) return;
+    if (mirando()) return;
     for (const f of archivos) {
       try { await adjuntos.agregar(f); } catch (err) { toast({ text: err.message, kind: 'danger' }); }
     }
@@ -1030,7 +1033,7 @@ export function montarChat(el, { router }) {
   });
   // Soltar archivos sobre la conversación. El resaltado va en el redactor.
   const traeArchivos = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
-  conv.addEventListener('dragover', (e) => { if (!traeArchivos(e) || enInicio() || enEspejo()) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; redactor.setAttribute('data-soltar', ''); });
+  conv.addEventListener('dragover', (e) => { if (!traeArchivos(e) || enInicio() || mirando()) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; redactor.setAttribute('data-soltar', ''); });
   conv.addEventListener('dragleave', (e) => { if (!conv.contains(e.relatedTarget)) redactor.removeAttribute('data-soltar'); });
   conv.addEventListener('drop', (e) => {
     // (en la pantalla de inicio no hay campo donde dejar un archivo)
@@ -1044,12 +1047,12 @@ export function montarChat(el, { router }) {
   // navegador de adentro intentaría abrirlo).
   for (const ev of ['dragover', 'drop']) document.addEventListener(ev, (e) => { if (traeArchivos(e)) e.preventDefault(); });
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'u' && router.current === 'chat') { e.preventDefault(); if (!enEspejo()) selectorArchivos.click(); }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'u' && router.current === 'chat') { e.preventDefault(); if (!mirando()) selectorArchivos.click(); }
   });
 
   async function mandar() {
     const texto = area.value;
-    if (enEspejo()) return;
+    if (mirando()) return;
     if (!texto.trim() && !adjuntos.hay()) return;
     let c = datos.chatActual();
     // mientras contesta no se manda: lo adjuntado queda en el redactor

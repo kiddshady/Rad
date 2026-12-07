@@ -39,7 +39,7 @@ const TOOL_DEFS = [{
       pages: { type: 'string', description: 'PDF: which pages, like "7" or "3-6" (max 4 per call). Default: from the first.' },
       start: { type: 'string', description: 'Video: where to start, in seconds ("12.5") or as a time ("1:23"). Default: the beginning.' },
       end: { type: 'string', description: 'Video: where to stop. Default: the end.' },
-      frames: { type: 'number', description: 'Video: how many frames, spread evenly from start to end (1 to 16, default 9). Use 1 with start for one large frame.' },
+      frames: { type: 'number', description: 'Video: how many frames, spread evenly from start to end (1 to 16, default 9; rounded up when that fills the image). Use 1 with start for one large frame.' },
     },
     required: ['path'],
   },

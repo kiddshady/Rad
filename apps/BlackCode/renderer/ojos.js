@@ -110,24 +110,18 @@ const HACER = {
 
   // ---------- La hoja de cuadros de un video ----------
   // Todos en una sola imagen, con su tiempo escrito en la esquina. Las columnas
-  // son las que dejan los cuadros más grandes sin huecos al final (un video
-  // vertical entra en más columnas que uno apaisado).
-  async hoja({ cuadros, lado }) {
+  // las elige quien la pide (ver.cjs, grilla).
+  async hoja({ cuadros, cols, filas, lado }) {
     const fotos = await Promise.all(cuadros.map(async (q) => ({ rotulo: q.rotulo, img: await createImageBitmap(new Blob([q.datos], { type: 'image/png' })) })));
     const { width: w, height: h } = fotos[0].img;
     const aire = 6;
-    let mejor = null;
-    for (let cols = 1; cols <= fotos.length; cols++) {
-      const filas = Math.ceil(fotos.length / cols);
-      const k = Math.min((lado - aire * (cols - 1)) / (cols * w), (lado - aire * (filas - 1)) / (filas * h));
-      const vale = (k * fotos.length) / (cols * filas);
-      if (!mejor || vale > mejor.vale + 1e-6) mejor = { cols, filas, k, vale };
-    }
-    const { cols, filas } = mejor;
-    const k = Math.min(mejor.k, 1);
+    const k = Math.min((lado - aire * (cols - 1)) / (cols * w), (lado - aire * (filas - 1)) / (filas * h), 1);
     const aw = Math.round(w * k);
     const ah = Math.round(h * k);
     const [c, x] = lienzo(cols * aw + aire * (cols - 1), filas * ah + aire * (filas - 1), '#000000');
+    // (un lugar sin cuadro va en gris: en negro parecía un cuadro del video)
+    x.fillStyle = '#4a4a4a';
+    for (let i = fotos.length; i < cols * filas; i++) x.fillRect((i % cols) * (aw + aire), Math.floor(i / cols) * (ah + aire), aw, ah);
     const letra = Math.max(14, Math.round(Math.min(aw, ah) / 14));
     x.font = `600 ${letra}px "Segoe UI", sans-serif`;
     x.textBaseline = 'middle';
@@ -142,7 +136,7 @@ const HACER = {
       x.fillText(rotulo, px + letra / 2, py + letra * 0.85);
       img.close();
     });
-    return { cols, filas, ...(await foto(c)) };
+    return foto(c);
   },
 };
 

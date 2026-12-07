@@ -745,6 +745,26 @@ if (tipEl()?.textContent !== 'BuscarCtrl+F') fail('el segundo tooltip no salió 
 tips[1].dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
 await sleep(300);
 if (document.querySelector('.rad-tooltip')) fail('el tooltip quedó en el DOM');
+// Una ruta larga, sin espacios, no se sale del globo (Fran en BlackCode 1.53.0,
+// con la de un adjunto): parte después de una barra, y un nombre eterno, donde sea.
+{
+  const antes = tips[0].getAttribute('data-rad-tip');
+  for (const ruta of ['C:\\Users\\alguien\\Desktop\\carpeta\\VIDEOS\\un saludo para probar.mp4', `C:\\${'x'.repeat(90)}.mp4`]) {
+    tips[0].setAttribute('data-rad-tip', ruta);
+    tips[0].dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    await sleep(900);
+    const t = tipEl();
+    const caja = t?.getBoundingClientRect();
+    const r = document.createRange();
+    if (t) r.selectNodeContents(t);
+    const sale = t ? Math.max(...[...r.getClientRects()].map((x) => x.right)) - caja.right : NaN;
+    if (!t || t.textContent !== `${ruta}Ctrl+S`) fail(`el tooltip de una ruta dice "${t?.textContent}"`);
+    else if (sale > 0 || t.scrollWidth > t.clientWidth) fail(`una ruta larga se sale ${sale} px del tooltip`);
+    tips[0].dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
+    await sleep(300);
+  }
+  tips[0].setAttribute('data-rad-tip', antes);
+}
 
 // 11b. Recorrer rápido (Fran con Tab, nov 2026): cada tooltip se cierra
 // cuando todavía está entrando. Ninguno puede quedar pegado.

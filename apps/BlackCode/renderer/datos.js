@@ -192,10 +192,10 @@ export const deCanal = (c) => c?.voz === true || c?.canal === 'telegram' || c?.c
 // ---------- Los chats entre agentes (Channels › Agents) ----------
 // Lo que un agente le encarga a uno de otra PC (main/enlace.cjs) queda guardado
 // en las dos, en un chat propio. Hay uno por cada chat desde el que se encargó.
-//   - En la PC que RECIBE es un chat de verdad: el agente contesta ahí, y el
-//     usuario también le puede escribir.
-//   - En la que PIDE es un espejo (`espejo: true`): muestra lo que se dijeron y
-//     no se escribe en él.
+//   - En la PC que RECIBE, el agente contesta ahí.
+//   - En la que PIDE es un espejo (`espejo: true`): muestra lo que se dijeron.
+// En las dos se mira y no se escribe (Fran, 07/12/2026: «que el chat sea entre
+// los agentes y yo me pueda meter a ver no más»): ver `soloMirar`.
 // `con`: cómo se llama el otro agente; `equipo`: en qué PC está.
 function chatEntreAgentes(agenteId, { hilo: clave, espejo = false, con, equipo }) {
   const vigente = chats.get().lista.find((c) => c.canal === 'agentes' && (c.espejo === true) === espejo && c.hilo === clave && c.agente === agenteId);
@@ -208,6 +208,9 @@ function chatEntreAgentes(agenteId, { hilo: clave, espejo = false, con, equipo }
 }
 /** El chat donde un agente de acá atiende lo que le encarga uno de otra PC. */
 export const chatDeEncargo = (agenteId, { hilo: clave, de, equipo }) => chatEntreAgentes(agenteId, { hilo: `${equipo}:${clave}`, con: de, equipo });
+
+/** ¿Es una charla entre agentes? El usuario la mira; escriben ellos. */
+export const soloMirar = (c) => c?.canal === 'agentes';
 
 // Los encargos que se hicieron desde acá y siguen abiertos: id → { chat, mensaje }
 const espejos = new Map();
@@ -882,8 +885,8 @@ export async function enviar(chatId, texto, adjuntos = null, { voz: dicho = fals
   const archivos = Array.isArray(adjuntos?.archivos) ? adjuntos.archivos : [];
   const c = chat(chatId);
   if (!c || (!limpio && !imagenes.length && !archivos.length) || respuestas.has(chatId)) return false;
-  // (el espejo de una charla entre agentes se lee, no se escribe)
-  if (c.espejo) return false;
+  // (en una charla entre agentes solo entra lo que encarga el otro agente, y en el espejo, nada)
+  if (c.espejo || (soloMirar(c) && !enlace)) return false;
   const suyoA = agente(c.agente);
   // (una llamada puede ir con otro modelo, el de Settings › Calls: el mismo agente, otro motor)
   const elegido = modeloDelTurno(chatId, otroModelo);
