@@ -760,7 +760,7 @@ function wire(rad, { llave, enlace = null }) {
       'tab-new': 'tabNew', 'tab-go': 'tabGo', 'tab-close': 'tabClose',
       back: 'back', forward: 'forward', reload: 'reload', stop: 'stop',
       capture: 'capture', freeze: 'freeze', external: 'external',
-      'fav-list': 'favList', 'fav-toggle': 'favToggle', 'fav-remove': 'favRemove', 'fav-open': 'favOpen',
+      'fav-list': 'favList', 'fav-toggle': 'favToggle', 'fav-remove': 'favRemove', 'fav-rename': 'favRename', 'fav-open': 'favOpen',
       'hist-list': 'histList', 'hist-remove': 'histRemove', 'hist-clear': 'histClear', 'hist-open': 'histOpen',
     };
     for (const [canal, fn] of Object.entries(canales)) rad.handle(`browser:${canal}`, async (arg) => (await nav[fn](arg)) ?? null);

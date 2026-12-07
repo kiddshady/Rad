@@ -70,7 +70,7 @@ const fecha = (sqlite) => {
 export const porTitulo = (a, b) => (Number(b.pinned) - Number(a.pinned)) || tituloDe(a.content).localeCompare(tituloDe(b.content), 'en', { numeric: true, sensitivity: 'base' });
 
 /** Pide un nombre en un modal. Devuelve el texto, o null si se canceló. */
-function pedirNombre({ title, value = '', label }) {
+export function pedirNombre({ title, value = '', label }) {
   const campo = h('input', 'rad-input', { type: 'text', maxlength: '60', autocomplete: 'off', spellcheck: 'false', 'data-autofocus': true, 'aria-label': label });
   campo.value = value;
   const caja = h('label', 'rad-field', {}, campo);

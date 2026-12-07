@@ -882,7 +882,7 @@ try {
     ['browser_navigate', 'browser_read', 'browser_click', 'browser_type', 'browser_press', 'browser_upload']);
   t('ipc tiene una función por canal', Object.keys(N.ipc),
     ['attach', 'bounds', 'panel', 'visible', 'state', 'navigate', 'tabNew', 'tabGo', 'tabClose', 'back', 'forward', 'reload', 'stop',
-      'capture', 'freeze', 'external', 'favList', 'favToggle', 'favRemove', 'favOpen',
+      'capture', 'freeze', 'external', 'favList', 'favToggle', 'favRemove', 'favRename', 'favOpen',
       // el historial (0.18.0): los cuatro canales de su ventana
       'histList', 'histRemove', 'histClear', 'histOpen']);
   ok('  y todas son funciones', Object.values(N.ipc).every((f) => typeof f === 'function'));
@@ -1410,6 +1410,11 @@ try {
       && alta.favoritos[0].at >= antes, JSON.stringify(alta));
     const enDisco = await esperarArchivo(FAVS, (x) => JSON.parse(x).favoritos.length === 1);
     t('  y llega al disco', JSON.parse(enDisco || '{}').favoritos?.map((f) => [f.url, f.title]), [['https://sied.umaza.edu.ar', 'Moodle UMaza']]);
+    const conNombre = N.ipc.favRename({ url: 'https://sied.umaza.edu.ar', title: '  La   facu ' });
+    ok('renombrar cambia solo el nombre, sin espacios de más', conNombre.ok === true && conNombre.favoritos.length === 1 && conNombre.favoritos[0].title === 'La facu' && conNombre.favoritos[0].at === alta.favoritos[0].at, JSON.stringify(conNombre));
+    t('  llega al disco', JSON.parse((await esperarArchivo(FAVS, (x) => JSON.parse(x).favoritos[0]?.title === 'La facu')) || '{}').favoritos?.[0]?.title, 'La facu');
+    t('  y un agente lo encuentra por el nombre nuevo', [N.buscarFavorito('la facu'), N.buscarFavorito('moodle')], [{ url: 'https://sied.umaza.edu.ar' }, {}]);
+    t('sin nombre, o de uno que ya no está, no cambia nada', [N.ipc.favRename({ url: 'https://sied.umaza.edu.ar', title: '  ' }).ok, N.ipc.favRename({ url: 'https://otro.example', title: 'x' }).ok, N.ipc.favRename().ok, N.ipc.favList()[0].title], [false, false, false, 'La facu']);
     t('la misma estrella otra vez la saca', N.ipc.favToggle({ url: 'https://sied.umaza.edu.ar' }).favoritos, []);
     t('lo que no es una dirección no entra', [N.ipc.favToggle({ url: 'javascript:alert(1)', title: 'x' }), N.ipc.favToggle()],
       [{ ok: false, error: 'not an address' }, { ok: false, error: 'not an address' }]);

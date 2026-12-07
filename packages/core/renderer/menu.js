@@ -15,6 +15,10 @@
 //     return fila && [{ label: 'Renombrar', onSelect() { … } }];
 //   });
 //
+// Un item puede tener su propio menú contextual (`menu: () => items`): sale con
+// el click derecho sobre él, o con la tecla de menú, en lugar del primero
+// (renombrar o quitar una entrada de una lista, sin otra ventana).
+//
 // Uno solo abierto a la vez. Se maneja con el teclado (flechas, Inicio, Fin,
 // Enter, Escape) y el foco queda en el menú, no en los items: el item activo
 // se marca con aria-activedescendant. Mover el foco item por item por código
@@ -194,6 +198,15 @@ export function openMenu({ anchor, at, items, side = 'bottom', align = 'start', 
     else if (e.key === 'End') { e.preventDefault(); edge(true); }
     else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (active >= 0) select(active); }
     else if (e.key === 'Tab') { e.preventDefault(); close({ restoreFocus: true }); }
+  });
+
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const mouse = e.button === 2;
+    const i = mouse ? rows.findIndex((r) => r.row.contains(e.target)) : active;
+    const suyos = enabled(i) ? rows[i].item.menu?.() : null;
+    // (con la misma ancla: al cerrar, el foco vuelve a su botón)
+    if (suyos?.length) openMenu({ anchor, at: mouse ? { x: e.clientX, y: e.clientY } : rows[i].row.getBoundingClientRect(), items: suyos, activate: mouse ? null : 'first' });
   });
 
   document.addEventListener('pointerdown', onOutside, true);

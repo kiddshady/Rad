@@ -309,6 +309,7 @@ export function montarTerminal({ escena, turnos, router, carpeta = () => '' }) {
     panel.removeAttribute('aria-hidden');
     panel.inert = false;
     boton.setAttribute('aria-pressed', 'true');
+    turnos.acomodar(); // (si relevó a otro panel, su hueco se suelta)
     try {
       await asegurar();
     } catch (err) {
@@ -330,7 +331,6 @@ export function montarTerminal({ escena, turnos, router, carpeta = () => '' }) {
     panel.inert = true;
     boton.setAttribute('aria-pressed', 'false');
     clearTimeout(cerrando);
-    // el hueco se suelta cuando el panel terminó de irse
     cerrando = setTimeout(() => {
       if (!abierto() && escena.getAttribute('data-panel') === 'terminal') escena.removeAttribute('data-panel');
     }, ms('dur-base') + 40);

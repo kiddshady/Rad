@@ -335,10 +335,44 @@ export function montarChat(el, { router }) {
       };
       if (quien !== 'browser') await nav.cerrar({ alSoltar: marcar });
       marcar();
-      if (quien !== 'canvas') lienzo.cerrar({ rescatar: true });
+      if (quien !== 'canvas') lienzo.cerrar({ rescatar: true, releva: true });
       if (quien !== 'terminal') consola.cerrar();
     },
+    // El lugar de la conversación: el hueco del canvas o del navegador, y el
+    // recorte donde el navegador estirado la pisa. Cambia de un paso (animar
+    // el ancho la remaquetaría en cada cuadro), pero cuando no se ve: se esfuma,
+    // toma su lugar nuevo y vuelve. Antes el paso se veía: al cerrar, el panel
+    // se iba y quedaba la conversación angosta y cortada al lado de un vacío,
+    // hasta que saltaba a su ancho (Fran, 07/12/2026); al abrir, al revés.
+    // La llama cada panel al abrirse y al cerrarse, salvo cuando lo cierra otro
+    // que llega: ahí la llama el que llega, y si miden lo mismo no pasa nada.
+    // `ya`: sin esfumarla (la manija, la ventana que cambia de tamaño).
+    acomodar({ ya = false } = {}) {
+      const toca = () => ({ hueco: lienzo.abierto() || nav.abierto(), corte: nav.corte() });
+      const poner = ({ hueco, corte }) => {
+        lugar = { hueco, corte };
+        escena.toggleAttribute('data-hueco', hueco);
+        escena.style.setProperty('--dm-conv-corte', `${corte}px`);
+      };
+      const va = toca();
+      const igual = va.hueco === lugar.hueco && va.corte === lugar.corte;
+      const saliendo = escena.getAttribute('data-acomoda') === 'sale';
+      // (ya se está esfumando: al terminar toma lo que toque en ese momento)
+      if (saliendo && !igual) return;
+      const entrar = () => {
+        escena.setAttribute('data-acomoda', 'entra');
+        acomodo = setTimeout(() => escena.removeAttribute('data-acomoda'), ms('dur-base') + 60);
+      };
+      // (se arrepintió a mitad de camino: vuelve desde donde iba)
+      if (igual) { if (saliendo) { clearTimeout(acomodo); entrar(); } return; }
+      if (ya || getComputedStyle(conv).opacity === '0') { poner(va); return; }
+      clearTimeout(acomodo);
+      escena.setAttribute('data-acomoda', 'sale');
+      acomodo = setTimeout(() => { poner(toca()); entrar(); }, parseFloat(getComputedStyle(escena).getPropertyValue('--dm-tapa-sale')));
+    },
   };
+  let lugar = { hueco: false, corte: 0 };
+  let acomodo = null;
   const lienzo = montarCanvas({ escena, turnos });
   const nav = montarNavegador({ escena, turnos, router });
   // (la terminal abre en la carpeta del chat que se está viendo)

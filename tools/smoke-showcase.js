@@ -465,6 +465,50 @@ for (let round = 1; round <= 2; round++) {
     if (km.isConnected) fail('el menú contextual abierto con el teclado quedó en el DOM');
     if (document.activeElement !== kbRow) fail('al cerrar el menú contextual el foco no volvió a la fila');
   }
+  // Un item con su propio menú (core 0.29.0): el click derecho sobre él lo
+  // abre en ese punto, en lugar del primero, y Escape vuelve al botón de los
+  // dos; con la tecla de menú, el del item activo. Uno sin `menu` no abre nada.
+  {
+    const { openMenu } = await import('/@core/menu.js');
+    const boton = document.createElement('button');
+    boton.className = 'rad-button';
+    list.before(boton);
+    const eligio = [];
+    const abrir = () => openMenu({ anchor: boton, items: [
+      { label: 'Uno', onSelect: () => eligio.push('uno'), menu: () => [{ label: 'Renombrar', onSelect: () => eligio.push('renombrar') }] },
+      { label: 'Dos', onSelect: () => eligio.push('dos') },
+    ] }).el;
+    const rotulos = () => menusNow().map((m) => [...m.querySelectorAll('.rad-menu-label')].map((l) => l.textContent).join('/')).join(' + ');
+    const tecla = (m, key) => m.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    const m1 = abrir();
+    await sleep(dur('base') + 80);
+    const [uno, dos] = m1.querySelectorAll('.rad-menu-item');
+    const evDos = context(dos, { button: 2, clientX: 60, clientY: 60 });
+    await frame();
+    if (!evDos.defaultPrevented || rotulos() !== 'Uno/Dos') fail('click derecho en un item sin menú propio: ' + rotulos());
+    const c = uno.getBoundingClientRect();
+    const p = { x: Math.round(c.left + 20), y: Math.round(c.top + 8) };
+    context(uno, { button: 2, clientX: p.x, clientY: p.y });
+    await frame();
+    const m2 = menusNow()[0];
+    if (rotulos() !== 'Renombrar' || parseFloat(m2.style.left) !== p.x || parseFloat(m2.style.top) !== p.y) fail('el menú de un item: ' + rotulos() + ' en (' + m2?.style.left + ', ' + m2?.style.top + '), el click fue en (' + p.x + ', ' + p.y + ')');
+    await sleep(dur('base') + 160);
+    if (m1.isConnected) fail('el primer menú quedó en el DOM detrás del de su item');
+    tecla(m2, 'Escape');
+    if (document.activeElement !== boton) fail('al cerrar el menú de un item el foco no volvió al botón');
+    await sleep(dur('base') + 160);
+    const m3 = abrir();
+    await sleep(dur('base') + 80);
+    tecla(m3, 'ArrowDown');
+    context(m3, { button: 0 });
+    await frame();
+    const m4 = menusNow()[0];
+    if (rotulos() !== 'Renombrar' || !m4.querySelector('.rad-menu-item.is-active')) fail('con la tecla de menú, el del item activo no abrió: ' + rotulos());
+    else tecla(m4, 'Enter');
+    if (eligio.join() !== 'renombrar') fail('el menú de un item eligió: ' + eligio.join());
+    await sleep(dur('base') + 160);
+    boton.remove();
+  }
 }
 
 // 5. Cada vista conserva su scroll. Desde core 0.23.0 lo que scrollea y se

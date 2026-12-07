@@ -246,6 +246,21 @@ const SCENES = {
     const hueco = document.querySelector('.dm-nav-hueco');
     if (foto) { hueco.querySelector('.dm-nav-foto').src = foto; hueco.setAttribute('data-foto', ''); }
     await sleep(500);`,
+  // Los marcadores, con el menú de uno (clic derecho).
+  'navegador-marcadores': `
+    datos.ponerModoTools('auto');
+    const c = datos.crearChat(blackcode.id);
+    await datos.enviar(c.id, 'TOOLS: ' + JSON.stringify([{ name: 'browser_navigate', args: { url: 'https://example.com' } }]));
+    await quietos();
+    for (const [url, title] of [['https://example.org/docs', 'Docs'], ['https://example.net/news', 'News'], ['https://example.com/mail', 'Mail']]) await window.rad.invoke('browser:fav-toggle', { url, title });
+    document.querySelector('[data-accion="nav-estrella"]').click();
+    await sleep(1500);
+    document.querySelector('[data-accion="nav-favoritos"]').click();
+    await sleep(600);
+    const fila = document.querySelectorAll('.rad-menu-item')[1];
+    const r = fila.getBoundingClientRect();
+    fila.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 40, clientY: r.top + 14 }));
+    await sleep(700);`,
   // La memoria: el texto fijo y la lista, con una entrada con detalle.
   memoria: `
     const agente = (await import('/datos.js')).agenteActual().id;

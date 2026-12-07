@@ -184,11 +184,11 @@ export function montarCanvas({ escena, turnos }) {
     llegado = null;
     editando = rescates.has(c.id);
     if (editando) toast({ text: `Your unsaved draft of “${c.title}” is back.` });
-    // El hueco se reserva de un paso; lo que se ve entrar es el panel.
     escena.setAttribute('data-panel', 'canvas');
     panel.setAttribute('data-abierto', '');
     panel.removeAttribute('aria-hidden');
     panel.inert = false;
+    turnos?.acomodar();
     pintar_();
   }
 
@@ -201,8 +201,9 @@ export function montarCanvas({ escena, turnos }) {
   }
 
   /** Cierra el panel. Con `rescatar`, un borrador sin guardar queda para la
-   *  próxima vez que se abra ese canvas (el camino que no pregunta). */
-  function cerrar({ rescatar = false } = {}) {
+   *  próxima vez que se abra ese canvas (el camino que no pregunta). Con
+   *  `releva`, llega otro panel: la conversación la acomoda él. */
+  function cerrar({ rescatar = false, releva = false } = {}) {
     if (!abierto()) return;
     if (rescatar && sucio()) rescates.set(activo.id, areaViva().value);
     editando = false;
@@ -210,9 +211,8 @@ export function montarCanvas({ escena, turnos }) {
     panel.removeAttribute('data-editando');
     panel.setAttribute('aria-hidden', 'true');
     panel.inert = true;
+    if (!releva) turnos?.acomodar();
     pintarBarra();
-    // El hueco se suelta cuando el panel terminó de irse: antes, la
-    // conversación se le metería por debajo mientras todavía se ve.
     clearTimeout(cerrando);
     cerrando = setTimeout(() => {
       if (abierto()) return;

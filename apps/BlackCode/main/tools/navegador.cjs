@@ -338,6 +338,18 @@ const ipc = {
     if (!guardarFavoritos()) return { ok: false, error: 'the bookmarks file could not be read, so it was not overwritten' };
     return { ok: true, favoritos: lista };
   },
+  // El nombre es del usuario: con él lo ve en la lista, y con él lo abre un agente.
+  favRename: ({ url, title } = {}) => {
+    const lista = favoritosLista();
+    const f = lista.find((x) => x.url === url);
+    const nombre = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!f) return { ok: false, error: 'that bookmark is gone' };
+    if (!nombre) return { ok: false, error: 'the name is empty' };
+    const antes = f.title;
+    f.title = nombre;
+    if (!guardarFavoritos()) { f.title = antes; return { ok: false, error: 'the bookmarks file could not be read, so it was not overwritten' }; }
+    return { ok: true, favoritos: lista };
+  },
   // Abrir un favorito desde la lista: en la pestaña activa, como un Enter en la
   // barra. La URL ya pasó por urlValida al guardarse, pero se revalida acá igual.
   favOpen: (url) => agentBrowser.navigate(url),

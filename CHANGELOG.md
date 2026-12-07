@@ -1,5 +1,25 @@
 # Changelog
 
+## BlackCode 1.54.0 y Rad core 0.29.0 (2026-12-07): renombrar marcadores, y cerrar un panel sin el corte
+
+Fran: «necesito poder renombrar los marcadores del browser».
+
+- **Clic derecho sobre un marcador** de la lista: Rename y Remove, como en los
+  chats y las notas. Los agentes lo abren por el nombre nuevo.
+- **Núcleo**: un item de menú puede tener su propio menú contextual
+  (`menu: () => items`).
+
+Fran, con un video: al cerrar el navegador «se termina viendo que abajo no hay
+nada renderizado y se ve como un corte».
+
+- **La conversación cambia de ancho cuando no se ve.** El panel se iba y abajo
+  quedaba la conversación angosta y recortada, al lado de un vacío, hasta que
+  saltaba a su ancho. Ahora se esfuma en 90 ms, toma su lugar y vuelve mientras
+  el panel termina de irse. Al abrir, lo mismo al revés. Vale para el navegador
+  (estirado o no) y el canvas; entre dos paneles del mismo tamaño no se mueve.
+- El hueco y el recorte los pone un solo lugar (`turnos.acomodar`, en
+  `chat.js`). Se fue el fundido aparte del pulgar: se esfuma con la conversación.
+
 ## BlackCode 1.53.1 y Rad core 0.28.1 (2026-12-07): las charlas entre agentes se miran
 
 Fran: «necesito que el chat sea entre los agentes y yo me pueda meter a ver no

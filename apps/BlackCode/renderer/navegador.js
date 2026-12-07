@@ -32,6 +32,7 @@ import { wireScroll } from '/@core/scroll.js';
 import { wireControls } from '/@core/controls.js';
 import { ms, swapText, raf2 } from '/@core/motion.js';
 import { h, icono } from './piezas.js';
+import { pedirNombre } from './notas.js';
 
 const pedir = (canal, ...args) => window.rad.invoke(canal, ...args);
 const sinPagina = (url) => !url || url === 'about:blank';
@@ -244,7 +245,7 @@ export function montarNavegador({ escena, turnos, router }) {
     else panel.style.removeProperty('--dm-nav-w');
     panel.toggleAttribute('data-estirado', ancho > 0);
     manija.setAttribute('aria-valuenow', String(Math.round(anchoAhora())));
-    recortar();
+    turnos.acomodar({ ya: true });
     mandarBounds();
   }
   // El panel es vidrio: estirado sobre la conversación, el texto de abajo se
@@ -252,24 +253,9 @@ export function montarNavegador({ escena, turnos, router }) {
   // estirarlo cambiaba de color: dejaba de ser el vidrio de los otros paneles),
   // se recorta la conversación donde el panel la pisa. Debajo queda la hoja,
   // igual que en el ancho de la casa. Recortar no remaqueta nada.
-  // `relevo`: al cerrar, el recorte se suelta recién cuando el panel terminó
-  // de irse (antes, un recorte que salía andando destapaba la conversación
-  // debajo del vidrio que todavía se veía). Al abrir y al arrastrar va de un
-  // paso, pegado al borde.
-  let finRelevo = null;
-  function recortar({ relevo = false } = {}) {
-    const pisa = abierto() && ancho > 0;
-    const corte = pisa ? Math.round(escena.getBoundingClientRect().right - casaEl.getBoundingClientRect().right + ancho) : 0;
-    clearTimeout(finRelevo);
-    if (relevo) {
-      escena.setAttribute('data-relevo', '');
-      finRelevo = setTimeout(() => escena.removeAttribute('data-relevo'), ms('dur-base') + 60);
-    } else {
-      // (reabierto enseguida: el recorte no espera la salida de un cierre que ya no corre)
-      escena.removeAttribute('data-relevo');
-    }
-    escena.style.setProperty('--dm-conv-corte', `${corte}px`);
-  }
+  // Al abrir y al cerrar lo pone turnos.acomodar (chat.js), cuando la
+  // conversación no se ve; al arrastrar va de un paso, pegado al borde.
+  const corte = () => (abierto() && ancho > 0 ? Math.round(escena.getBoundingClientRect().right - casaEl.getBoundingClientRect().right + ancho) : 0);
   // La ventana cambió de tamaño: el ancho arrastrado se vuelve a encajar entre
   // el piso y el techo, que cambiaron con ella.
   function reencajar() { if (ancho) ponerAncho(ancho); }
@@ -444,10 +430,7 @@ export function montarNavegador({ escena, turnos, router }) {
     panel.removeAttribute('aria-hidden');
     panel.inert = false;
     boton.setAttribute('aria-pressed', 'true');
-    // El recorte de la conversación (estirado) va de un paso: el panel arranca
-    // transparente, no hay nada que destapar. Con transición, el panel llegaba
-    // casi opaco antes que el recorte y el texto se leía a través del vidrio.
-    recortar();
+    turnos.acomodar();
     const t = medidaHueco();
     const calza = foto.src && tamFoto && fotoDe === estado.url && !sinPagina(estado.url) && Math.abs(tamFoto.w - t.w) <= 2 && Math.abs(tamFoto.h - t.h) <= 2;
     hueco.toggleAttribute('data-foto', Boolean(calza));
@@ -464,14 +447,15 @@ export function montarNavegador({ escena, turnos, router }) {
     await pedir('browser:panel', true);
     // La capa aparece cuando el panel terminó de entrar. Con un temporizador
     // y no con el fin de la transición: con la ventana tapada no hay cuadros.
-    // Relevando a otro panel, lo de adentro entra después (dur-fast más).
+    // El panel espera a que la conversación se esté yendo (--dm-entra);
+    // relevando a otro, lo de adentro entra después (dur-fast más).
     setTimeout(() => {
       if (!abierto()) return;
       listo = true;
       mandarBounds();
       revisarEclipse();
       aplicarCapa().then(() => { if (capa) ensayarFoto(); });
-    }, ms('dur-base') + 40 + (releva ? ms('dur-fast') : 0));
+    }, ms('dur-base') + 40 + (releva ? ms('dur-fast') : 50));
     return true;
   }
   let avisar = null;
@@ -491,14 +475,15 @@ export function montarNavegador({ escena, turnos, router }) {
     capa = false;
     pedir('browser:panel', false); // también apaga la capa
     panel.removeAttribute('data-abierto');
+    const llegaOtro = Boolean(avisar);
     avisar?.(); // (antes de cualquier medida: medir arranca la transición)
     avisar = null;
     panel.setAttribute('aria-hidden', 'true');
     panel.inert = true;
     boton.setAttribute('aria-pressed', 'false');
-    recortar({ relevo: true });
+    if (!llegaOtro) turnos.acomodar();
     clearTimeout(cerrando);
-    // la foto y el hueco se sueltan cuando el panel terminó de irse
+    // la foto se suelta cuando el panel terminó de irse
     cerrando = setTimeout(() => {
       if (abierto()) return;
       hueco.removeAttribute('data-foto');
@@ -554,14 +539,25 @@ export function montarNavegador({ escena, turnos, router }) {
   });
   url.addEventListener('blur', () => { if (!enCamino) url.value = paraLaBarra(estado.url); });
   url.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); url.blur(); } });
-  bEstrella.addEventListener('click', async () => {
-    const r = await pedir('browser:fav-toggle', { url: estado.url, title: estado.title });
+  async function cambiarFavoritos(canal, dato) {
+    const r = await pedir(canal, dato);
     if (r?.ok === false) { toast({ text: `Could not save the bookmark: ${r.error ?? 'unknown error'}`, kind: 'danger' }); return; }
     favoritos = Array.isArray(r?.favoritos) ? r.favoritos : favoritos;
     pintar(estado);
-  });
+  }
+  bEstrella.addEventListener('click', () => cambiarFavoritos('browser:fav-toggle', { url: estado.url, title: estado.title }));
+  const nombreFav = (f) => (f.title || hostDe(f.url) || f.url).slice(0, 60);
+  async function renombrarFav(f) {
+    const title = await pedirNombre({ title: 'Rename bookmark', label: 'Bookmark name', value: nombreFav(f) });
+    if (title && title !== nombreFav(f)) await cambiarFavoritos('browser:fav-rename', { url: f.url, title });
+  }
+  // (clic derecho sobre uno: renombrarlo o sacarlo, como en los chats y las notas)
+  const menuFav = (f) => [
+    { id: 'renombrar', label: 'Rename', icon: icono('lapiz').innerHTML, onSelect: () => renombrarFav(f) },
+    { id: 'quitar', label: 'Remove', icon: icono('tacho').innerHTML, danger: true, onSelect: () => cambiarFavoritos('browser:fav-remove', f.url) },
+  ];
   menuButton(bFavoritos, () => (favoritos.length
-    ? favoritos.map((f) => ({ id: f.url, label: (f.title || hostDe(f.url) || f.url).slice(0, 60), onSelect: async () => { const r = await pedir('browser:fav-open', f.url); if (r?.ok === false) toast({ text: `Could not open that bookmark: ${r.error ?? ''}`, kind: 'danger' }); } }))
+    ? favoritos.map((f) => ({ id: f.url, label: nombreFav(f), menu: () => menuFav(f), onSelect: async () => { const r = await pedir('browser:fav-open', f.url); if (r?.ok === false) toast({ text: `Could not open that bookmark: ${r.error ?? ''}`, kind: 'danger' }); } }))
     : [{ id: 'nada', label: 'No bookmarks yet', disabled: true }]), { align: 'end' });
 
   // ---------- El historial ----------
@@ -670,5 +666,5 @@ export function montarNavegador({ escena, turnos, router }) {
   // Una tool del navegador lo necesita abierto: lo abre el agente.
   window.rad.on('browser:open', () => { abrir(); });
 
-  return { panel, boton, abierto, abrir, cerrar };
+  return { panel, boton, abierto, abrir, cerrar, corte };
 }

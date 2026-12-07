@@ -1946,6 +1946,44 @@ else {
       data.navegadorConFoto = 'la página entra y sale con el panel, el modal espera a la foto y el fundido de Chat también';
     }
 
+    // El lugar de la conversación cambia cuando no se ve (Fran, 07/12/2026: al
+    // cerrar el navegador quedaba angosta y cortada al lado de un vacío, y
+    // después saltaba a su ancho). Cuadro por cuadro, cerrando y abriendo: se va
+    // de a poco, se reacomoda en cero, vuelve de a poco, y no se enciman.
+    const reacomodo = async (cual, panel, b) => {
+      const conv = chatView.querySelector('.dm-conv');
+      const op = (el) => parseFloat(getComputedStyle(el).opacity);
+      for (const abre of [false, true]) {
+        const que = cual + (abre ? ' al abrir' : ' al cerrar');
+        const foco = document.activeElement;
+        // (cuánto se veía en el momento justo del cambio, caiga o no un cuadro ahí)
+        let alCambiar = null;
+        const lugar = () => Math.round(thread().getBoundingClientRect().width) + '/' + (parseFloat(escena.style.getPropertyValue('--dm-conv-corte')) || 0);
+        const lugar0 = lugar();
+        const o = new MutationObserver(() => { if (alCambiar === null && lugar() !== lugar0) alCambiar = op(conv); });
+        o.observe(escena, { attributes: true });
+        b.click();
+        const serie = [];
+        for (const t0 = performance.now(); performance.now() - t0 < dur('base') * 2 + 400;) {
+          await frame();
+          serie.push({ lugar: lugar(), c: op(conv), p: op(panel) });
+        }
+        o.disconnect();
+        const ver = serie.filter((x, k) => !k || x.c !== serie[k - 1].c || x.lugar !== serie[k - 1].lugar).map((x) => x.lugar + ':' + r2(x.c) + ':' + r2(x.p)).join(' ');
+        const cambios = serie.map((x, k) => (k && x.lugar !== serie[k - 1].lugar ? k : 0)).filter(Boolean);
+        if (panel.hasAttribute('data-abierto') !== abre) fail(que + ': el botón no hizo nada');
+        if (cambios.length !== 1) { fail(que + ': la conversación cambió de lugar ' + cambios.length + ' veces, se esperaba una (' + ver + ')'); continue; }
+        const k = cambios[0];
+        if (!(alCambiar <= 0.05)) fail(que + ': la conversación cambió de ancho a la vista, al ' + r2(alCambiar) + ' (' + ver + ')');
+        if (!serie.slice(0, k).some((x) => x.c > 0.1 && x.c < 0.95)) fail(que + ': la conversación se fue de golpe (' + ver + ')');
+        if (!serie.slice(k).some((x) => x.c > 0.1 && x.c < 0.95)) fail(que + ': la conversación volvió de golpe (' + ver + ')');
+        if (!abre && serie.slice(k).some((x) => x.c > 0.6 && x.p > 0.4)) fail(que + ': la conversación volvió con el panel todavía a la vista (' + ver + ')');
+        if (serie.at(-1).c !== 1 || escena.hasAttribute('data-acomoda')) fail(que + ': la conversación no volvió del todo (' + ver + ')');
+        if (conv.contains(foco) && document.activeElement !== foco) fail(que + ': la conversación perdió el foco al esfumarse');
+        if (!abre) reacomodo.serie = ver;
+      }
+    };
+
     // Estirarlo: la manija del borde izquierdo lo agranda por ENCIMA de la
     // conversación (no la empuja), entre el ancho de la casa y un techo que
     // deja un pedazo de chat a la vista. El ancho dura la sesión.
@@ -2008,24 +2046,8 @@ else {
       if (Math.abs(anchoN() - (tope - 32)) > 2) fail('navegador: la flecha derecha sobre la manija no lo achicó un paso (' + Math.round(tope) + ' → ' + Math.round(anchoN()) + ')');
       // cerrar y volver a abrir lo conserva
       const guardado = anchoN();
-      // (01/12/2026: al cerrar, el recorte se suelta cuando el panel ya se fue;
-      // al abrir, va de un paso. Andando, la conversación se leía a través del
-      // vidrio: el panel y el recorte iban con curvas distintas.)
-      const corteAntes = Math.round(corte());
-      botonNav.click();
-      await until(() => !nav.hasAttribute('data-abierto'), 3000);
-      await sleep(dur('base') / 2);
-      if (!getComputedStyle(conv).clipPath.includes(corteAntes + 'px')) fail('navegador: al cerrarlo estirado, la conversación se destapó con el panel todavía a la vista (' + getComputedStyle(conv).clipPath + ', se esperaba ' + corteAntes + ' px)');
-      await until(() => !escena.hasAttribute('data-panel'), 3000);
-      if (corte() !== 0) fail('navegador: cerrado, la conversación sigue recortada (' + corte() + ' px)');
-      const clipAlAbrir = new Promise((ok) => {
-        const o = new MutationObserver(() => { if (nav.hasAttribute('data-abierto')) { o.disconnect(); ok(getComputedStyle(conv).clipPath); } });
-        o.observe(nav, { attributes: true, attributeFilter: ['data-abierto'] });
-        setTimeout(() => { o.disconnect(); ok(''); }, 3000);
-      });
-      botonNav.click();
-      const clipAbre = await clipAlAbrir;
-      if (!clipAbre.includes(corteAntes + 'px')) fail('navegador: al abrirlo estirado, el recorte llegó andando: en el primer cuadro era ' + clipAbre + ' (se esperaba ' + corteAntes + ' px)');
+      // y la conversación se destapa y se vuelve a recortar cuando no se ve
+      await reacomodo('navegador estirado', nav, botonNav);
       await until(() => nav.hasAttribute('data-abierto'), 3000);
       await sleep(dur('base') + 160);
       if (Math.abs(corte() - (eR.right - nav.getBoundingClientRect().left)) > 1) fail('navegador: al reabrirlo estirado, la conversación no se volvió a recortar (' + corte() + ' px)');
@@ -2045,36 +2067,11 @@ else {
       data.navegadorEstirado = 'de ' + Math.round(casa) + ' a ' + Math.round(tope) + ' px en ' + pasos.size + ' pasos, deja ' + Math.round(asoma) + ' px de chat a la vista, mismo vidrio, recorta sin empujar, y vuelve en ' + vuelta.size + ' pasos';
     }
 
-    // El pulgar de la conversación (27/11/2026, Fran: al cerrar el navegador
-    // la barra quedaba flotando donde estaba, porque la conversación sigue
-    // angosta hasta que el panel termina de irse). Al cerrar se funde con el
-    // panel, ANTES de que la conversación se ensanche, y vuelve a entrar en su
-    // lugar nuevo; al abrir, entra fundiéndose en el lugar nuevo.
+    // Y en el ancho de la casa, lo mismo.
     {
-      const pulgar = () => parseFloat(getComputedStyle(thread()).getPropertyValue('--dm-pulgar'));
-      const anchoH = () => Math.round(thread().getBoundingClientRect().width);
-      const muestras = async (ms) => { const out = []; for (const t0 = performance.now(); performance.now() - t0 < ms;) { await frame(); out.push([anchoH(), pulgar()]); } return out; };
-      const angosto = anchoH();
-      if (pulgar() !== 100) fail('pulgar: con el navegador abierto y quieto el pulgar no se ve entero (' + pulgar() + ' %)');
-      botonNav.click();
-      const alCerrar = await muestras(dur('base') * 2 + 400);
-      const angostas = alCerrar.filter(([w]) => w === angosto);
-      const anchas = alCerrar.filter(([w]) => w > angosto + 50);
-      const ver = (lista) => lista.map(([w, p]) => w + ':' + Math.round(p)).join(' ');
-      if (!angostas.length || !anchas.length) fail('pulgar: al cerrar, la conversación no pasó de angosta a ancha (' + ver(alCerrar) + ')');
-      else {
-        if (Math.min(...angostas.map(([, p]) => p)) > 5) fail('pulgar: al cerrar el navegador el pulgar sigue a la vista en el lugar viejo (' + ver(angostas) + ')');
-        if (!angostas.some(([, p]) => p > 5 && p < 95)) fail('pulgar: al cerrar el navegador el pulgar se fue de golpe (' + ver(angostas) + ')');
-        if (!anchas.some(([, p]) => p > 0 && p < 95)) fail('pulgar: ensanchada la conversación el pulgar volvió de golpe (' + ver(anchas) + ')');
-        if (pulgar() !== 100) fail('pulgar: después de cerrar el navegador el pulgar quedó en ' + pulgar() + ' %');
-      }
-      botonNav.click();
-      const alAbrir = await muestras(dur('base') + 300);
-      if (!alAbrir.length || alAbrir[0][0] !== angosto || !(alAbrir[0][1] < 95)) fail('pulgar: al abrir el navegador el pulgar aparece de golpe en el lugar nuevo (' + ver(alAbrir) + ')');
-      await until(() => nav.hasAttribute('data-abierto') && pulgar() === 100, 3000);
+      await reacomodo('navegador', nav, botonNav);
       await sleep(dur('base') + 160);
-      if (pulgar() !== 100) fail('pulgar: con el navegador abierto de nuevo, el pulgar quedó en ' + pulgar() + ' %');
-      data.pulgar = 'se funde al cerrar el panel antes de que la conversación se ensanche, vuelve en su lugar, y entra fundiéndose al abrir';
+      data.reacomodo = 'al cerrar y al abrir, la conversación cambia de ancho cuando no se ve (' + reacomodo.serie + ')';
     }
 
     // La estrella: en una página que ya es un marcador se RELLENA, y nada más.
@@ -2093,6 +2090,44 @@ else {
       if (estrella.getAttribute('aria-pressed') !== 'true' || getComputedStyle(dibujo).fill !== ce.color || alfa(ce.color) !== 1) fail('navegador: con la página guardada la estrella no se rellena (relleno ' + getComputedStyle(dibujo).fill + ', color ' + ce.color + ')');
       if (ce.boxShadow !== 'none' || ce.backgroundColor !== getComputedStyle(vecino).backgroundColor) fail('navegador: con la página guardada el botón de la estrella queda remarcado (fondo ' + ce.backgroundColor + ', sombra ' + ce.boxShadow + '): alcanza con la estrella rellena');
       if ((await window.rad.invoke('browser:fav-list')).length !== 1) fail('navegador: la estrella no guardó el marcador');
+      // Click derecho sobre un marcador de la lista: renombrarlo y sacarlo
+      // (Fran, 07/12/2026). Sacarlo vacía la estrella.
+      const menu = () => [...document.querySelectorAll('.rad-overlays .rad-menu')].find((m) => m.dataset.state === 'open' && !m.hasAttribute('data-rad-leaving'));
+      const rotulos = () => [...(menu()?.querySelectorAll('.rad-menu-label') ?? [])].map((l) => l.textContent).join('/');
+      const delMarcador = async (que) => {
+        vecino.click();
+        await until(menu, 2000);
+        await sleep(dur('base') + 80);
+        const fila = menu().querySelector('.rad-menu-item');
+        const c = fila.getBoundingClientRect();
+        fila.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: c.left + 24, clientY: c.top + 12 }));
+        await sleep(dur('base') + 80);
+        if (rotulos() !== 'Rename/Remove') { fail('navegador: click derecho en un marcador trae: ' + rotulos()); return; }
+        [...menu().querySelectorAll('.rad-menu-item')].find((x) => x.textContent === que).click();
+      };
+      await delMarcador('Rename');
+      await until(() => document.querySelector('.rad-modal[data-state="open"]'), 2000);
+      const modal = document.querySelector('.rad-modal[data-state="open"]');
+      const campo = modal?.querySelector('input');
+      if (!campo?.value) fail('navegador: renombrar un marcador no trae su nombre de ahora');
+      else {
+        campo.value = 'Mi página';
+        campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        await until(async () => (await window.rad.invoke('browser:fav-list'))[0].title === 'Mi página', 2000);
+        await sleep(dur('base') + 200);
+        vecino.click();
+        await until(menu, 2000);
+        if (rotulos() !== 'Mi página') fail('navegador: el marcador renombrado se ve como «' + rotulos() + '»');
+        await sleep(dur('base') + 80);
+        menu().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await sleep(dur('base') + 120);
+        if (estrella.getAttribute('aria-pressed') !== 'true') fail('navegador: renombrar un marcador vació la estrella');
+      }
+      await delMarcador('Remove');
+      await until(() => estrella.getAttribute('aria-pressed') === 'false', 3000);
+      if ((await window.rad.invoke('browser:fav-list')).length !== 0) fail('navegador: Remove no sacó el marcador');
+      estrella.click();
+      await until(() => estrella.getAttribute('aria-pressed') === 'true', 3000);
       estrella.click();
       await until(() => estrella.getAttribute('aria-pressed') === 'false', 3000);
       await sleep(dur('fast') + 160);
