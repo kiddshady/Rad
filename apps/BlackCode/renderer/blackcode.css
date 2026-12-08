@@ -1924,6 +1924,8 @@
     /* El ancho arrastrado con la manija; sin él, el de la casa. */
     width: var(--dm-nav-w, calc(var(--dm-panel-w) - var(--rad-space-3)));
   }
+  /* Lleno: la hoja entera, como la terminal. */
+  .dm-nav[data-lleno] { left: var(--rad-space-3); width: auto; }
   /* El testigo del ancho de la casa (navegador.js lo mide): la misma cuenta. */
   .dm-nav-casa {
     position: absolute;
@@ -1942,14 +1944,16 @@
      queda la hoja, como en el ancho de la casa. Solo recorta el lado derecho;
      los otros tres van holgados para no cortar nada de la conversación. */
   .dm-escena > .dm-conv { clip-path: inset(-100vh var(--dm-conv-corte, 0px) -100vh -100vw); }
-  /* La terminal tapa la conversación, y es vidrio: lo que queda debajo no se
+  /* La terminal (y el navegador lleno) tapa la conversación, y es vidrio: lo que queda debajo no se
      puede ver. Va en orden: al abrir, la conversación se esfuma y recién ahí
      entra el panel; al cerrar, el panel se va del todo y la conversación
      vuelve. Esfumada queda oculta: tampoco se toca ni agarra el foco. */
   .dm-escena { --dm-tapa-sale: 90ms; --dm-tapa-espera: var(--rad-dur-base); }
   .dm-escena[data-turna] { --dm-tapa-espera: var(--rad-dur-fast); }
+  /* (al achicar el navegador lleno no se va ningún panel: vuelve con la manija) */
+  .dm-escena:not([data-turna]):has(> .dm-nav[data-abierto]) { --dm-tapa-espera: 0s; }
   .dm-escena > .dm-conv { transition: opacity var(--rad-dur-fast) var(--rad-ease-out) var(--dm-tapa-espera), visibility 0s; }
-  .dm-escena:has(> .dm-term[data-abierto]) > .dm-conv.dm-conv {
+  .dm-escena:has(> :is(.dm-term, .dm-nav[data-lleno])[data-abierto]) > .dm-conv.dm-conv {
     opacity: 0;
     visibility: hidden;
     transition: opacity var(--dm-tapa-sale) var(--rad-ease-in-out), visibility 0s linear var(--dm-tapa-sale);
@@ -1965,7 +1969,8 @@
     --dm-entra: calc(var(--dm-tapa-sale) / 2);
     transition: opacity var(--rad-dur-base) var(--rad-ease-out) var(--dm-entra), transform var(--rad-dur-base) var(--rad-ease-out) var(--dm-entra), visibility 0s;
   }
-  .dm-escena > .dm-term.dm-term[data-abierto] { --dm-entra: var(--dm-tapa-sale); }
+  .dm-escena > .dm-term.dm-term[data-abierto],
+  .dm-escena > .dm-nav[data-lleno][data-abierto] { --dm-entra: var(--dm-tapa-sale); }
   /* La manija: una franja angosta sobre el borde izquierdo, con una marca corta
      al medio. Se ve tenue en reposo (un borde que no anuncia que se arrastra no
      lo arrastra nadie) y se enciende al acercarse y mientras se agarra. */

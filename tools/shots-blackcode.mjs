@@ -338,6 +338,21 @@ const SCENES = {
     const hueco = document.querySelector('.dm-nav-hueco');
     if (foto) { hueco.querySelector('.dm-nav-foto').src = foto; hueco.setAttribute('data-foto', ''); }
     await sleep(500);`,
+  // El navegador estirado del todo: la hoja entera, como la terminal.
+  'navegador-lleno': `
+    datos.ponerModoTools('auto');
+    const c = await charla(blackcode, 'A page to read', 'Can you show me what an answer looks like as it arrives?');
+    await quietos();
+    await datos.enviar(c.id, 'TOOLS: ' + JSON.stringify([{ name: 'browser_navigate', args: { url: 'https://example.com' } }]));
+    await quietos();
+    await sleep(1500);
+    const manija = document.querySelector('.dm-nav-manija');
+    manija.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
+    await sleep(900);
+    const foto = await window.rad.invoke('browser:freeze');
+    const hueco = document.querySelector('.dm-nav-hueco');
+    if (foto) { hueco.querySelector('.dm-nav-foto').src = foto; hueco.setAttribute('data-foto', ''); }
+    await sleep(500);`,
   // El canvas con el texto subido (se esfuma debajo del título) y la tira de tarjetas corrida.
   'canvas-esfumado': `
     datos.ponerModoTools('auto');

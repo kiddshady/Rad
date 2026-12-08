@@ -1,5 +1,22 @@
 # Changelog
 
+## BlackCode 1.55.0 (2026-12-08): el browser ocupa toda la hoja, y tocar un chat lo cierra
+
+Fran: «que pueda estirarse el mismo largo que la terminal, o sea ocupando todo»,
+y «si está abierto, que colapse» al cambiar de chat.
+
+- **La manija llega hasta la hoja entera**, con el margen de la terminal. Antes
+  frenaba dejando 120 px de chat. Soltada con menos que eso a la vista, termina
+  de llenarse sola. Lleno tapa la conversación, que se oculta y vuelve como con
+  la terminal. Doble clic sigue volviendo al ancho de siempre; End lo llena.
+- **Tocar un chat de la lista o New chat lo cierra**, en cualquier ancho, como a
+  la terminal. Las páginas siguen cargadas. Un cambio de chat que no pidió el
+  usuario no lo cierra.
+- Si lo abre un agente y había quedado lleno, entra en el ancho de siempre: no
+  tapa el chat donde se está escribiendo.
+- De paso: cerrarlo mientras arrancaba le decía al proceso principal que seguía
+  abierto, y un agente podía usar la página sin que se viera.
+
 ## BlackCode 1.54.0 y Rad core 0.29.0 (2026-12-07): renombrar marcadores, y cerrar un panel sin el corte
 
 Fran: «necesito poder renombrar los marcadores del browser».

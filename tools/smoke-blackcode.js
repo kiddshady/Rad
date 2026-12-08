@@ -1985,8 +1985,8 @@ else {
     };
 
     // Estirarlo: la manija del borde izquierdo lo agranda por ENCIMA de la
-    // conversación (no la empuja), entre el ancho de la casa y un techo que
-    // deja un pedazo de chat a la vista. El ancho dura la sesión.
+    // conversación (no la empuja), entre el ancho de la casa y la hoja entera.
+    // El ancho dura la sesión.
     {
       const manija = nav.querySelector('.dm-nav-manija');
       const anchoN = () => nav.getBoundingClientRect().width;
@@ -2012,13 +2012,53 @@ else {
       if (Math.abs(anchoN() - (casa + 200)) > 2 || pasos.size < 5) fail('navegador: arrastrar 200 px a la izquierda dejó el panel en ' + Math.round(anchoN()) + ' (la casa mide ' + Math.round(casa) + '), en ' + pasos.size + ' pasos');
       if (Math.round(thread().getBoundingClientRect().width) !== hiloAntes) fail('navegador: estirarlo le cambió el ancho a la conversación (' + hiloAntes + ' → ' + Math.round(thread().getBoundingClientRect().width) + '): la empuja en vez de taparla');
       if (hueco.getBoundingClientRect().width < casa + 150) fail('navegador: el hueco de la página no creció con el panel (' + Math.round(hueco.getBoundingClientRect().width) + ' px)');
-      // hasta el techo: queda chat a la vista
+      const asoma = () => nav.getBoundingClientRect().left - eR.left;
+      // (arrastrar hasta que asomen tantos px de la hoja, y soltar)
+      const hastaQueAsomen = async (px) => {
+        const x = manija.getBoundingClientRect().left + 4;
+        const a = x - (asoma() - px);
+        puntero('pointerdown', x);
+        puntero('pointermove', a);
+        await frame(); await frame();
+        const enMano = asoma();
+        puntero('pointerup', a);
+        return enMano;
+      };
+      // Hasta el techo: la hoja entera, con el margen de la terminal (Fran,
+      // 08/12/2026). La conversación queda oculta, no asomando por el margen.
       puntero('pointermove', x0 - 5000);
       await frame(); await frame();
-      const asoma = nav.getBoundingClientRect().left - eR.left;
-      if (Math.abs(asoma - 120) > 2) fail('navegador: en el tope quedan ' + Math.round(asoma) + ' px de conversación a la vista, se esperaban 120');
       puntero('pointerup', x0 - 5000);
       await sleep(dur('base') + 120);
+      const oculta = () => { const cs = getComputedStyle(conv); return cs.opacity === '0' && cs.visibility === 'hidden'; };
+      const llenoBien = () => nav.hasAttribute('data-lleno') && Math.abs(asoma() - (eR.right - nav.getBoundingClientRect().right)) <= 1 && oculta();
+      const tope = anchoN();
+      if (!llenoBien()) fail('navegador: estirado del todo no ocupa la hoja entera (asoman ' + Math.round(asoma()) + ' px a la izquierda y ' + Math.round(eR.right - nav.getBoundingClientRect().right) + ' a la derecha, conversación oculta: ' + oculta() + ')');
+      if (Math.abs(chatView.querySelector('.dm-term').offsetWidth - nav.offsetWidth) > 1) fail('navegador: lleno mide ' + nav.offsetWidth + ' y la terminal ' + chatView.querySelector('.dm-term').offsetWidth);
+      // Lleno, se cierra y se abre como la terminal: nunca los dos a la vista, y vuelve lleno.
+      for (const abre of [false, true]) {
+        botonNav.click();
+        const serie = [];
+        for (const t0 = performance.now(); performance.now() - t0 < dur('base') * 2 + 400;) { await frame(); serie.push([parseFloat(getComputedStyle(conv).opacity), parseFloat(getComputedStyle(nav).opacity)]); }
+        if (nav.hasAttribute('data-abierto') !== abre) fail('navegador lleno: el botón no lo ' + (abre ? 'abrió' : 'cerró'));
+        if (serie.some(([c, p]) => c > 0.15 && p > 0.15)) fail('navegador lleno: al ' + (abre ? 'abrir' : 'cerrar') + ' se ve la conversación a través del panel (' + serie.map((x) => x.map(r2).join('/')).join(' ') + ')');
+        if (!serie.some(([c]) => c > 0.1 && c < 0.95)) fail('navegador lleno: al ' + (abre ? 'abrir' : 'cerrar') + ' la conversación cambia de golpe');
+        if (!abre && serie.at(-1)[0] !== 1) fail('navegador lleno: al cerrarlo la conversación no volvió');
+      }
+      if (!llenoBien()) fail('navegador: al reabrirlo no volvió lleno');
+      // Achicarlo la destapa enseguida, sin esperar a que se vaya ningún panel.
+      await hastaQueAsomen(260);
+      await sleep(dur('fast') + 90);
+      if (nav.hasAttribute('data-lleno') || getComputedStyle(conv).opacity !== '1' || Math.abs(asoma() - 260) > 2) fail('navegador: achicado desde lleno asoman ' + Math.round(asoma()) + ' px de 260, y la conversación está al ' + getComputedStyle(conv).opacity);
+      // Soltarlo dejando una tira que no se lee (menos de 120 px): termina de llenarse, andando.
+      const enMano = await hastaQueAsomen(90);
+      const llenando = new Set();
+      for (const t0 = performance.now(); performance.now() - t0 < dur('base') + 260;) { llenando.add(Math.round(anchoN())); await frame(); }
+      await sleep(dur('base'));
+      if (Math.abs(enMano - 90) > 2 || !llenoBien() || llenando.size < 4) fail('navegador: soltado con ' + Math.round(enMano) + ' px de chat a la vista no terminó de llenarse andando (' + [...llenando].join(', ') + ')');
+      await hastaQueAsomen(200);
+      await sleep(dur('base') + 120);
+      if (Math.abs(asoma() - 200) > 2) fail('navegador: soltado con 200 px de chat a la vista no se quedó ahí (' + Math.round(asoma()) + ')');
       if (document.documentElement.classList.contains('dm-estirando') || !nav.hasAttribute('data-estirado')) fail('navegador: soltar la manija no terminó el arrastre, o el panel no quedó marcado como estirado');
       // Estirado es el MISMO vidrio que en el ancho de la casa: no cambia de
       // color (Fran lo vio pasar de gris a casi negro: tenía un fondo que
@@ -2039,11 +2079,11 @@ else {
       if (!nav.contains(tocado)) fail('navegador: estirado, en su borde izquierdo se toca ' + (tocado?.className || tocado?.tagName) + ' y no el panel');
       if (!(thread().getBoundingClientRect().right > nr.left + 100)) fail('navegador: el panel estirado no quedó por encima de la conversación');
       // con las flechas, desde el teclado
-      const tope = anchoN();
+      const antesF = anchoN();
       manija.focus();
       key(manija, 'ArrowRight');
       await frame();
-      if (Math.abs(anchoN() - (tope - 32)) > 2) fail('navegador: la flecha derecha sobre la manija no lo achicó un paso (' + Math.round(tope) + ' → ' + Math.round(anchoN()) + ')');
+      if (Math.abs(anchoN() - (antesF - 32)) > 2) fail('navegador: la flecha derecha sobre la manija no lo achicó un paso (' + Math.round(antesF) + ' → ' + Math.round(anchoN()) + ')');
       // cerrar y volver a abrir lo conserva
       const guardado = anchoN();
       // y la conversación se destapa y se vuelve a recortar cuando no se ve
@@ -2064,7 +2104,7 @@ else {
       await frame();
       if (Math.abs(anchoN() - casa) > 1) fail('navegador: la manija lo achicó por debajo del ancho de la casa (' + Math.round(anchoN()) + ')');
       manija.blur();
-      data.navegadorEstirado = 'de ' + Math.round(casa) + ' a ' + Math.round(tope) + ' px en ' + pasos.size + ' pasos, deja ' + Math.round(asoma) + ' px de chat a la vista, mismo vidrio, recorta sin empujar, y vuelve en ' + vuelta.size + ' pasos';
+      data.navegadorEstirado = 'de ' + Math.round(casa) + ' a ' + Math.round(tope) + ' px en ' + pasos.size + ' pasos (la hoja entera), mismo vidrio, recorta sin empujar, y vuelve en ' + vuelta.size + ' pasos';
     }
 
     // Y en el ancho de la casa, lo mismo.
@@ -3228,6 +3268,70 @@ else {
         await settle();
         data.terminalChats = 'se cierra al tocar otro chat, el mismo, o New chat (con el foco en el campo)';
       }
+    }
+    // El navegador, lo mismo (Fran, 08/12/2026), en el ancho de la casa y lleno.
+    // La página no se toca: al reabrirlo es la misma. Y si lo abre un agente
+    // habiendo quedado lleno, entra en el ancho de la casa: no tapa el chat.
+    {
+      const datosN = await import('/datos.js');
+      const navC = chatView.querySelector('.dm-nav');
+      const manijaC = navC.querySelector('.dm-nav-manija');
+      const areaC = chatView.querySelector('.dm-redactor textarea');
+      const abiertoN = () => navC.hasAttribute('data-abierto');
+      const paginas = async () => { const st = await window.rad.invoke('browser:state'); return JSON.stringify(st.tabs.map((t) => [t.id, t.url])); };
+      const abrirN = async () => {
+        if (!abiertoN()) { key(document.body, 'b', { ctrlKey: true }); await until(abiertoN, 3000); }
+        await sleep(dur('base') * 2 + 260);
+      };
+      const cerrado = async () => { await until(() => !abiertoN(), 1500); return !abiertoN(); };
+      const volverA = datosN.chatActual()?.id;
+      const ids = [...chatView.querySelectorAll('.dm-fila:not([data-rad-leaving])')].map((n) => n.dataset.radKey).filter((id) => datosN.chat(id));
+      const fila = (id) => chatView.querySelector('.dm-fila[data-rad-key="' + id + '"]:not([data-rad-leaving]) .dm-fila-abrir');
+      for (const lleno of [false, true]) {
+        const que = 'navegador' + (lleno ? ' lleno' : '');
+        datosN.elegirChat(ids[0]);
+        await abrirN();
+        if (lleno) { key(manijaC, 'End'); await sleep(dur('base') + 200); }
+        if (navC.hasAttribute('data-lleno') !== lleno) fail(que + ': no quedó en el ancho que se prueba');
+        const antes = await paginas();
+        datosN.elegirChat(ids[1]);
+        await settle();
+        if (!abiertoN()) fail(que + ': un cambio de chat que no pidió el usuario lo cerró');
+        fila(ids[0]).click();
+        if (!(await cerrado()) || datosN.chatActual()?.id !== ids[0]) fail(que + ': tocar otro chat no lo cerró, o no lo eligió');
+        await sleep(dur('base') * 2 + 300);
+        const hiloC = thread();
+        if (getComputedStyle(chatView.querySelector('.dm-conv')).opacity !== '1' || escena.hasAttribute('data-hueco')) fail(que + ': al tocar otro chat, la conversación no volvió a su lugar');
+        if (hiloC.scrollHeight - hiloC.clientHeight - hiloC.scrollTop > 4) fail(que + ': el chat elegido no quedó al final');
+        if ((await paginas()) !== antes) fail(que + ': cerrarlo al cambiar de chat tocó sus pestañas (' + antes + ' → ' + (await paginas()) + ')');
+        await abrirN();
+        if (navC.hasAttribute('data-lleno') !== lleno) fail(que + ': al reabrirlo perdió el ancho');
+        fila(ids[0]).click();
+        if (!(await cerrado())) fail(que + ': tocar el chat que ya estaba elegido no lo cerró');
+        await abrirN();
+        chatView.querySelector('[data-accion="nuevo-chat"]').click();
+        if (!(await cerrado())) fail(que + ': New chat no lo cerró');
+        await frame();
+        if (document.activeElement !== areaC) fail(que + ': New chat no dejó el foco en el campo para escribir (' + (document.activeElement?.className || document.activeElement?.tagName) + ')');
+        await sleep(dur('base') * 2);
+      }
+      const modo = datosN.modoTools();
+      datosN.ponerModoTools('auto');
+      const cA = datosN.crearChat(datosN.agenteActual().id);
+      if (!navC.hasAttribute('data-lleno')) fail('navegador: cerrado, se olvidó de que estaba lleno');
+      await datosN.enviar(cA.id, 'TOOLS: ' + JSON.stringify([{ name: 'browser_read', args: {} }]));
+      await until(abiertoN, 5000);
+      if (!abiertoN() || navC.hasAttribute('data-lleno')) fail('navegador: el agente lo abrió ' + (abiertoN() ? 'lleno, tapando el chat' : 'nunca'));
+      await until(() => !datosN.respondiendo(cA.id), 5000);
+      await sleep(dur('base') * 2 + 400);
+      datosN.ponerModoTools(modo);
+      if (volverA) datosN.elegirChat(volverA);
+      datosN.borrarChat(cA.id);
+      await settle();
+      key(document.body, 't', { ctrlKey: true });
+      await until(() => term.hasAttribute('data-abierto') && !abiertoN(), 3000);
+      await sleep(dur('base') * 2 + 200);
+      data.navegadorChats = 'se cierra al tocar otro chat, el mismo, o New chat, en los dos anchos y con la página intacta; un agente no lo abre lleno';
     }
     term.querySelector('[data-accion="term-cerrar"]').click();
     await until(() => !escena.hasAttribute('data-panel'), 3000);

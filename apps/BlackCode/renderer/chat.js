@@ -310,7 +310,7 @@ export function montarChat(el, { router }) {
   // sobre otra). Con `data-releva` en la escena, la hoja pasa de uno al otro en
   // el mismo cuadro, sin transición, y solo se releva lo de adentro: lo viejo
   // se va y lo nuevo entra cuando terminó (motion-timing §2, superficies de
-  // vidrio). Si no miden lo mismo (la terminal, el navegador estirado) van en
+  // vidrio). Si no miden lo mismo (la terminal con el navegador a medio estirar) van en
   // orden, con `data-turna`: uno se va del todo y después entra el otro.
   // Se espera al navegador: si su página se ve, primero saca la foto.
   let finReleva = null;
@@ -1129,6 +1129,8 @@ export function montarChat(el, { router }) {
     const c = datos.chatActual();
     if (!datos.esBorrador(c)) datos.crearChat(datos.agenteActual().id);
     consola.cerrar(); // (lo tapa; va antes del foco: tapado no lo toma)
+    // (el navegador saca su foto antes de irse: lleno, recién ahí destapa el campo)
+    if (nav.abierto()) nav.cerrar().then(() => area.focus());
     area.focus();
   });
 
@@ -1165,8 +1167,10 @@ export function montarChat(el, { router }) {
   datos.on('modelos', ponerCabeza);
   datos.on('tools', ponerCabeza);
   datos.on('seleccion', () => lienzo.alCambiarDeChat());
-  // (la terminal ocupa la hoja entera: sin esto, tocar un chat no hacía nada a la vista)
-  datos.on('ver-chat', () => consola.cerrar());
+  // (la terminal ocupa la hoja entera: sin esto, tocar un chat no hacía nada a
+  // la vista. El navegador también puede, y se cierra en cualquier ancho; la
+  // página sigue cargada)
+  datos.on('ver-chat', () => { consola.cerrar(); nav.cerrar(); });
   datos.on('chats', () => lienzo.alCambiarDeChat());
   lienzo.alCambiarDeChat();
   datos.on('chats', () => { ponerCabeza(); dibujarLista(); ponerInicio(); ponerAviso(); });

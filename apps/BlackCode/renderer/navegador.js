@@ -22,7 +22,8 @@
 // borde izquierdo): adentro hay una página ajena con su propio layout, y en el
 // ancho de la casa media web se va al modo teléfono. Lo que crece no empuja a
 // la conversación: queda por encima. Y como el panel es vidrio (lo de abajo se
-// vería a través), la conversación se RECORTA donde el panel la pisa.
+// vería a través), la conversación se RECORTA donde el panel la pisa. Estirado
+// del todo ocupa la hoja entera, como la terminal, y la conversación se oculta.
 
 import { menuButton } from '/@core/menu.js';
 import { reconcile } from '/@core/list.js';
@@ -222,28 +223,37 @@ export function montarNavegador({ escena, turnos, router }) {
   // ---------- Estirarlo ----------
   // El ancho arrastrado dura la sesión (cerrar y reabrir el panel lo conserva;
   // reiniciar la app vuelve al de la casa). El piso es el ancho de la casa: la
-  // manija es para agrandar. El techo deja un pedazo de conversación a la
-  // vista, para que se note que sigue ahí abajo. Viene de NeonCode, con sus
-  // números.
+  // manija es para agrandar. El techo es la hoja entera, con el margen de la
+  // terminal (Fran, 08/12/2026; antes dejaba siempre 120 px de chat). Ahí es
+  // `lleno`: el ancho lo pone el CSS, que sigue solo a la ventana.
+  // Entre medio no queda una tira de chat que no se lee: si al soltar la manija
+  // asoman menos de 120 px, termina de llenarse.
   const CHAT_A_LA_VISTA = 120;
   const PASO_TECLA = 32;
   let ancho = 0; // 0 = el de la casa
+  let lleno = false;
+  let vuelta = null; // la animación de ancho en curso
   const casa = () => casaEl.getBoundingClientRect().width;
   // (el margen derecho del panel también cuenta: es lo que separa al testigo del borde de la escena)
-  const techo = () => {
+  const dejando = (aLaIzquierda) => {
     const e = escena.getBoundingClientRect();
     const margen = e.right - casaEl.getBoundingClientRect().right;
-    return Math.max(casa(), Math.round(e.width - CHAT_A_LA_VISTA - margen));
+    return Math.max(casa(), Math.round(e.width - margen - (aLaIzquierda ?? margen)));
   };
+  const techo = () => dejando();
+  const conChat = () => dejando(CHAT_A_LA_VISTA);
   const anchoAhora = () => (ancho || casa());
   function ponerAncho(w) {
     const piso = casa();
-    const justo = Math.min(techo(), Math.max(piso, Math.round(w)));
+    const tope = techo();
+    const justo = Math.min(tope, Math.max(piso, Math.round(w)));
     // en el piso vuelve a ser «el de la casa», que sigue a la ventana
     ancho = justo <= piso + 0.5 ? 0 : justo;
     if (ancho) panel.style.setProperty('--dm-nav-w', `${ancho}px`);
     else panel.style.removeProperty('--dm-nav-w');
+    lleno = ancho > 0 && ancho >= tope;
     panel.toggleAttribute('data-estirado', ancho > 0);
+    panel.toggleAttribute('data-lleno', lleno);
     manija.setAttribute('aria-valuenow', String(Math.round(anchoAhora())));
     turnos.acomodar({ ya: true });
     mandarBounds();
@@ -256,33 +266,33 @@ export function montarNavegador({ escena, turnos, router }) {
   // Al abrir y al cerrar lo pone turnos.acomodar (chat.js), cuando la
   // conversación no se ve; al arrastrar va de un paso, pegado al borde.
   const corte = () => (abierto() && ancho > 0 ? Math.round(escena.getBoundingClientRect().right - casaEl.getBoundingClientRect().right + ancho) : 0);
-  // La ventana cambió de tamaño: el ancho arrastrado se vuelve a encajar entre
-  // el piso y el techo, que cambiaron con ella.
-  function reencajar() { if (ancho) ponerAncho(ancho); }
+  // La ventana cambió de tamaño: lleno sigue lleno, y un ancho a medio estirar
+  // se vuelve a encajar sin comerse el pedazo de chat que se estaba viendo.
+  function reencajar() { if (ancho && !vuelta) ponerAncho(lleno ? Infinity : Math.min(ancho, conChat())); }
   new ResizeObserver(reencajar).observe(escena);
 
-  // Volver al ancho de la casa (doble clic, Home). Va cuadro por cuadro por el
-  // mismo camino que el arrastre, para que la página lo acompañe. Con la
-  // ventana tapada no hay cuadros: el plazo lo deja en su lugar igual.
-  let vuelta = null;
+  // Volver al ancho de la casa (doble clic, Home) o terminar de llenar la hoja
+  // (soltar la manija cerca del borde, End). Va cuadro por cuadro por el mismo
+  // camino que el arrastre, para que la página lo acompañe. Con la ventana
+  // tapada no hay cuadros: el plazo lo deja en su lugar igual.
   function cortarVuelta() { if (vuelta) { cancelAnimationFrame(vuelta.raf); clearTimeout(vuelta.plazo); vuelta = null; } }
-  function volver() {
+  function andar(hasta, final) {
     cortarVuelta();
-    if (!ancho) return;
-    const desde = ancho;
-    const hasta = casa();
+    const desde = anchoAhora();
     const dura = ms('dur-base');
     const t0 = performance.now();
-    const fin = () => { cortarVuelta(); ponerAncho(0); };
+    const fin = () => { cortarVuelta(); ponerAncho(final); };
     const paso = (t) => {
       const k = Math.min(1, (t - t0) / dura);
       if (k >= 1) { fin(); return; }
-      // (el +1 es para que no caiga al piso, y deje de estar estirado, antes de llegar)
-      ponerAncho(desde + (hasta - desde) * (1 - (1 - k) ** 3) + 1);
+      // (el 1 es para que no toque el piso ni el techo, que cambian su estado, antes de llegar)
+      ponerAncho(desde + (hasta - desde) * (1 - (1 - k) ** 3) + (hasta < desde ? 1 : -1));
       vuelta.raf = requestAnimationFrame(paso);
     };
     vuelta = { raf: requestAnimationFrame(paso), plazo: setTimeout(fin, dura + 120) };
   }
+  function volver() { if (ancho) andar(casa(), 0); }
+  function llenar() { if (!lleno) andar(techo(), Infinity); }
 
   manija.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
@@ -308,6 +318,7 @@ export function montarNavegador({ escena, turnos, router }) {
       manija.removeEventListener('pointercancel', soltar);
       document.documentElement.classList.remove('dm-estirando');
       ponerAncho(ultimo);
+      if (ancho > conChat()) llenar();
       try { manija.releasePointerCapture(e.pointerId); } catch { /* ya se soltó */ }
     };
     manija.addEventListener('pointermove', mover);
@@ -320,6 +331,7 @@ export function montarNavegador({ escena, turnos, router }) {
     if (e.key === 'ArrowLeft') { e.preventDefault(); cortarVuelta(); ponerAncho(anchoAhora() + PASO_TECLA); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); cortarVuelta(); ponerAncho(anchoAhora() - PASO_TECLA); }
     else if (e.key === 'Home') { e.preventDefault(); volver(); }
+    else if (e.key === 'End') { e.preventDefault(); llenar(); }
   });
 
   // Cambiar de vista con el navegador abierto. La capa nativa no se funde con
@@ -418,8 +430,12 @@ export function montarNavegador({ escena, turnos, router }) {
   // aparece al terminar de entrar el panel, como siempre.
   let cerrando = null;
   let cierre = null; // un cierre esperando su foto
-  async function abrir() {
+  /** `agente`: lo abre una tool, no el usuario. Si había quedado lleno, entra
+   *  en el ancho de la casa: el usuario puede estar escribiendo, y lleno le
+   *  taparía el chat. */
+  async function abrir({ agente = false } = {}) {
     if (abierto()) return true;
+    if (agente && lleno) ponerAncho(0);
     await turnos.pedir('browser');
     if (abierto()) return true;
     clearTimeout(cerrando);
@@ -441,13 +457,17 @@ export function montarNavegador({ escena, turnos, router }) {
       cerrar();
       return false;
     }
+    // (se cerró mientras arrancaba: decirle al main que está abierto dejaría a
+    // un agente usando la página sin que nadie la vea)
+    if (!abierto()) return false;
     pintar(st);
     cargarFavoritos();
     mandarBounds();
     await pedir('browser:panel', true);
     // La capa aparece cuando el panel terminó de entrar. Con un temporizador
     // y no con el fin de la transición: con la ventana tapada no hay cuadros.
-    // El panel espera a que la conversación se esté yendo (--dm-entra);
+    // El panel espera a que la conversación se esté yendo (--dm-entra; lleno, a
+    // que se haya ido);
     // relevando a otro, lo de adentro entra después (dur-fast más).
     setTimeout(() => {
       if (!abierto()) return;
@@ -455,7 +475,7 @@ export function montarNavegador({ escena, turnos, router }) {
       mandarBounds();
       revisarEclipse();
       aplicarCapa().then(() => { if (capa) ensayarFoto(); });
-    }, ms('dur-base') + 40 + (releva ? ms('dur-fast') : 50));
+    }, ms('dur-base') + 40 + (releva ? ms('dur-fast') : lleno ? 95 : 50));
     return true;
   }
   let avisar = null;
@@ -493,7 +513,7 @@ export function montarNavegador({ escena, turnos, router }) {
 
   // ---------- Los controles ----------
   boton.addEventListener('click', () => (abierto() ? cerrar() : abrir()));
-  bCerrar.addEventListener('click', cerrar);
+  bCerrar.addEventListener('click', () => cerrar());
   // Pestaña nueva: la barra queda vacía y enfocada en el mismo cuadro del clic,
   // antes de que conteste el main (que pinte cuando llegue no pisa lo que se
   // escribe). Sin la invitación ni su fundido: el cursor de una.
@@ -664,7 +684,7 @@ export function montarNavegador({ escena, turnos, router }) {
   window.rad.on('browser:atajo', (e) => { if (e && esAtajo(e)) cerrar(); });
   window.rad.on('browser:state', pintar);
   // Una tool del navegador lo necesita abierto: lo abre el agente.
-  window.rad.on('browser:open', () => { abrir(); });
+  window.rad.on('browser:open', () => { abrir({ agente: true }); });
 
   return { panel, boton, abierto, abrir, cerrar, corte };
 }
