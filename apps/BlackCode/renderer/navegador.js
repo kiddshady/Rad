@@ -40,8 +40,11 @@ const sinPagina = (url) => !url || url === 'about:blank';
 // Lo que se muestra en la barra: la dirección sin el protocolo de siempre.
 const paraLaBarra = (url) => (sinPagina(url) ? '' : String(url).replace(/^https:\/\//, ''));
 const hostDe = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
-// http a un host que no es esta máquina: sin candado.
-const inseguro = (url) => { try { const u = new URL(url); return u.protocol === 'http:' && !/^(localhost|127\.|\[::1\])/.test(u.host); } catch { return false; } };
+// http a un host que no es esta máquina: sin candado. Se compara el host
+// ENTERO: con un prefijo, `http://localhost.evil.com` o `http://127.evil.com`
+// salían con candado (auditoría de Gemini, NAV-5).
+const estaMaquina = (h) => h === 'localhost' || h.endsWith('.localhost') || h === '[::1]' || /^127(\.\d{1,3}){3}$/.test(h);
+const inseguro = (url) => { try { const u = new URL(url); return u.protocol === 'http:' && !estaMaquina(u.hostname); } catch { return false; } };
 
 /**
  * Arma el navegador adentro de la vista de chat.

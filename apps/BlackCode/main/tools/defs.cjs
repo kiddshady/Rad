@@ -130,7 +130,7 @@ const TOOL_DEFS = [{
   },
 }, {
   name: 'cmd_exec',
-  description: "Run a cmd.exe command on the user's Windows machine and return its output. The working directory persists between shell/cmd/file calls.",
+  description: "Run a cmd.exe command on the user's Windows machine and return its output. One line only: join several commands with && (or &). The working directory persists between shell/cmd/file calls.",
   parameters: {
     type: 'object',
     properties: {

@@ -43,6 +43,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 let runProc = require('./shell.cjs').runProc;
+// La ruta entera de un programa, buscada solo en el PATH (ver sistema.cjs:
+// un `py.exe` plantado en el cwd corría en lugar del de verdad).
+let rutaDe = (bin) => require('./sistema.cjs').enPath(bin) ?? bin;
 const { QUEDO_VIVO } = require('./shell.cjs');
 let workspace = () => path.join(os.tmpdir(), 'blackcode-code-workspace');
 let alProducir = () => { /* nadie a quien mostrárselas */ };
@@ -50,11 +53,13 @@ let alProducir = () => { /* nadie a quien mostrárselas */ };
 /** Lo que este módulo necesita de afuera. Todo es opcional:
  *    workspace()             la carpeta de trabajo (ruta absoluta); se crea si falta
  *    alProducir(run, imgs)   qué hacer con las imágenes que dejó una corrida
- *    runProc                 el de shell.cjs, para cambiarlo en un test */
+ *    runProc                 el de shell.cjs, para cambiarlo en un test
+ *    rutaDe(bin)             de nombre a ruta entera (en un test, la identidad) */
 function configurar(deps = {}) {
   if (typeof deps.runProc === 'function') { runProc = deps.runProc; _pythonBin = null; }
   if (typeof deps.workspace === 'function') workspace = deps.workspace;
   if (typeof deps.alProducir === 'function') alProducir = deps.alProducir;
+  if (typeof deps.rutaDe === 'function') { rutaDe = deps.rutaDe; _pythonBin = null; }
 }
 
 // ---------------------------------------------------------------------------
@@ -74,7 +79,7 @@ async function resolvePython() {
   if (_pythonBin) return _pythonBin;
   for (const bin of ['py', 'python', 'python3']) { // `py` (launcher) es el más confiable en Windows
     const r = await runProc({ bin, args: ['--version'], timeoutMs: 5000 });
-    if (r.ok || /python\s+\d/i.test(r.out + r.err)) { _pythonBin = bin; return bin; }
+    if (r.ok || /python\s+\d/i.test(r.out + r.err)) { _pythonBin = rutaDe(bin); return _pythonBin; }
   }
   return null;
 }
@@ -99,6 +104,13 @@ const IMG_MIME = {
 async function runCode(run, { language, code, pip, timeout } = {}) {
   const lang = language === 'node' ? 'node' : 'python';
   if (!code || !String(code).trim()) return 'error: code is required';
+  // Solo nombres de paquete (auditoría de Gemini, SYS-2): una opción de pip
+  // (`-r .env`, `--index-url https://…`) leía un archivo o instalaba de otro
+  // índice sin que la tarjeta lo mostrara como lo que era.
+  if (Array.isArray(pip)) {
+    const opcion = pip.map(String).find((p) => p.trim().startsWith('-'));
+    if (opcion) return `error: pip takes package names only, not options like "${opcion.slice(0, 40)}"`;
+  }
   const dir = workspaceDir();
   run.notify('tool:activity', { reqId: run.reqId, kind: 'run_code', label: lang });
   const env = { ...process.env };

@@ -23,6 +23,7 @@
 // del código (run_code). Devuelve el motivo en inglés (va a la tarjeta y al
 // modelo) o null.
 
+const path = require('node:path');
 const base = require('./base.cjs');
 
 const DE_COMANDO = new Set(['shell_exec', 'cmd_exec', 'job_start']);
@@ -90,11 +91,26 @@ function nombraLaApp(texto) {
 function motivo(name, args) {
   if (!TOOLS.has(name) || !args || typeof args !== 'object') return null;
   const texto = String((name === 'run_code' ? args.code : args.command) ?? '');
-  if (!texto.trim()) return null;
-  if (nombraLaApp(texto)) return APP;
-  for (const r of ARCHIVOS) if (r.re.test(texto)) return r.motivo;
-  for (const r of (DE_COMANDO.has(name) ? COMANDOS : CODIGO)) if (r.re.test(texto)) return r.motivo;
+  // El cwd y lo que va a pip también cuentan (auditoría de Gemini, SYS-2): con
+  // `cwd` en la carpeta de la app, un `Get-Content agentes.json` no la nombraba
+  // en el comando, y `pip: ['-r', '.env']` leía un archivo de claves sin que el
+  // código lo dijera. (resolveCwd además rechaza esa carpeta al correr.)
+  const cwd = typeof args.cwd === 'string' ? args.cwd : '';
+  if (cwd.trim() && (nombraLaApp(cwd) || cwdDeLaApp(cwd))) return APP;
+  const pip = Array.isArray(args.pip) ? args.pip.map(String).join('\n') : '';
+  const todo = [texto, cwd, pip].filter((s) => s.trim()).join('\n');
+  if (!todo.trim()) return null;
+  if (nombraLaApp(todo)) return APP;
+  for (const r of ARCHIVOS) if (r.re.test(todo)) return r.motivo;
+  // (los patrones de comando y de código, solo sobre el comando o el código)
+  if (texto.trim()) for (const r of (DE_COMANDO.has(name) ? COMANDOS : CODIGO)) if (r.re.test(texto)) return r.motivo;
   return null;
+}
+
+/** ¿Ese cwd, resuelto contra el de la app, cae en su carpeta de datos? */
+function cwdDeLaApp(cwd) {
+  if (base.esDeRed(cwd)) return false; // (resolveCwd lo rechaza igual, sin tocar la red)
+  try { return base.esDeLaApp(path.resolve(base.getCwd() || process.cwd(), cwd)); } catch { return false; }
 }
 
 module.exports = { motivo, TOOLS };

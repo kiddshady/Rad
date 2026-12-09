@@ -362,6 +362,12 @@ try {
         ['job_start', { command: 'Get-ItemProperty HKCU:\\Environment' }],
         ['run_code', { language: 'python', code: 'import os\nprint(os.environ)' }],
         ['run_code', { language: 'node', code: 'console.log(process.env.OPENAI_API_KEY)' }],
+        // (auditoría de Gemini, SYS-2) la carpeta en el cwd y no en el comando, y pip
+        ['shell_exec', { cwd: path.join(APP, 'data'), command: 'Get-Content agentes.json' }],
+        ['cmd_exec', { cwd: APP, command: 'dir' }],
+        ['job_start', { cwd: path.join(APP, 'tools'), command: 'Get-ChildItem' }],
+        ['run_code', { language: 'python', code: 'print(1)', pip: ['-r', '.env'] }],
+        ['run_code', { language: 'python', code: 'print(1)', pip: ['-r', path.join(APP, 'data', 'agentes.json')] }],
       ];
       for (const [n, a] of si) check(typeof sensibles.motivo(n, a) === 'string', `alarma: no saltó con ${n} ${JSON.stringify(a)}`);
       const no = [
@@ -375,6 +381,8 @@ try {
         ['run_code', { language: 'python', code: "import os\nprint(os.environ.get('HOME'))" }],
         ['fs_read', { paths: [path.join(APP, 'x.json')] }],
         ['shell_exec', {}],
+        ['shell_exec', { cwd: 'C:\\Users\\x\\proyectos', command: 'git status' }],
+        ['run_code', { language: 'python', code: 'print(1)', pip: ['requests', 'numpy'] }],
       ];
       for (const [n, a] of no) check(sensibles.motivo(n, a) === null, `alarma: saltó sin motivo con ${n} ${JSON.stringify(a)} (${sensibles.motivo(n, a)})`);
 

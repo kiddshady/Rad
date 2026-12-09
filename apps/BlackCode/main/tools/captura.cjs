@@ -34,6 +34,7 @@ let desktopCapturer = null;
 let screen = null;
 let agentJobs = null;
 let execFile = require('node:child_process').execFile;
+const sistema = require('./sistema.cjs');
 
 const SIN_PANTALLA = 'error: screen_capture is not available in this session (BlackCode has no screen capturer configured) — nothing was captured';
 
@@ -163,7 +164,7 @@ function rectVentana(hwnd) {
     + `$r=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]${hwnd}).Current.BoundingRectangle; `
     + "'{0} {1} {2} {3}' -f [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height";
   return new Promise((resolve) => {
-    execFile('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ps],
+    execFile(sistema.powershell51(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ps],
       { windowsHide: true, timeout: 6000, encoding: 'utf8' }, (err, out) => {
         const [x, y, width, height] = String(out || '').trim().split(/\s+/).map(Number);
         // una minimizada se reporta en -32000: ese tamaño no es el suyo

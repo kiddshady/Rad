@@ -35,6 +35,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const sistema = require('./tools/sistema.cjs');
 
 // pwsh 7 primero, y no por gusto: el profile del usuario es el de PowerShell 7.
 // En Windows PowerShell 5.1 (powershell.exe) no hay profile, así que arrancar
@@ -56,7 +57,7 @@ function resolveShell(env = process.env, existe = fs.existsSync) {
     const p = path.join(dir, 'pwsh.exe');
     try { if (existe(p)) return { file: p, kind: 'pwsh', args: SHELL_ARGS }; } catch { /* sigue */ }
   }
-  return { file: 'powershell.exe', kind: 'powershell', args: SHELL_ARGS };
+  return { file: sistema.powershell51(env), kind: 'powershell', args: SHELL_ARGS };
 }
 
 // -NoLogo y nada más. Lo importante es lo que NO está:

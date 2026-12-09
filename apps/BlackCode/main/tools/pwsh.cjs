@@ -20,6 +20,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const sistema = require('./sistema.cjs');
 
 const PS7 = [
   'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
@@ -37,7 +38,7 @@ function buscar(env = process.env, existe = fs.existsSync) {
     const p = path.join(dir, 'pwsh.exe');
     try { if (existe(p)) return { file: p, kind: 'pwsh' }; } catch { /* sigue */ }
   }
-  return { file: 'powershell.exe', kind: 'powershell' };
+  return { file: sistema.powershell51(env), kind: 'powershell' };
 }
 
 // Se busca una vez por sesión de la app: instalar pwsh con la app abierta pide reiniciarla.

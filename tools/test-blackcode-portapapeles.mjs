@@ -58,7 +58,7 @@ const falso = () => {
   const r = await escribirFueraDelHistorial('sk_clave-ñ-123', { spawn: ps.spawn });
   const ll = ps.llamadas[0];
   ok('escribe y contesta true', r === true);
-  ok('va por PowerShell en STA y con el guion codificado', ll.bin === 'powershell.exe' && ll.args.includes('-Sta') && ll.args.includes('-EncodedCommand'));
+  ok('va por PowerShell en STA y con el guion codificado', /\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i.test(ll.bin) && path.isAbsolute(ll.bin) && ll.args.includes('-Sta') && ll.args.includes('-EncodedCommand'));
   ok('la clave le llega por la entrada', ll.entrada === 'sk_clave-ñ-123');
   ok('la clave NO va en la línea de comandos (se vería en la lista de procesos)', !ll.args.join(' ').includes('sk_clave'));
   ok('un PowerShell que falla da false', (await escribirFueraDelHistorial('x', { spawn: powershellFalso({ code: 1, contesta: '' }).spawn })) === false);

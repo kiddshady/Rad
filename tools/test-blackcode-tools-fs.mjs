@@ -828,6 +828,27 @@ try {
   ok_('y como cwd de un comando, también', (() => { try { base.resolveCwd(run, '\\\\servidor-que-no-existe\\share'); return false; } catch (e) { return e.code === 'DE_RED'; } })());
   ok_('esDeRed reconoce lo que es y lo que no', base.esDeRed('\\\\a\\b') && base.esDeRed('//a/b') && !base.esDeRed('C:\\a') && !base.esDeRed('a\\b'));
   base.setReservada(deLaApp);
+
+  // (auditoría de Gemini, 9/12/2026)
+  // SYS-2: la carpeta de la app tampoco sirve de cwd para un comando
+  ok_('la carpeta de la app no sirve de cwd de un comando', (() => { try { base.resolveCwd(run, deLaApp); return false; } catch (e) { return e.code === 'RESERVADA'; } })());
+  ok_('…ni por la ruta relativa', (() => { try { base.resolveCwd(runEn(trabajo), '..\\data'); return false; } catch (e) { return e.code === 'RESERVADA'; } })());
+  // SYS-5: una carpeta que EMPIEZA con «..» adentro de la de la app sigue siendo de la app
+  fs.mkdirSync(path.join(deLaApp, '..oculta'), { recursive: true });
+  fs.writeFileSync(path.join(deLaApp, '..oculta', 'secreto.txt'), 'Zac secreto');
+  ok_('una carpeta «..oculta» adentro de la de la app es de la app', base.esDeLaApp(path.join(deLaApp, '..oculta', 'secreto.txt')) === true);
+  ok_('…y no se lee', vedado(await pedir('fs_read', { paths: [path.join(deLaApp, '..oculta', 'secreto.txt')] })));
+  // SYS-6: un stream de NTFS (`nota.txt:oculto`) no se escribe ni se lee
+  if (process.platform === 'win32') {
+    const conStream = (salida) => /^error: /.test(salida) && /alternate data stream/.test(salida);
+    const w = await pedir('fs_write', { path: 'nota.txt:oculto', content: 'SECRETO', append: true });
+    ok_('fs_write con append a un stream de NTFS se rechaza', conStream(w), w);
+    let streamExiste = true;
+    try { fs.readFileSync(path.join(trabajo, 'nota.txt:oculto')); } catch { streamExiste = false; }
+    ok_('…y el stream no se creó', !streamExiste);
+    ok_('fs_read de un stream también se rechaza', conStream(await pedir('fs_read', { paths: ['nota.txt:oculto'] })));
+  }
+
   // sin carpeta reservada (un test, una app que no la pasa) no se veda nada
   base.setReservada(null);
   ok_('sin carpeta reservada no se veda nada', (await pedir('fs_read', { paths: [agentes] })).includes('Zac'));

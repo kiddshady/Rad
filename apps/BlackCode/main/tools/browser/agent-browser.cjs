@@ -638,16 +638,37 @@ const HOME = 'about:blank';
 // única lista que se sirve por http: para una IP pública el default sigue siendo
 // https, que es lo que hacía la barra antes de que las locales se aceptaran.
 // `isIP() !== 0` no sirve acá — es verdadero para 8.8.8.8 igual que para 10.0.0.1.
+// (auditoría de Gemini, NAV-5: faltaban 0.0.0.0, el 100.64/10 de Tailscale, `::`
+// y las IPv4 escritas como IPv6, `[::ffff:127.0.0.1]`, que URL guarda en hexa)
 function esPrivada(host) {
   const h = host.replace(/^\[|\]$/g, '').toLowerCase();
   const version = isIP(h);
   if (version === 4) {
     const [a, b] = h.split('.').map(Number);
-    return a === 127 || a === 10 || (a === 192 && b === 168)
-      || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31);
+    return a === 127 || a === 10 || a === 0 || (a === 192 && b === 168)
+      || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 100 && b >= 64 && b <= 127);
   }
-  if (version === 6) return h === '::1' || /^f[cd]/.test(h) || h.startsWith('fe80:');
+  if (version === 6) {
+    const mapeada = /^::ffff:(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/.exec(h);
+    if (mapeada) {
+      const v4 = mapeada[1] ?? [parseInt(mapeada[2], 16) >> 8, parseInt(mapeada[2], 16) & 255, parseInt(mapeada[3], 16) >> 8, parseInt(mapeada[3], 16) & 255].join('.');
+      return esPrivada(v4);
+    }
+    return h === '::1' || h === '::' || /^f[cd]/.test(h) || h.startsWith('fe80:');
+  }
   return false;
+}
+
+/** ¿Esa dirección es de esta PC o de la red de la casa? (un .html del disco
+ *  también cuenta: no es de internet). Una URL que no se entiende, no. */
+function esLocal(url) {
+  if (/^file:/i.test(String(url))) return true;
+  let host;
+  try { host = new URL(String(url)).hostname.toLowerCase(); } catch { return false; }
+  if (!host) return false;
+  return host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')
+    || host.endsWith('.lan') || host.endsWith('.ts.net') || esPrivada(host);
 }
 
 // ---------------------------------------------------------------------------
@@ -704,6 +725,20 @@ function archivoHtml(entrada) {
 function raizAncha(raiz) {
   if (path.dirname(raiz) === raiz) return true;
   try { return raiz === parejo(caminoReal(os.homedir())); } catch { return false; }
+}
+
+// Lo que una página dice de sí misma (título, dirección), para el modelo: una
+// sola línea, sin controles ni separadores de línea ni marcas de dirección de
+// texto, y con tope (auditoría de Gemini, NAV-1). El texto de la página no:
+// ese ya va con su presupuesto y el aviso de que no es del usuario.
+const TITULO_MAX = 120;
+const URL_MAX = 300;
+function deLaPagina(texto, max) {
+  const t = String(texto ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
 // Lo que se acepta como destino: http(s), y un .html local (ver arriba).
@@ -2489,13 +2524,18 @@ class AgentBrowser {
   // se cuenta —antes era null y el panel desaparecía del prompt—.
   breadcrumb() {
     if (!this.alive || !this.panelAbierto) return null;
-    const { url, title } = this.last;
+    // El título y la dirección los escribe la PÁGINA, y esto va en el bloque que
+    // la app firma como suyo: sin tope, una página metía 50 000 caracteres o
+    // instrucciones en cada turno (auditoría de Gemini, NAV-1). Una línea, con
+    // tope, y el título entre comillas para que se lea como lo que es.
+    const url = deLaPagina(this.last.url, URL_MAX);
+    const title = deLaPagina(this.last.title, TITULO_MAX);
     const otras = (this.last.tabs || []).filter((t) => !t.active);
     if (!url && !otras.length) return null;
-    const linea = !url ? 'a blank tab' : title ? `${title} — ${url}` : url;
+    const linea = !url ? 'a blank tab' : title ? `${JSON.stringify(title)} — ${url}` : url;
     if (!otras.length) return linea;
     const nombre = (t) => {
-      if (t.title) return t.title.length > 40 ? `${t.title.slice(0, 39)}…` : t.title;
+      if (t.title) return JSON.stringify(deLaPagina(t.title, 40));
       try { return t.url ? new URL(t.url).hostname : 'blank'; } catch { return 'blank'; }
     };
     return `${linea} · other tab${otras.length === 1 ? '' : 's'}: ${otras.map(nombre).join(', ')}`;
@@ -2681,8 +2721,25 @@ class AgentBrowser {
     let principal = null;
     let fallaPrincipal = '';
 
+    // Una página de internet que embebe algo de esta PC o de la red de la casa
+    // (un iframe a 127.0.0.1, al router, a la otra PC por Tailscale) NO se lee:
+    // la lectura salta la política de mismo origen (ver arriba), así que la
+    // página conseguía que lo de adentro de un servicio local llegara al modelo
+    // junto con sus instrucciones (auditoría de Gemini, NAV-3). Si la página
+    // de arriba ya es local, lo local que embeba sí se lee.
+    let arribaLocal = true;
+    try { arribaLocal = esLocal(this.wc.mainFrame.url); } catch { /* sin principal: se ve abajo */ }
+
     for (const f of frames) {
       if (!f.medido) continue; // un frame sin caja no se ve ni se toca
+      if (!arribaLocal && f.frame !== this.wc.mainFrame) {
+        let suUrl = '';
+        try { suUrl = f.frame.url || ''; } catch { /* murió */ }
+        if (esLocal(suUrl)) {
+          partes.push({ frame: true, url: suUrl, text: '(not read: a page from the internet embedding an address on this PC or the local network)' });
+          continue;
+        }
+      }
       let r;
       try {
         r = await evalFrame(f.frame, scriptRead(base, f.frame === this.wc.mainFrame));
@@ -3279,4 +3336,4 @@ class AgentBrowser {
   }
 }
 
-module.exports = { AgentBrowser, urlValida, destinoBarra, uaComoChrome, normalizarTecla, TECLAS_VALIDAS, PARTITION, HOME, MAX_TABS, READ_CHAR_BUDGET, READ_MAX_ELEMENTS, EVAL_TECHO_MS };
+module.exports = { AgentBrowser, urlValida, esLocal, deLaPagina, TITULO_MAX, URL_MAX, destinoBarra, uaComoChrome, normalizarTecla, TECLAS_VALIDAS, PARTITION, HOME, MAX_TABS, READ_CHAR_BUDGET, READ_MAX_ELEMENTS, EVAL_TECHO_MS };

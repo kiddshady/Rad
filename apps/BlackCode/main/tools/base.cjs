@@ -33,6 +33,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const sistema = require('./sistema.cjs');
 
 // Escritura atómica: va a un temporal, se fuerza a disco y se renombra encima
 // (el rename es atómico en NTFS), así un corte nunca deja un archivo a medio
@@ -168,7 +169,9 @@ function caminoReal(p) {
     }
   }
 }
-const adentro = (base, ruta) => { const r = path.relative(base, ruta); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+// (el primer tramo es «..», no que empiece con «..»: una carpeta `..algo` adentro
+// de la reservada quedaba afuera; auditoría de Gemini, SYS-5)
+const adentro = (base, ruta) => { const r = path.relative(base, ruta); return r === '' || (r.split(/[\\/]/)[0] !== '..' && !path.isAbsolute(r)); };
 // Lo reservado es la carpeta ENTERA de la app (userData: los documentos, la
 // carpeta `tools` con canvas.db, notes.db, agent.db y el historial del
 // navegador, y `Partitions` con sus cookies), salvo lo que la app deja a la
@@ -209,9 +212,14 @@ const resolverEn = (run, p) => {
   if (esDeRed(p)) throw Object.assign(new Error(DE_RED), { code: 'DE_RED' });
   const abs = path.resolve(cwdDe(run), String(p));
   if (esDeRed(abs)) throw Object.assign(new Error(DE_RED), { code: 'DE_RED' });
+  // Un «:» después de la unidad es un stream de NTFS (`nota.txt:oculto`):
+  // fs_write con append escribía ahí, invisible al listar la carpeta, y la
+  // tarjeta lo anunciaba como archivo nuevo (auditoría de Gemini, SYS-6).
+  if (process.platform === 'win32' && abs.slice(2).includes(':')) throw Object.assign(new Error(CON_STREAM), { code: 'STREAM' });
   if (esDeLaApp(abs)) throw Object.assign(new Error(RESERVADA), { code: 'RESERVADA' });
   return abs;
 };
+const CON_STREAM = 'that path has a ":" after the drive letter (an NTFS alternate data stream): tools only take plain file paths';
 
 function truncateOut(s) {
   if (s.length <= SHELL_MAX_CHARS) return s;
@@ -265,7 +273,7 @@ function boundedSink(maxChars) {
 
 function killTree(child) {
   // taskkill /T baja el árbol entero (un `npm start` deja hijos que sobreviven al shell)
-  try { spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch { /* ya murió */ }
+  try { spawn(sistema.deSistema('taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch { /* ya murió */ }
 }
 
 // resuelve contra el cwd persistente; un cwd explícito inexistente FALLA y uno
@@ -283,6 +291,10 @@ function resolveCwd(run, cwd) {
   // sistema que no nombraba la causa. Y como el cwd persiste, no se arreglaba
   // solo — había que adivinar que estaba envenenado.
   if (!fs.statSync(abs).isDirectory()) throw new Error(`cwd is not a directory: ${abs}`);
+  // La carpeta de la app tampoco sirve de cwd (auditoría de Gemini, SYS-2): un
+  // `cwd` ahí y un `Get-Content agentes.json` leían los datos sin nombrarlos en
+  // el comando, y la alarma de sensibles.cjs no lo veía.
+  if (esDeLaApp(abs)) throw Object.assign(new Error(RESERVADA), { code: 'RESERVADA' });
   if (run) run.cwd = abs;
   persistentCwd = abs; // el turno SIGUIENTE arranca acá: así es como persiste el `cd`
   return abs;

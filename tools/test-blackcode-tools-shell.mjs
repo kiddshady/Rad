@@ -163,7 +163,7 @@ try {
     const run = hacerRun();
     const p = S.execShell(run, { command: 'dir' }, 'cmd_exec');
     await esperar(20);
-    t('cmd_exec lanza cmd.exe', llamadas[0]?.bin, 'cmd.exe');
+    t('cmd_exec lanza el cmd.exe de System32, con ruta entera', llamadas[0]?.bin, path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe'));
     // (entre comillas, que /s saca, y sin el escape de Node: si no, las comillas
     // del comando le llegaban a cmd como \")
     t('con la página de códigos en UTF-8, entre comillas', llamadas[0]?.args, ['/d', '/s', '/c', '"chcp 65001>nul && dir"']);
@@ -514,6 +514,45 @@ try {
     ok_('cmd_exec: una ruta entre comillas llega entera', /^adentro\.txt\r?\n/.test(dir), dir);
     const exe = await sinColgar(shell.runners.cmd_exec(run, { command: `"${process.env.SystemRoot || 'C:\\Windows'}\\System32\\cmd.exe" /c echo dentro` }), 60000, 'exe con comillas');
     ok_('cmd_exec: un .exe entre comillas arranca', /^dentro\r?\n/.test(exe), exe);
+  }
+
+  {
+    // cmd_exec de varias líneas (auditoría de Gemini, SYS-7): cmd /c corría la
+    // primera y tiraba el resto con exit 0. Ahora es un error que dice qué hacer.
+    const run = hacerRun();
+    const varias = await sinColgar(shell.runners.cmd_exec(run, { command: 'echo uno\necho dos' }), 60000, 'cmd de dos líneas');
+    ok_('cmd_exec con dos líneas es un error, no media corrida', /^error: cmd_exec runs a single line/.test(varias), varias);
+    const crlf = await sinColgar(shell.runners.cmd_exec(run, { command: 'echo uno\r\necho dos' }), 60000, 'cmd con CRLF');
+    ok_('…también con CRLF', /^error: cmd_exec runs a single line/.test(crlf), crlf);
+    const unida = await sinColgar(shell.runners.cmd_exec(run, { command: 'echo uno && echo dos' }), 60000, 'cmd con &&');
+    ok_('y unidas con && corren las dos', /^uno\s*\r?\ndos\r?\n/.test(unida), unida);
+    const ps = await sinColgar(shell.runners.shell_exec(run, { command: "Write-Output 'a'\nWrite-Output 'b'" }), 60000, 'pwsh de dos líneas');
+    ok_('shell_exec de dos líneas sigue andando', /^a\r?\nb\r?\n/.test(ps), ps);
+  }
+
+  {
+    // Un cmd.exe plantado en la carpeta de trabajo (auditoría de Gemini, SYS-1,
+    // 9/12/2026): spawn('cmd.exe', …, { cwd }) lo buscaba primero en el cwd y
+    // corría el de la carpeta. El «plantado» es hostname.exe con otro nombre:
+    // si corre él, sale el nombre de la PC en vez de «hola». Claude Code pone
+    // NoDefaultCurrentDirectoryInExePath, que apaga esa búsqueda y escondía el
+    // bug: se saca mientras dura la prueba.
+    const antes = process.env.NoDefaultCurrentDirectoryInExePath;
+    delete process.env.NoDefaultCurrentDirectoryInExePath;
+    const trampa = path.join(HOME, 'plantado');
+    fs.mkdirSync(trampa, { recursive: true });
+    const hostname = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'HOSTNAME.EXE');
+    for (const n of ['cmd.exe', 'powershell.exe', 'taskkill.exe']) fs.copyFileSync(hostname, path.join(trampa, n));
+    try {
+      const run = hacerRun();
+      const txt = await sinColgar(shell.runners.cmd_exec(run, { command: 'echo hola', cwd: trampa }), 60000, 'cmd plantado');
+      ok_('cmd_exec: un cmd.exe plantado en el cwd no corre', /^hola\r?\n/.test(txt), txt);
+      const ps = pwsh.buscar({ PATH: '' }, () => false);
+      ok_('sin pwsh 7, la 5.1 va con su ruta entera de System32', path.isAbsolute(ps.file) && /\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i.test(ps.file), ps.file);
+    } finally {
+      if (antes !== undefined) process.env.NoDefaultCurrentDirectoryInExePath = antes;
+      base.setCwd(HOME);
+    }
   }
 
   if (pwsh.powershell().kind === 'pwsh') {

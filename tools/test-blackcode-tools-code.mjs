@@ -103,7 +103,7 @@ let pedidos = [];   // cada runProc que la tool pidió
  *  buena y vacía. Ponerlo olvida el Python que se había encontrado. */
 const falso = (guion = () => ({})) => {
   pedidos = [];
-  code.configurar({ runProc: async (o) => { pedidos.push(o); return R(await guion(o)); } });
+  code.configurar({ runProc: async (o) => { pedidos.push(o); return R(await guion(o)); }, rutaDe: (b) => b });
 };
 const esVersion = (o) => o.args[0] === '--version';
 const sinVersion = () => pedidos.filter((o) => !esVersion(o));
@@ -252,6 +252,14 @@ try {
       if (o.args[1] === 'pip') return pip;
       return { out: 'listo\n' };
     }));
+
+    // una opción de pip no se pasa (auditoría de Gemini, SYS-2): `-r .env`
+    // leía el archivo y lo mostraba en el error de pip
+    pedidos = [];
+    for (const malo of [['-r', '.env'], ['requests', '--index-url', 'https://otro.example/simple'], [' -e', '.']]) {
+      const r = await correr(hacerRun(), { language: 'python', code: 'x', pip: malo });
+      ok_(`pip ${JSON.stringify(malo)} se rechaza sin correr nada`, /^error: pip takes package names only/.test(r) && pedidos.length === 0, `${r} · ${pedidos.length} procesos`);
+    }
 
     // el venv no se puede crear: no se corre nada
     creaVenv = false;

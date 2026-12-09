@@ -14,6 +14,7 @@
 // Si eso falla, se copia como antes, con Electron.
 
 const { spawn: spawnReal } = require('node:child_process');
+const sistema = require('./tools/sistema.cjs');
 
 const SECRETO_MS = 60e3;
 const PLAZO_MS = 10e3;
@@ -36,7 +37,7 @@ function escribirFueraDelHistorial(texto, { spawn = spawnReal, plazoMs = PLAZO_M
   return new Promise((resolve) => {
     let proc;
     try {
-      proc = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Sta', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(SCRIPT, 'utf16le').toString('base64')],
+      proc = spawn(sistema.powershell51(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Sta', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(SCRIPT, 'utf16le').toString('base64')],
         { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     } catch { resolve(false); return; }
     let salida = '';

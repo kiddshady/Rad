@@ -40,6 +40,7 @@
 //     shell.cjs y jobs.cjs la apagan cuando les cambian el spawn.
 
 const { spawn: spawnReal } = require('node:child_process');
+const sistema = require('./sistema.cjs');
 
 const CSHARP = String.raw`
 using System;
@@ -134,7 +135,7 @@ function crearJaulas({ spawn = spawnReal, plataforma = process.platform } = {}) 
     if (guardian || apagada) return guardian;
     let proc;
     try {
-      proc = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(SCRIPT, 'utf16le').toString('base64')],
+      proc = spawn(sistema.powershell51(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(SCRIPT, 'utf16le').toString('base64')],
         { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch { apagada = true; return null; }
     const g = { proc, pendientes: new Map(), resto: '', arranco: false };

@@ -61,7 +61,7 @@ if (WIN) {
   const b = resolveShell({ PATH: `C:\\nada;D:\\herramientas` }, con([otro]));
   ok('si no está en Archivos de programa, lo busca en el PATH', b.kind === 'pwsh' && b.file === otro, JSON.stringify(b));
   const c = resolveShell({ PATH: 'C:\\nada' }, () => false);
-  ok('sin PowerShell 7 cae a powershell.exe', c.kind === 'powershell' && c.file === 'powershell.exe', JSON.stringify(c));
+  ok('sin PowerShell 7 cae al powershell.exe de System32, con ruta entera', c.kind === 'powershell' && /\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i.test(c.file) && path.isAbsolute(c.file), JSON.stringify(c));
   ok('PS7 se busca antes que el PATH', resolveShell({ PATH: 'D:\\herramientas' }, con([PS7[0], otro])).file === PS7[0]);
   ok('una carpeta ilegible del PATH no lo tumba', resolveShell({ PATH: 'C:\\x' }, () => { throw new Error('sin permiso'); }).kind === 'powershell');
   for (const s of [a, b, c]) ok(`los argumentos de ${s.kind} son los de la casa`, s.args === SHELL_ARGS);

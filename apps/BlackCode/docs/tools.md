@@ -237,7 +237,8 @@ Un navegador de verdad, en un panel, que comparten el usuario y el agente.
 - **Las tools exigen el panel abierto:** si no lo está, se lo piden a la
   interfaz (`browser:open`) y esperan hasta 3 segundos.
 - **Sesión propia** (`persist:nix-browser`), sin preload de la app, con
-  sandbox. http y https (http, solo a direcciones locales o privadas), y los
+  sandbox. http y https (sin esquema escrito va https, salvo a una dirección
+  local o privada, que va por http; un `http://` explícito se respeta), y los
   `.html` del disco (abajo). Permisos negados; descargas del usuario a su
   carpeta Descargas con un toast, y las que dispara una tool del agente
   (mientras corre y 10 s después) canceladas (1.56.0);

@@ -138,6 +138,17 @@ try {
   }
 
   {
+    // El secreto justo en el corte de los 6000 (auditoría de Gemini, NAV-6): se
+    // recortaba antes de tapar y la mitad del secreto quedaba a la vista.
+    for (const antes of [5990, 5995, 5999 - SECRETOS.OPENAI.length + 5]) {
+      banco(() => ({ body: `${'x'.repeat(antes)}${SECRETOS.OPENAI}${'y'.repeat(200)}` }));
+      const out = await http({ url: 'https://api.ejemplo.com/x', headers: { Authorization: 'Bearer {{secret:OPENAI}}' } });
+      const mitad = SECRETOS.OPENAI.slice(0, 6000 - antes);
+      check(!out.includes(mitad + '\n'), `con ${antes} caracteres antes, la mitad del secreto (${mitad}) quedó en el corte: ${corto(out.slice(-200))}`);
+    }
+  }
+
+  {
     // 1.11.3: un eco no devuelve el secreto como lo mandamos sino como lo VIO
     // el servidor. Cada forma tiene que volver tapada igual.
     const v = SECRETOS.RARO;

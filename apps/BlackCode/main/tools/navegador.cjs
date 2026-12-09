@@ -71,7 +71,7 @@ const path = require('node:path');
 
 const { atomicWriteText, atomicWriteTextSync, resolverEn } = require('./base.cjs');
 const { escalaCaptura } = require('./captura.cjs');
-const { AgentBrowser, destinoBarra, urlValida, TECLAS_VALIDAS, READ_CHAR_BUDGET, READ_MAX_ELEMENTS } = require('./browser/agent-browser.cjs'); // la pestaña que miran el usuario y el modelo, la misma
+const { AgentBrowser, destinoBarra, urlValida, deLaPagina, TITULO_MAX, URL_MAX, TECLAS_VALIDAS, READ_CHAR_BUDGET, READ_MAX_ELEMENTS } = require('./browser/agent-browser.cjs'); // la pestaña que miran el usuario y el modelo, la misma
 
 // Lo que allá eran vecinos del archivo grande. Los pone configurar().
 let ventana = () => null;
@@ -511,7 +511,7 @@ async function runBrowserNavigate(run, { url, tab, new_tab: nueva } = {}) {
   // Se devuelve la URL FINAL y no la pedida: entre las dos puede haber
   // redirecciones, un consentimiento de cookies o una pantalla de login, y el
   // modelo que cree que está donde pidió razona sobre una página que no existe.
-  const donde = st.url ? `${st.url}${st.title ? ` — ${st.title}` : ''}` : (u2 || 'a blank tab');
+  const donde = st.url ? `${deLaPagina(st.url, URL_MAX)}${st.title ? ` — ${JSON.stringify(deLaPagina(st.title, TITULO_MAX))}` : ''}` : (u2 || 'a blank tab');
   const out = [`${cambio}${u ? 'Opened' : 'Now on'} ${donde}`];
   const tabs = lineaTabs(st);
   if (tabs) out.push(tabs);
@@ -628,7 +628,7 @@ async function runBrowserRead(run, { page, wait_for: esperar, screenshot } = {})
   const cuerpo = r.partes.find((p) => !p.frame);
   bloques.push('--- page text ---', (cuerpo && cuerpo.text) ? agruparTexto(cuerpo.text) : '(the page has no visible text of its own)');
   for (const p of r.partes.filter((x) => x.frame)) {
-    bloques.push('', `--- embedded frame: ${p.title ? `${p.title} — ` : ''}${p.url} ---`, agruparTexto(p.text));
+    bloques.push('', `--- embedded frame: ${p.title ? `${JSON.stringify(deLaPagina(p.title, TITULO_MAX))} — ` : ''}${deLaPagina(p.url, URL_MAX)} ---`, agruparTexto(p.text));
   }
   const texto = bloques.join('\n');
   // Los refs se agrupan ANTES de partir en páginas: así una tirada de
@@ -641,8 +641,8 @@ async function runBrowserRead(run, { page, wait_for: esperar, screenshot } = {})
   const out = [
     BROWSER_AVISO,
     '',
-    `Page: ${r.title || '(no title)'}`,
-    `URL: ${r.url}`,
+    `Page: ${r.title ? JSON.stringify(deLaPagina(r.title, TITULO_MAX)) : '(no title)'}`,
+    `URL: ${deLaPagina(r.url, URL_MAX)}`,
   ];
   // Las otras pestañas, si las hay: una línea, por título, con la posición que
   // acepta browser_navigate. Va acá y no solo en la migaja del system prompt
@@ -736,7 +736,7 @@ async function runBrowserClick(run, { ref } = {}) {
   // banner de cookies se reporta idéntico a uno que funcionó, y el agente sigue
   // adelante creyendo que abrió el menú.
   if (r.tapado) linea.push(`WARNING: something else was on top at that point${r.quien ? ` (${r.quien})` : ''}, so the click may have hit that instead.`);
-  if (st.url !== antes) linea.push(`The page navigated to ${st.url}`);
+  if (st.url !== antes) linea.push(`The page navigated to ${deLaPagina(st.url, URL_MAX)}`);
   linea.push('Call browser_read to see the current state — the refs from before are stale.');
   return linea.join('\n');
 }
@@ -764,7 +764,7 @@ async function runBrowserType(run, { ref, text, submit } = {}) {
   // del campo, el foco no llegó y lo tecleado no entró en ningún lado. Sin esto
   // el modelo daba por completado un formulario que quedó vacío.
   if (r.tapado) linea.push(`WARNING: something else was on top of that field${r.quien ? ` (${r.quien})` : ''} — the text may not have gone in. Read the page and check the field before continuing.`);
-  if (submit) linea.push(`Pressed Enter. The page is now at ${st.url}`);
+  if (submit) linea.push(`Pressed Enter. The page is now at ${deLaPagina(st.url, URL_MAX)}`);
   linea.push('Call browser_read to see the result.');
   return linea.join('\n');
 }
@@ -855,7 +855,7 @@ async function runBrowserPress(run, { key: tecla, ref } = {}) {
     linea.push(`Pressed ${r.tecla}${sobre}.`);
     if (r.tapado) linea.push(`WARNING: something else was on top of ${ref}${r.quien ? ` (${r.quien})` : ''}.`);
   }
-  if (st.url !== antes) linea.push(`The page navigated to ${st.url}`);
+  if (st.url !== antes) linea.push(`The page navigated to ${deLaPagina(st.url, URL_MAX)}`);
   linea.push('Call browser_read to see the result — the refs from before may be stale.');
   return linea.join('\n');
 }

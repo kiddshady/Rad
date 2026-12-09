@@ -1,5 +1,32 @@
 # Changelog
 
+## BlackCode 1.57.0 (2026-12-09): lo que encontró la auditoría de Gemini
+
+Gemini 4 Neon auditó, en modo solo lectura, las tools de sistema y el
+navegador. Se verificaron sus hallazgos uno por uno y se arreglaron los nueve
+que eran de verdad. Cada uno tiene su test, y cada test falla con el código de antes.
+
+- **Un `cmd.exe` plantado en la carpeta de trabajo ya no corre** (SYS-1). Windows
+  buscaba el programa primero en el cwd: un `cmd.exe`, `powershell.exe` o
+  `taskkill.exe` metido ahí se ejecutaba en lugar del de System32. Ahora van
+  con su ruta entera, y `run_code` busca Python solo en el PATH.
+- **La carpeta de la app ya no sirve de carpeta de trabajo** (SYS-2): ni
+  `cwd` de un comando ni `pip -r` sobre sus archivos. `pip` acepta solo nombres
+  de paquetes, sin opciones, y la alarma de credenciales mira también el `cwd`.
+- **Una carpeta que se llama `..algo` cuenta como de adentro** (SYS-5), y los
+  flujos alternativos de NTFS (`archivo.txt:oculto`) se rechazan (SYS-6).
+- **`cmd_exec` con varias líneas es un error que dice qué hacer** (SYS-7): antes
+  corría la primera y daba exit 0.
+- **El título y la dirección de una página van con tope y en una línea** (NAV-1).
+  Entraban sin límite al prompt en cada turno. El título va entre comillas.
+- **Una página de internet no lee los iframes a esta PC o a la red de la casa**
+  (NAV-3). Una página local sí lee lo local que embeba.
+- **El candado compara el host entero** (`localhost.evil.com` ya no lo tiene) y
+  se reconocen como locales 0.0.0.0, el 100.64/10 de Tailscale y las IPv4
+  escritas como IPv6 (NAV-5).
+- **`http_request` tapa los secretos antes de recortar la respuesta** (NAV-6):
+  uno que caía en el corte de los 6000 caracteres quedaba a medias a la vista.
+
 ## BlackCode 1.56.0 (2026-12-09): el navegador descarga lo que bajás vos
 
 Fran: «el browser de blackcode no tiene para descargar cosas? intenté descargar

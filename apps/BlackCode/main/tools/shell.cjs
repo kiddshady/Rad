@@ -24,6 +24,7 @@
 
 const base = require('./base.cjs');
 const pwsh = require('./pwsh.cjs');
+const sistema = require('./sistema.cjs');
 
 const { resolveCwd, boundedSink, SHELL_MAX_CHARS, SHELL_MAX_TIMEOUT } = base;
 
@@ -54,6 +55,12 @@ function configurar(deps = {}) {
 function execShell(run, { command, cwd, timeout } = {}, kind) {
   const cmd = String(command || '').trim();
   if (!cmd) return Promise.resolve('error: command is required');
+  // cmd /c corta en el primer salto de línea y tira el resto sin decir nada:
+  // `echo uno\necho dos` daba «uno» con exit 0 y el modelo creía que había
+  // corrido todo (auditoría de Gemini, SYS-7). Mejor un error que una mentira.
+  if (kind === 'cmd_exec' && /[\r\n]/.test(cmd)) {
+    return Promise.resolve('error: cmd_exec runs a single line (cmd.exe drops everything after the first line break). Join the commands with && (or &), or use shell_exec for a multi-line script.');
+  }
   let dir;
   try { dir = resolveCwd(run, cwd); } catch (err) { return Promise.resolve(`error: ${err.message}`); }
   run.notify('tool:activity', { reqId: run.reqId, kind, label: cmd });
@@ -66,7 +73,7 @@ function execShell(run, { command, cwd, timeout } = {}, kind) {
     // `git -C "…"` fallaban (charla de Zac, 04/12/2026).
     // shell_exec va en pwsh 7 si está (ver pwsh.cjs).
     const child = kind === 'cmd_exec'
-      ? spawn('cmd.exe', ['/d', '/s', '/c', `"chcp 65001>nul && ${cmd}"`], { cwd: dir, windowsHide: true, windowsVerbatimArguments: true })
+      ? spawn(sistema.deSistema('cmd.exe'), ['/d', '/s', '/c', `"chcp 65001>nul && ${cmd}"`], { cwd: dir, windowsHide: true, windowsVerbatimArguments: true })
       : spawn(pwsh.powershell().file, pwsh.argsDe(cmd), { cwd: dir, windowsHide: true });
     const celda = jaulas?.encerrar(child) ?? null;
 

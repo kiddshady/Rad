@@ -48,6 +48,7 @@
 const { spawn, execFile } = require('node:child_process');
 const { resolveCwd, killTree } = require('./base.cjs');
 const pwsh = require('./pwsh.cjs');
+const sistema = require('./sistema.cjs');
 
 // ── jobs.js ──────────────────────────────────────────────────────────────────
 // NeonCode — procesos de fondo del agente: job_start / job_output / job_kill.
@@ -526,7 +527,7 @@ const FOTO_PS = [
 
 function fotoProcesos() {
   return new Promise((resolve, reject) => {
-    execFile('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', FOTO_PS],
+    execFile(sistema.powershell51(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', FOTO_PS],
       { windowsHide: true, timeout: 8000, maxBuffer: 8 << 20, encoding: 'utf8' }, (err, out) => {
         if (err) return reject(err);
         try {
@@ -545,7 +546,7 @@ function fotoProcesos() {
 function matarPids(pids) {
   const lista = [...new Set(pids.map(Number).filter((p) => Number.isInteger(p) && p > 4))];
   if (!lista.length) return;
-  try { spawn('taskkill', [...lista.flatMap((p) => ['/pid', String(p)]), '/F'], { windowsHide: true }); } catch { /* ya murieron */ }
+  try { spawn(sistema.deSistema('taskkill.exe'), [...lista.flatMap((p) => ['/pid', String(p)]), '/F'], { windowsHide: true }); } catch { /* ya murieron */ }
 }
 
 const agentJobs = new Jobs({ spawn, killTree, foto: fotoProcesos, matar: matarPids, jaulas: require('./jaula.cjs').jaulas });

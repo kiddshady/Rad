@@ -313,6 +313,11 @@ async function runHttpRequest(run, { method = 'GET', url, headers, body, timeout
   } catch (err) {
     return `error: http_request failed while reading the body: ${err?.name === 'AbortError' ? 'aborted' : redact(String(err?.message || err))}`;
   }
+  // Se tapan los secretos ANTES de recortar: un secreto que cruzaba el corte de
+  // los 6000 quedaba partido, y su mitad ya no era reconocible para redact()
+  // (auditoría de Gemini, NAV-6). Lo de abajo vuelve a pasar por redact: no
+  // hace daño, ya no queda nada que tapar.
+  raw = redact(raw);
   const shownBody = raw.length > HTTP_MAX_BODY
     ? `${raw.slice(0, HTTP_MAX_BODY)}\n…[${raw.length - HTTP_MAX_BODY} more chars truncated]${cortado ? AVISO_CORTADO : ''}`
     : raw;
