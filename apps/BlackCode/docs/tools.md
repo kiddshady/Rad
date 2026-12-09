@@ -238,7 +238,9 @@ Un navegador de verdad, en un panel, que comparten el usuario y el agente.
   interfaz (`browser:open`) y esperan hasta 3 segundos.
 - **Sesión propia** (`persist:nix-browser`), sin preload de la app, con
   sandbox. http y https (http, solo a direcciones locales o privadas), y los
-  `.html` del disco (abajo). Permisos negados, descargas canceladas,
+  `.html` del disco (abajo). Permisos negados; descargas del usuario a su
+  carpeta Descargas con un toast, y las que dispara una tool del agente
+  (mientras corre y 10 s después) canceladas (1.56.0);
   `alert`/`confirm`/`prompt` neutralizados (un `alert` congelaba la pestaña).
 - **Las páginas locales** (1.7.0, pedido de Fran: que un agente le muestre en el
   panel una página que armó). Solo `.html`, y solo los abren la barra,

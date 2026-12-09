@@ -142,6 +142,8 @@ const agentBrowser = new AgentBrowser({
   onAtajo: (ev) => broadcast('browser:atajo', ev),
   // El historial (ver historial.cjs): cada página que carga, y su título cuando llega.
   onVisita: (v) => { if (v.soloTitulo) historial.titular(v); else historial.anotar(v); },
+  // Las descargas del usuario (1.56.0): la interfaz las avisa con un toast.
+  onDescarga: (d) => broadcast('browser:descarga', d),
 });
 
 // ---- El historial del browser ----
@@ -217,11 +219,19 @@ function guardarFavoritos() {
 /** Lo que este módulo necesita de afuera (ver la cabecera): `ventana()`,
  *  `carpeta`, `avisar(canal, datos)`, `modeloVe(run)` y `abrirAfuera(url)`.
  *  Lo que no venga, o venga de otro tipo, queda como estaba. */
+// Cómo se muestra una descarga en el Explorador (el botón de su toast).
+let mostrarEnCarpeta = () => {};
+
 function configurar(deps = {}) {
   if (typeof deps.ventana === 'function') ventana = deps.ventana;
   if (typeof deps.avisar === 'function') broadcast = deps.avisar;
   if (typeof deps.modeloVe === 'function') modeloVe = deps.modeloVe;
   if (typeof deps.abrirAfuera === 'function') abrirAfuera = deps.abrirAfuera;
+  // Adónde van las descargas: sin esto, la carpeta Descargas de Windows (ver el
+  // constructor de AgentBrowser). El humo pasa una del taller.
+  if (Number(deps.margenDescargaAgente) > 0) agentBrowser.margenAgente = Number(deps.margenDescargaAgente);
+  if (typeof deps.descargas === 'string' && deps.descargas.trim()) { const d = path.resolve(deps.descargas); agentBrowser.carpetaDescargas = () => d; }
+  if (deps.shell && typeof deps.shell.showItemInFolder === 'function') mostrarEnCarpeta = (p) => deps.shell.showItemInFolder(p);
   if (typeof deps.carpeta === 'string' && deps.carpeta.trim()) {
     volcarPestanas(); // lo pendiente es de la carpeta anterior
     dataDir = path.resolve(deps.carpeta);
@@ -313,10 +323,18 @@ const ipc = {
   // dura lo que dura un modal y quiere entrar en un frame.
   freeze: () => agentBrowser.freeze(),
   // Llevarse la página al navegador de siempre: para lo que este panel no hace
-  // (descargar algo, más de cuatro pestañas, usar las extensiones del usuario).
+  // (más de cuatro pestañas, usar las extensiones del usuario).
   external: () => {
     const u = agentBrowser.state().url;
     if (u) abrirAfuera(u);
+  },
+  // El botón del toast de una descarga. Solo rutas que bajó este navegador en
+  // esta corrida: el renderer no elige qué se muestra del disco.
+  descargaMostrar: (ruta) => {
+    const r = String(ruta || '');
+    if (!agentBrowser.descargadas.has(r)) return { ok: false };
+    mostrarEnCarpeta(r);
+    return { ok: true };
   },
 
   // La estrella alterna: si la página ya está, sale; si no, entra con su título.
@@ -859,12 +877,14 @@ function esperarBrowser(ms) {
 }
 
 const runners = {
-  browser_navigate: (run, a) => runBrowserNavigate(run, a),
+  browser_navigate: (run, a) => agentBrowser.marcarAgente(() => runBrowserNavigate(run, a)),
   browser_read: (run, a) => runBrowserRead(run, a),
-  browser_click: (run, a) => runBrowserClick(run, a),
-  browser_type: (run, a) => runBrowserType(run, a),
-  browser_press: (run, a) => runBrowserPress(run, a),
-  browser_upload: (run, a) => runBrowserUpload(run, a),
+  // Las que actúan van marcadas como del agente: una descarga que arranca por
+  // ellas se cancela (ver _descarga en agent-browser.cjs). browser_read no.
+  browser_click: (run, a) => agentBrowser.marcarAgente(() => runBrowserClick(run, a)),
+  browser_type: (run, a) => agentBrowser.marcarAgente(() => runBrowserType(run, a)),
+  browser_press: (run, a) => agentBrowser.marcarAgente(() => runBrowserPress(run, a)),
+  browser_upload: (run, a) => agentBrowser.marcarAgente(() => runBrowserUpload(run, a)),
 };
 
 // La línea de la pestaña abierta para el system prompt, o '' si no hay nada

@@ -84,6 +84,7 @@
 
 const { WebContentsView, session, clipboard, nativeImage, net } = require('electron');
 const { isIP } = require('node:net');
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath, pathToFileURL } = require('node:url');
@@ -130,6 +131,12 @@ function uaComoChrome(ua) {
 // la tool del modelo recibe un error que lo dice, y un target="_blank" con el
 // cupo lleno se abre donde estás mirando, que es lo que hacía cuando había una.
 const MAX_TABS = 4;
+
+// Cuánto después de una tool del browser una descarga que arranca se toma como
+// del agente (ver _descarga). Un servidor que tarda en contestar el click del
+// agente no tiene que colarse; el costo es que una descarga del usuario dentro
+// de esos segundos también se cancela, y la interfaz lo dice.
+const AGENTE_DESCARGA_MS = 10000;
 
 // La partición. `persist:` es lo que hace que el login sobreviva al cierre de la
 // app — sin eso cada arranque te devuelve deslogueado y la idea se cae sola.
@@ -1792,9 +1799,19 @@ class AgentBrowser {
   // propósito: aquel cuenta dónde está la página, éste avisa que el usuario
   // apretó una tecla que es de la app. Meterlos juntos obligaría a la barra a
   // repintarse por un Ctrl+T.
-  constructor({ onState, onAtajo, onVisita } = {}) {
+  constructor({ onState, onAtajo, onVisita, onDescarga, carpetaDescargas } = {}) {
     this.onState = onState || (() => {});
     this.onAtajo = onAtajo || (() => {});
+    // Las descargas (ver _descarga): `onDescarga` recibe { fase, id, nombre,
+    // ruta? } para la interfaz, y `carpetaDescargas()` dice dónde van.
+    this.onDescarga = onDescarga || (() => {});
+    this.carpetaDescargas = carpetaDescargas || (() => { try { return require('electron').app.getPath('downloads'); } catch { return os.tmpdir(); } });
+    this._agenteEnCurso = 0;
+    this._agenteHasta = 0;
+    this.margenAgente = AGENTE_DESCARGA_MS; // (el humo lo acorta: ver navegador.configurar)
+    this._descargaSeq = 0;
+    this._descargasReservadas = new Set();
+    this.descargadas = new Set();
     // `onVisita` es para el historial (BlackCode 0.18.0; NeonCode no tenía):
     // `{ url, title }` por cada página que carga, y `{ url, title, soloTitulo }`
     // cuando llega su título, que casi siempre es después.
@@ -2027,6 +2044,62 @@ class AgentBrowser {
     try { tab.view.webContents.close(); } catch { /* ya estaba cerrada */ }
   }
 
+  // Corre `fn` (una tool del browser que actúa) marcada como del agente: lo que
+  // se descargue mientras corre, o hasta AGENTE_DESCARGA_MS después, se cancela.
+  async marcarAgente(fn) {
+    this._agenteEnCurso++;
+    try { return await fn(); } finally {
+      this._agenteEnCurso--;
+      this._agenteHasta = Date.now() + this.margenAgente;
+    }
+  }
+
+  get agenteActuando() { return this._agenteEnCurso > 0 || Date.now() < this._agenteHasta; }
+
+  // Una ruta libre en `dir`: «foto.png», y si está, «foto (1).png», «foto (2).png»…
+  // Cuenta también las reservadas por descargas que todavía no terminaron.
+  _rutaLibre(dir, nombre) {
+    const limpio = String(nombre || 'download').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || 'download';
+    const ext = path.extname(limpio);
+    const base = limpio.slice(0, limpio.length - ext.length) || 'download';
+    for (let i = 0; i < 10000; i++) {
+      const p = path.join(dir, i ? `${base} (${i})${ext}` : limpio);
+      if (!this._descargasReservadas.has(p.toLowerCase()) && !fs.existsSync(p)) return p;
+    }
+    return path.join(dir, `${base} (${Date.now()})${ext}`);
+  }
+
+  _descarga(e, item) {
+    const id = ++this._descargaSeq;
+    const nombre = (() => { try { return item.getFilename(); } catch { return 'download'; } })();
+    if (this.agenteActuando) {
+      e.preventDefault();
+      this.onDescarga({ fase: 'del-agente', id, nombre });
+      return;
+    }
+    let dir;
+    try { dir = this.carpetaDescargas(); fs.mkdirSync(dir, { recursive: true }); } catch {
+      e.preventDefault();
+      this.onDescarga({ fase: 'fallo', id, nombre });
+      return;
+    }
+    const ruta = this._rutaLibre(dir, nombre);
+    const clave = ruta.toLowerCase();
+    this._descargasReservadas.add(clave);
+    item.setSavePath(ruta);
+    const final = path.basename(ruta);
+    this.onDescarga({ fase: 'empieza', id, nombre: final });
+    item.once('done', (_ev, estado) => {
+      this._descargasReservadas.delete(clave);
+      if (estado === 'completed') {
+        this.descargadas.add(ruta);
+        this.onDescarga({ fase: 'lista', id, nombre: final, ruta });
+      } else {
+        this.onDescarga({ fase: estado === 'cancelled' ? 'cancelada' : 'fallo', id, nombre: final });
+      }
+    });
+  }
+
   // La sesión de la pestaña. Todo lo de acá es "que no pase sin que alguien lo
   // haya pedido": son las cosas que un sitio puede pedir solo, sin que el
   // usuario ni el agente hagan nada.
@@ -2068,12 +2141,17 @@ class AgentBrowser {
     // Ningún dispositivo, ni aunque el sitio insista.
     ses.setDevicePermissionHandler(() => false);
 
-    // Las descargas se cancelan. No es una limitación técnica: es que un archivo
-    // que aterriza en Descargas sin que nadie lo haya decidido es justo lo que
-    // no queremos de un agente que clickea, y el usuario que quiera bajar algo
-    // de verdad tiene su navegador de siempre a un click (el botón de abrir
-    // afuera). Si alguna vez se habilita, va con tarjeta de permiso.
-    ses.on('will-download', (e) => e.preventDefault());
+    // Las descargas (BlackCode 1.56.0, decidido por Fran el 09/12/2026: «las
+    // tuyas sí» y «directo a Descargas»). Lo que baja el USUARIO va solo a su
+    // carpeta de descargas, con un nombre que no pisa nada, y la interfaz avisa
+    // con un toast. Lo que dispara una acción del AGENTE se sigue cancelando:
+    // un archivo que aterriza en Descargas sin que nadie lo haya decidido es lo
+    // que no queremos de un agente que clickea. Chromium no le cuenta a Electron
+    // si hubo un gesto de verdad detrás, así que «del agente» es «mientras corre
+    // una tool del browser o hasta AGENTE_DESCARGA_MS después» (ver
+    // marcarAgente): una descarga que tarda en arrancar tras su click también
+    // cae del lado del agente.
+    ses.on('will-download', (e, item) => this._descarga(e, item));
 
     // Se presenta como el Chrome que es por dentro. El UA de fábrica dice
     // "Electron/44…" y "neoncode/1.x", y con eso el login de Google corta ("este

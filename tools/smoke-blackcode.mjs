@@ -34,6 +34,8 @@ const PAGINAS = {
     + '<input id="campo" aria-label="Your name" placeholder="Your name"> '
     + '<button id="b" onclick="document.getElementById(\'estado\').textContent=\'clicked: \'+document.getElementById(\'campo\').value">Greet</button>'
     + '<p><a href="/second">Second page</a></p></body></html>',
+  // (no es HTML: se baja. Las descargas del navegador, 1.56.0)
+  '/file.txt': { tipo: 'text/plain; charset=utf-8', disposicion: 'attachment; filename="smoke-file.txt"', cuerpo: 'downloaded by the smoke\n' },
   '/second': '<!doctype html><html><head><meta charset="utf-8"><title>Second page</title></head><body style="background:#fff;font:16px sans-serif;padding:24px"><h1>Second page</h1><p>You are on the second page.</p></body></html>',
 };
 // Un ElevenLabs de mentira, en /eleven: la voz de la nube de las respuestas
@@ -115,6 +117,7 @@ const servidor = http.createServer((req, res) => {
   const rutaFish = /^\/fish(\/.*)$/.exec(new URL(req.url ?? '/', 'http://x').pathname)?.[1];
   if (rutaFish) { fishaudio(req, res, rutaFish).catch(() => { try { res.writeHead(500); res.end(); } catch { /* ya se fue */ } }); return; }
   const html = PAGINAS[new URL(req.url ?? '/', 'http://x').pathname];
+  if (html && typeof html === 'object') { res.writeHead(200, { 'content-type': html.tipo, 'content-disposition': html.disposicion }); res.end(html.cuerpo); return; }
   res.writeHead(html ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
   res.end(html ?? 'not found');
 });
@@ -211,6 +214,9 @@ function run(pass, data) {
     // 9, para que el guion la vea vencer sin esperar de más. Solo vale con el
     // taller: ver plazoTarjeta en apps/BlackCode/main/chat.cjs)
     BLACKCODE_PLAZO_TARJETA_MS: '9000',
+    // (una descarga dentro de los 10 s después de una tool del navegador se toma
+    // como del agente; en el humo, 1,5 s. Solo vale con el taller)
+    BLACKCODE_MARGEN_DESCARGA_MS: '1500',
   };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.RAD_SKIN;
@@ -281,6 +287,15 @@ function checkDisk(data, report) {
   if (leer('x.txt') !== null) failures.push('una llamada con argumentos incompletos escribió un archivo');
   // os_open, en el humo, anota lo que habría abierto en vez de abrirlo.
   if (!/^open .*note\.txt$/m.test(leer('.opened.log') ?? '')) failures.push(`os_open no pidió abrir note.txt: ${JSON.stringify(leer('.opened.log'))}`);
+  // las descargas del navegador (1.56.0): la del usuario quedó en el taller con
+  // su contenido y el toast pidió mostrarla; la del agente no bajó (una por pasada)
+  {
+    const dir = path.join(taller, 'downloads');
+    const bajadas = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+    if (!bajadas.length || bajadas.some((f) => !/^smoke-file( \(\d+\))?\.txt$/.test(f)) || bajadas.length > 2) failures.push(`descargas: en el taller quedaron ${JSON.stringify(bajadas)}`);
+    else if (leer(path.join('downloads', 'smoke-file.txt')) !== 'downloaded by the smoke\n') failures.push(`descargas: smoke-file.txt quedó como ${JSON.stringify(leer(path.join('downloads', 'smoke-file.txt')))}`);
+    if (!/^reveal .*downloads[\\/]smoke-file( \(\d+\))?\.txt$/m.test(leer('.opened.log') ?? '')) failures.push(`descargas: «Show in folder» no pidió mostrar el archivo: ${JSON.stringify(leer('.opened.log'))}`);
+  }
   if (!fs.existsSync(path.join(taller, 'agent.db'))) failures.push('la base propia del agente no quedó en el disco');
   // el canvas: su base, y el archivo que exportó el guion
   if (!fs.existsSync(path.join(taller, 'canvas.db'))) failures.push('la base de los canvas no quedó en el disco');

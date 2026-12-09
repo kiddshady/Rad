@@ -583,6 +583,11 @@ function wire(rad, { llave, enlace = null }) {
       ...paraLaBusqueda,
       ...paraLosSubagentes, ...paraLaMemoria, ...paraLasImagenes, ...paraMcp, ...paraLasTareas, ...paraLosAgentes,
       abrirAfuera: (u) => anotar(`url ${u}`),
+      // las descargas del navegador, al taller y no a las Descargas de nadie
+      descargas: path.join(taller, 'downloads'),
+      // (y el margen en que una descarga se toma como del agente, 10 s, el humo
+      // lo acorta para no esperarlo de verdad; fuera del humo, nunca)
+      margenDescargaAgente: Number(process.env.BLACKCODE_MARGEN_DESCARGA_MS) || null,
       trash: (ruta) => fs.promises.rename(ruta, path.join(taller, '.trash', `${Date.now()}-${path.basename(ruta)}`)),
       // y no miran la pantalla de nadie: capturan una de mentira
       ...simulado.pantallaDeMentira(),
@@ -759,7 +764,7 @@ function wire(rad, { llave, enlace = null }) {
       attach: 'attach', bounds: 'bounds', panel: 'panel', visible: 'visible', state: 'state', navigate: 'navigate',
       'tab-new': 'tabNew', 'tab-go': 'tabGo', 'tab-close': 'tabClose',
       back: 'back', forward: 'forward', reload: 'reload', stop: 'stop',
-      capture: 'capture', freeze: 'freeze', external: 'external',
+      capture: 'capture', freeze: 'freeze', external: 'external', 'download-show': 'descargaMostrar',
       'fav-list': 'favList', 'fav-toggle': 'favToggle', 'fav-remove': 'favRemove', 'fav-rename': 'favRename', 'fav-open': 'favOpen',
       'hist-list': 'histList', 'hist-remove': 'histRemove', 'hist-clear': 'histClear', 'hist-open': 'histOpen',
     };

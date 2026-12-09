@@ -683,6 +683,30 @@ export function montarNavegador({ escena, turnos, router }) {
   document.addEventListener('keydown', (e) => { if (esAtajo(e) && enChat) { e.preventDefault(); if (abierto()) cerrar(); else abrir(); } });
   window.rad.on('browser:atajo', (e) => { if (e && esAtajo(e)) cerrar(); });
   window.rad.on('browser:state', pintar);
+  // Las descargas (1.56.0): las del usuario van solas a Descargas y se avisan
+  // acá; las que dispara el agente se cancelan, y también se avisa.
+  {
+    const lentas = new Map(); // id → timer del aviso de «bajando»
+    window.rad.on('browser:descarga', (d) => {
+      if (!d) return;
+      const nombre = d.nombre || 'the file';
+      if (d.fase === 'empieza') {
+        // Una foto baja en un instante: el aviso de que está bajando solo
+        // aparece si tarda.
+        lentas.set(d.id, setTimeout(() => { lentas.delete(d.id); toast({ text: `Downloading ${nombre}…` }); }, 1500));
+        return;
+      }
+      clearTimeout(lentas.get(d.id));
+      lentas.delete(d.id);
+      if (d.fase === 'lista') {
+        toast({ text: `${nombre} saved to Downloads`, kind: 'success', duration: 7000, action: { label: 'Show in folder', onClick: () => pedir('browser:download-show', d.ruta) } });
+      } else if (d.fase === 'del-agente') {
+        toast({ text: `A download the agent started was blocked (${nombre})`, kind: 'warning' });
+      } else if (d.fase === 'fallo') {
+        toast({ text: `${nombre} could not be downloaded`, kind: 'danger' });
+      }
+    });
+  }
   // Una tool del navegador lo necesita abierto: lo abre el agente.
   window.rad.on('browser:open', () => { abrir({ agente: true }); });
 

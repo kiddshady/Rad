@@ -74,7 +74,7 @@ function sincronizarMcp() {
  *   imagenes           { getKey(), ajustes(), deMentira }: la llave de Venice, lo
  *                      elegido en Settings y si es el humo (generate_image)
  */
-function iniciar({ carpeta = null, trash = null, shell = null, capturador = null, pantallas = null, titulosDeChats = null, avisar = null, ventana = null, modeloVe = null, abrirAfuera = null, alProducir = null, getKey = null, getSecret = null, webSearch = null, subagentes = null, memoria: memoriaApp = null, chats: chatsApp = null, skills: skillsApp = null, imagenes: imagenesApp = null, mcp: mcpDeLaApp = null, tareas: tareasApp = null, otrosAgentes = null, ojos = null, reservada = null, permitidas = [] } = {}) {
+function iniciar({ carpeta = null, trash = null, shell = null, capturador = null, pantallas = null, titulosDeChats = null, avisar = null, ventana = null, modeloVe = null, abrirAfuera = null, alProducir = null, getKey = null, getSecret = null, webSearch = null, subagentes = null, memoria: memoriaApp = null, chats: chatsApp = null, skills: skillsApp = null, imagenes: imagenesApp = null, mcp: mcpDeLaApp = null, tareas: tareasApp = null, otrosAgentes = null, ojos = null, reservada = null, permitidas = [], descargas = null, margenDescargaAgente = null } = {}) {
   // (la carpeta de la app: ninguna tool que toma una ruta entra ahí, salvo a lo
   // que es para el agente: las imágenes que generó y el taller de run_code; ver base.cjs)
   base.setReservada(reservada, { permitidas: [...permitidas, ...(carpeta ? [path.join(carpeta, 'images'), path.join(carpeta, 'code-workspace')] : [])] });
@@ -96,6 +96,9 @@ function iniciar({ carpeta = null, trash = null, shell = null, capturador = null
     ...(avisar ? { avisar } : {}),
     ...(modeloVe ? { modeloVe } : {}),
     ...(abrirAfuera ? { abrirAfuera } : {}),
+    ...(descargas ? { descargas } : {}),
+    ...(margenDescargaAgente ? { margenDescargaAgente } : {}),
+    ...(shell ? { shell } : {}),
   });
   notas.configurar({
     ...(carpeta ? { dbPath: () => path.join(carpeta, 'notes.db') } : {}),

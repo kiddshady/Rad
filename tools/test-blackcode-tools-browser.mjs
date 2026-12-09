@@ -396,11 +396,40 @@ try {
   t('el check de permisos también', ses.permCheck(), false);
   t('ningún dispositivo', ses.permDev(), false);
 
-  // Un archivo que aterriza en Descargas sin que nadie lo haya decidido es lo que
-  // no queremos de un agente que clickea.
-  let frenada = false;
-  (ses.handlers['will-download'] || []).forEach((fn) => fn({ preventDefault: () => { frenada = true; } }));
-  ok('las descargas se cancelan', frenada);
+  // Las descargas (1.56.0): las del usuario van a Descargas con nombre libre;
+  // las que dispara una tool del agente se cancelan, también un rato después.
+  {
+    const dirDesc = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-desc-'));
+    fs.writeFileSync(path.join(dirDesc, 'foto.png'), 'ya estaba');
+    const avisos = [];
+    br.onDescarga = (d) => avisos.push(d);
+    br.carpetaDescargas = () => dirDesc;
+    const item = (nombre) => ({ savePath: '', oidos: {}, getFilename: () => nombre, setSavePath(p) { this.savePath = p; }, once(ev, fn) { this.oidos[ev] = fn; } });
+    const disparar = (it) => { let frenada = false; (ses.handlers['will-download'] || []).forEach((fn) => fn({ preventDefault: () => { frenada = true; } }, it)); return frenada; };
+
+    const it1 = item('foto.png');
+    ok('la descarga del usuario no se cancela', !disparar(it1));
+    t('…va a la carpeta sin pisar la que estaba', it1.savePath, path.join(dirDesc, 'foto (1).png'));
+    const it2 = item('foto.png');
+    disparar(it2);
+    t('…y otra en curso con el mismo nombre toma el siguiente', it2.savePath, path.join(dirDesc, 'foto (2).png'));
+    it1.oidos.done?.({}, 'completed');
+    ok('…al terminar avisa con la ruta', avisos.some((a) => a.fase === 'lista' && a.ruta === it1.savePath), JSON.stringify(avisos));
+    ok('…y queda entre las que se pueden mostrar', br.descargadas.has(it1.savePath));
+    it2.oidos.done?.({}, 'interrupted');
+    ok('una que se corta avisa el fallo', avisos.some((a) => a.fase === 'fallo' && a.nombre === 'foto (2).png'), JSON.stringify(avisos));
+    t('un nombre con caracteres raros se limpia', (() => { const it = item('a:b?.txt'); disparar(it); return path.basename(it.savePath); })(), 'a_b_.txt');
+
+    let dentro = null;
+    await br.marcarAgente(async () => { dentro = disparar(item('agente.zip')); });
+    ok('la que dispara una tool del agente se cancela', dentro === true);
+    ok('…también la que llega justo después', disparar(item('tarde.zip')) === true);
+    t('…y las dos se avisan', avisos.filter((a) => a.fase === 'del-agente').length, 2);
+    br._agenteHasta = 0;
+    ok('pasado el margen, la del usuario vuelve a bajar', disparar(item('otra.txt')) === false);
+    br.onDescarga = () => {};
+    fs.rmSync(dirDesc, { recursive: true, force: true });
+  }
   // Se presenta como Chrome: sin Electron ni el token de la app, y con la versión
   // recortada como la manda Chrome (la entera la bloquea Cloudflare).
   ok('el UA no dice Electron ni BlackCode', !/Electron|blackcode/i.test(ses.ua || ''), ses.ua);
@@ -882,7 +911,7 @@ try {
     ['browser_navigate', 'browser_read', 'browser_click', 'browser_type', 'browser_press', 'browser_upload']);
   t('ipc tiene una función por canal', Object.keys(N.ipc),
     ['attach', 'bounds', 'panel', 'visible', 'state', 'navigate', 'tabNew', 'tabGo', 'tabClose', 'back', 'forward', 'reload', 'stop',
-      'capture', 'freeze', 'external', 'favList', 'favToggle', 'favRemove', 'favRename', 'favOpen',
+      'capture', 'freeze', 'external', 'descargaMostrar', 'favList', 'favToggle', 'favRemove', 'favRename', 'favOpen',
       // el historial (0.18.0): los cuatro canales de su ventana
       'histList', 'histRemove', 'histClear', 'histOpen']);
   ok('  y todas son funciones', Object.values(N.ipc).every((f) => typeof f === 'function'));
@@ -1581,7 +1610,9 @@ try {
     // los args se tiraban en la tabla y page, wait_for y screenshot no llegaban.
     ['browser_navigate', 'browser_read', 'browser_click', 'browser_type', 'browser_press', 'browser_upload'].forEach((n) => {
       const linea = (tabla.split('\n').find((l) => l.trim().startsWith(`${n}:`)) || '').trim();
-      ok(`${n} le pasa los args a su runner`, /^\w+: \(run, a\) => run\w+\(run, a\),$/.test(linea), linea);
+      // (desde la 1.56.0 las que actúan van envueltas en marcarAgente, por las descargas)
+      ok(`${n} le pasa los args a su runner`, /^\w+: \(run, a\) => (agentBrowser\.marcarAgente\(\(\) => )?run\w+\(run, a\)\)?,$/.test(linea), linea);
+      ok(`${n} ${n === 'browser_read' ? 'no ' : ''}va marcada como del agente`, linea.includes('marcarAgente') === (n !== 'browser_read'), linea);
     });
 
     const runNav = grab(/async function runBrowserNavigate\([\s\S]*?\n\}/, 'runBrowserNavigate');

@@ -1,5 +1,20 @@
 # Changelog
 
+## BlackCode 1.56.0 (2026-12-09): el navegador descarga lo que bajás vos
+
+Fran: «el browser de blackcode no tiene para descargar cosas? intenté descargar
+unas fotos pero no me deja» (unas generaciones de Venice Studio). Las
+descargas se cancelaban todas, a propósito, desde NeonCode. Eligió «las tuyas
+sí» y «directo a Descargas».
+
+- **Lo que baja el usuario va solo a su carpeta Descargas**, con un nombre que
+  no pisa nada («foto (1).png»), y un toast avisa con «Show in folder». Si
+  tarda más de un segundo y medio, otro toast dice que está bajando.
+- **Lo que dispara una tool del agente se sigue cancelando**, mientras corre y
+  hasta 10 s después, y un toast avisa que se bloqueó. Chromium no le dice a
+  Electron si hubo un clic de verdad detrás: por eso el margen.
+- «Show in folder» solo muestra lo que bajó el navegador en esta corrida.
+
 ## BlackCode 1.55.0 (2026-12-08): el browser ocupa toda la hoja, y tocar un chat lo cierra
 
 Fran: «que pueda estirarse el mismo largo que la terminal, o sea ocupando todo»,

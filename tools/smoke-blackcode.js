@@ -2295,6 +2295,25 @@ else {
     await until(() => nav.hasAttribute('data-abierto') && !lienzoP.hasAttribute('data-abierto'), 3000);
     await sleep(dur('fast') + dur('base') + 120);
     if (escena.getAttribute('data-panel') !== 'browser' || chatView.querySelector('.dm-canvas').hasAttribute('data-abierto')) fail('navegador: abrir el navegador no cerró el canvas (panel: ' + escena.getAttribute('data-panel') + ')');
+    // Las descargas (1.56.0): la que dispara una tool del agente se cancela y
+    // se avisa; la del usuario (la barra) baja a Descargas —en el humo, al
+    // taller— con su toast, y «Show in folder» la pide mostrar (lo mira el disco).
+    {
+      const toasts = () => [...document.querySelectorAll('.rad-toast')].map((t) => t.textContent).join(' | ');
+      const toastCon = (re) => [...document.querySelectorAll('.rad-toast')].find((t) => re.test(t.textContent));
+      await corre({ name: 'browser_navigate', args: { url: SMOKE_URL + 'file.txt' } });
+      await until(() => toastCon(/agent started was blocked/), 4000);
+      if (!toastCon(/agent started was blocked \(smoke-file\.txt\)/)) fail('descargas: la del agente no avisó que se bloqueó (' + toasts() + ')');
+      if (toastCon(/saved to Downloads/)) fail('descargas: la del agente se guardó (' + toasts() + ')');
+      await sleep(1800); // (pasa el margen del agente: en el humo, 1,5 s)
+      await window.rad.invoke('browser:navigate', SMOKE_URL + 'file.txt');
+      await until(() => toastCon(/saved to Downloads/), 5000);
+      const t = toastCon(/saved to Downloads/);
+      if (!t || !/^smoke-file( \(\d+\))?\.txt saved to Downloads/.test(t.textContent)) fail('descargas: la del usuario no avisó que se guardó (' + toasts() + ')');
+      else if (!t.querySelector('.rad-toast-action')) fail('descargas: el toast no trae «Show in folder»');
+      else { t.querySelector('.rad-toast-action').click(); data.descargas = 'la del agente se canceló y la del usuario bajó al taller con su toast'; }
+      if ((await window.rad.invoke('browser:download-show', 'C:\\Windows\\notepad.exe'))?.ok !== false) fail('descargas: «Show in folder» acepta una ruta que no bajó el navegador');
+    }
     enIngles('con el navegador abierto');
     botonNav.click();
     await until(() => !escena.hasAttribute('data-panel'), 3000);
