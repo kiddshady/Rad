@@ -213,6 +213,47 @@ const estados = () => enviados.map((e) => e.state);
   ok('sin clave en la app: no instala', u.install() === false && u.instaladas === 0);
 }
 
+// ===== 4. La clave privada, cifrada con la contraseña de Fran (clave-release.mjs) =====
+{
+  const CR = await import('./clave-release.mjs');
+  const PASS = 'una contraseña de prueba';
+  const liviano = { nombre: 'scrypt', N: 2 ** 12, r: 8, p: 1 }; // rápido para el resto
+  const texto = CR.cifrar(priv, PASS); // con los parámetros de verdad, una vez
+  const j = JSON.parse(texto);
+  ok('el .radkey usa scrypt fuerte', j.kdf.nombre === 'scrypt' && j.kdf.N >= 2 ** 17 && j.cifrado === 'aes-256-gcm', JSON.stringify(j.kdf));
+  const der = priv.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+  ok('el .radkey no trae la privada en claro', !texto.includes(der) && !texto.includes('PRIVATE KEY'));
+  ok('el .radkey dice su pública sin la contraseña', CR.publicaDelArchivo(texto) === PUB);
+  const vuelta = CR.descifrar(texto, PASS);
+  ok('con la contraseña: es la misma clave y firma', firma.publicaDe(vuelta) === PUB
+    && firma.comprobar({ sha512: 'h', info: { version: '1.0.1', radSignature: firma.firmar(vuelta, { appId: APP, version: '1.0.1', sha512: 'h' }) }, appId: APP, publicKey: PUB }).ok);
+
+  const liv = CR.cifrar(priv, PASS, liviano);
+  const tira = (fn) => { try { fn(); return null; } catch (err) { return err.message; } };
+  ok('contraseña mala: no abre', /incorrecta/.test(tira(() => CR.descifrar(liv, PASS + 'x')) || ''));
+  ok('sin contraseña: no abre', /incorrecta/.test(tira(() => CR.descifrar(liv, '')) || ''));
+  const tocado = JSON.parse(liv);
+  tocado.publica = firma.publicaDe(otra); // hacerlo pasar por otra clave
+  ok('pública cambiada en el archivo: no abre', tira(() => CR.descifrar(JSON.stringify(tocado), PASS)) != null);
+  const datosTocados = JSON.parse(liv);
+  const b = Buffer.from(datosTocados.datos, 'base64'); b[3] ^= 1; datosTocados.datos = b.toString('base64');
+  ok('datos cambiados: no abre', tira(() => CR.descifrar(JSON.stringify(datosTocados), PASS)) != null);
+  ok('un PEM suelto no se toma como .radkey', /no es un \.radkey/.test(tira(() => CR.descifrar(priv.export({ format: 'pem', type: 'pkcs8' }), PASS)) || ''));
+  ok('contraseña corta: no cifra', /al menos/.test(tira(() => CR.cifrar(priv, 'corta')) || ''));
+  ok('otra cosa que ed25519: no cifra', tira(() => CR.cifrar(crypto.generateKeyPairSync('x25519').privateKey, PASS)) != null);
+
+  // abrir(): la ruta y la contraseña, como las usa release.mjs.
+  const ruta = path.join(tmp, 'prueba.radkey');
+  fs.writeFileSync(ruta, liv);
+  const antes = process.env.RAD_RELEASE_KEY_PASS;
+  process.env.RAD_RELEASE_KEY_PASS = PASS;
+  ok('abrir con la contraseña del entorno', firma.publicaDe(await CR.abrir(ruta)) === PUB);
+  process.env.RAD_RELEASE_KEY_PASS = 'otra contraseña cualquiera';
+  ok('abrir con otra contraseña: no', /incorrecta/.test(await CR.abrir(ruta).then(() => '', (e) => e.message)));
+  ok('abrir sin ruta: lo dice', /RAD_RELEASE_KEY/.test(await CR.abrir(null).then(() => '', (e) => e.message)));
+  if (antes === undefined) delete process.env.RAD_RELEASE_KEY_PASS; else process.env.RAD_RELEASE_KEY_PASS = antes;
+}
+
 Module._load = cargarOriginal;
 fs.rmSync(tmp, { recursive: true, force: true });
 if (failures.length) {

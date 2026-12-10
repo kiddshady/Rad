@@ -19,7 +19,8 @@
 // (vX.Y.Z), así que dos apps no pueden compartir uno.
 //
 // La clave privada no vive en el repo (es público): RAD_RELEASE_KEY dice dónde
-// está el .pem, y RAD_RELEASE_KEY_PASS su contraseña si la tiene. La crea
+// está el .radkey, cifrado con una contraseña que se pide acá, en la terminal y
+// sin eco (decisión de Fran, 10/12/2026: el release lo corre él). La crea
 // tools/release-key.mjs. Nunca se imprime.
 
 import fs from 'node:fs';
@@ -28,6 +29,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { abrir } from './clave-release.mjs';
 
 const require = createRequire(import.meta.url);
 const firma = require('../packages/core/main/firma.cjs');
@@ -63,23 +65,14 @@ if (!fs.readFileSync(mainFile, 'utf8').includes(`'${appId}'`)) {
 }
 
 // La clave, antes de compilar nada.
-function cargarClave() {
+async function cargarClave() {
   if (!CLAVE_PUBLICA) throw new Error('el núcleo no trae clave pública (packages/core/main/clave-actualizaciones.cjs): crearla con node tools/release-key.mjs');
-  const ruta = process.env.RAD_RELEASE_KEY;
-  if (!ruta) throw new Error('falta RAD_RELEASE_KEY: la ruta al .pem de la clave privada de los releases');
-  if (!fs.existsSync(ruta)) throw new Error(`RAD_RELEASE_KEY apunta a un archivo que no está`);
-  let privada;
-  try {
-    privada = crypto.createPrivateKey({ key: fs.readFileSync(ruta), passphrase: process.env.RAD_RELEASE_KEY_PASS || undefined });
-  } catch {
-    throw new Error('no se pudo abrir la clave privada (¿falta o está mal RAD_RELEASE_KEY_PASS?)');
-  }
-  if (privada.asymmetricKeyType !== 'ed25519') throw new Error('la clave privada no es ed25519');
+  const privada = await abrir(process.env.RAD_RELEASE_KEY);
   if (firma.publicaDe(privada) !== CLAVE_PUBLICA) throw new Error('la clave privada no es la pareja de la pública que trae el núcleo');
   return privada;
 }
 let privada;
-try { privada = cargarClave(); } catch (err) {
+try { privada = await cargarClave(); } catch (err) {
   console.error(`firma: ${err.message}`);
   process.exit(1);
 }

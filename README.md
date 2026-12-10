@@ -536,7 +536,8 @@ GH_TOKEN=$(gh auth token) node tools/release.mjs apps/BlackCode --title "lo nuev
 
 `release.mjs` compila local, verifica el trío (`latest.yml`, `.exe`,
 `.blockmap`), **firma el instalador** con la clave de los releases
-(`RAD_RELEASE_KEY`, la ruta al `.pem`, y `RAD_RELEASE_KEY_PASS` si está cifrada),
+(`RAD_RELEASE_KEY`, la ruta al `.radkey` cifrado; la contraseña la pide en la
+terminal y la tipea Fran, así que el release lo corre él),
 crea el release con `gh` y lo vuelve a verificar, firma incluida, bajándolo de
 GitHub. Desde el núcleo 0.30.0 una app no instala nada sin una firma válida de
 esa clave: ver `packages/core/docs/firma-actualizaciones.md` (qué se firma, cómo

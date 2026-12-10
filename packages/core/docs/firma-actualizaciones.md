@@ -43,30 +43,40 @@ Lo prueba `tools/test-core-firma.mjs` (en `npm test`) con claves de usar y
 tirar: instalador alterado, sin firma, firmado con otra clave, de otra app,
 reetiquetado con otra versión, y la caché cambiada después de verificar.
 
-## Crear la clave (lo decide Fran)
+## Crear la clave
 
 ```
-node tools/release-key.mjs --out "<ruta fuera del repo>\rad-release.pem"
+node tools/release-key.mjs --out "<ruta fuera del repo>\rad-release.radkey"
 ```
 
-Con `RAD_RELEASE_KEY_PASS` en el entorno, la privada sale cifrada con esa
-contraseña. La pública queda escrita en `clave-actualizaciones.cjs`, que se
-commitea con una subida del núcleo. `release-key.mjs` no pisa un `.pem` que ya
-existe, no escribe adentro del repo, y no cambia una clave pública que ya está
-sin `--reemplazar`.
+**Lo corre Fran en su terminal** (decisión del 10/12/2026: la clave va cifrada
+y la contraseña la tipea él). Pide la contraseña dos veces, sin mostrarla, de 12
+caracteres o más. La privada queda en un `.radkey` cifrado
+(`tools/clave-release.mjs`): scrypt con N = 2^17, unos 0,3 s y 128 MB por
+intento, así que probar contraseñas contra una copia robada sale caro, más
+AES-256-GCM. El cifrado PEM de Node usa PBKDF2 con 2048 vueltas, que es
+demasiado barato. La pública queda escrita en `clave-actualizaciones.cjs`, que
+se commitea con una subida del núcleo. `release-key.mjs` no pisa una clave que
+ya existe, no escribe adentro del repo y no cambia una pública que ya está sin
+`--reemplazar`.
 
-Dónde guardarla define de qué protege:
+Para publicar, `RAD_RELEASE_KEY` apunta al `.radkey` y `release.mjs` pide la
+contraseña en la terminal. Sin terminal se niega, así que **un agente no puede
+publicar solo**, y tampoco firmar aunque lea el archivo. Publicar pasa a
+necesitar a Fran: el agente prepara la versión y Fran corre `release.mjs`.
+`RAD_RELEASE_KEY_PASS` existe para los tests; ponerla en el entorno
+de la PC tira abajo esta protección.
 
-- **En la UCX, sin contraseña** (o con la contraseña en una variable de
-  entorno): protege del caso principal de la auditoría, un token de GitHub
-  robado o la cuenta tomada desde afuera. No protege de un agente con shell en
-  la UCX, que puede leer la clave igual que lee el token. Se sigue pudiendo
-  publicar sin que Fran esté.
-- **Cifrada, con una contraseña que tipea Fran en cada release**, o en un
-  pendrive que se conecta solo para publicar: protege también de un agente con
-  shell. Publicar pasa a necesitar a Fran.
+Lo que esto cubre, según dónde quede la clave:
 
-Hay que guardar una copia de la privada en otro lado. **Si se pierde, las apps
+- Un token de GitHub robado o la cuenta tomada desde afuera: sin la clave y su
+  contraseña no hay release que una app instale.
+- Un agente con shell en la UCX: lee el `.radkey`, pero no la contraseña.
+  Podría esperar a que Fran la tipee y leerla de la terminal: para eso tiene que
+  estar corriendo con su shell en ese momento.
+
+Hay que guardar una copia del `.radkey` en otro lado (un pendrive), y no
+olvidarse la contraseña. **Si se pierde cualquiera de las dos, las apps
 instaladas no pueden actualizarse nunca más**: todo lo firmado con una clave
 nueva lo rechazan. La única salida es reinstalar a mano en cada PC con un
 instalador nuevo.
@@ -82,8 +92,8 @@ versión que trae la verificación le llega como cualquier otra, **sin
 verificar**. Ese salto no se puede cerrar desde el código: lo instala el
 updater viejo.
 
-1. **Crear la clave** y commitear la pública con el núcleo (con el OK de Fran
-   sobre dónde guardarla).
+1. **Crear la clave:** Fran corre `release-key.mjs` en su terminal. Después se
+   commitea la pública con una subida del núcleo.
 2. **Publicar una versión puente de cada app** (BlackCode, Idiolect, Krums y la
    vitrina) con el núcleo 0.30.0 y la clave. Conviene hacerlo todo junto y
    enseguida: mientras la cuenta de GitHub está en manos de Fran, el salto sin
@@ -103,7 +113,7 @@ updater viejo.
 
 ## Lo que no cubre
 
-- Un agente con shell que lea la clave privada, si la clave queda a su alcance
+- Un agente con shell que esté corriendo justo cuando Fran tipea la contraseña
   (ver arriba).
 - El `app.asar` ya instalado: la instalación es por usuario y sin los fuses de
   integridad de Electron, así que cualquier proceso de Fran lo puede retocar. Es

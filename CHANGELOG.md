@@ -14,11 +14,12 @@ GitHub) le hacía instalar un `.exe` propio a todas las apps, en las dos PCs.
   al cerrar la app. Una versión rechazada se avisa con un toast de peligro y,
   en BlackCode, en Settings › About.
 - **`tools/release.mjs` firma** con la clave de `RAD_RELEASE_KEY` (fuera del
-  repo), y verifica la firma en el `dist` y en lo que sirve GitHub. No publica
+  repo, cifrada con scrypt y AES-256-GCM: la contraseña la pide en la terminal
+  y la tipea Fran, así que un agente no publica ni firma solo), y verifica la firma en el `dist` y en lo que sirve GitHub. No publica
   si la clave no es la pareja de la pública del núcleo, ni si el `appId` del
   build no es el que la app le pasa a `rad.start`.
-- **`tools/release-key.mjs`** crea el par: la privada adonde diga Fran (nunca
-  adentro del repo) y la pública en `packages/core/main/clave-actualizaciones.cjs`.
+- **`tools/release-key.mjs`** crea el par (lo corre Fran: pide la contraseña):
+  la privada adonde diga él (nunca adentro del repo) y la pública en `packages/core/main/clave-actualizaciones.cjs`.
   **La clave todavía no existe**: mientras tanto ninguna app con este núcleo
   instala actualizaciones y `release.mjs` no publica.
 - La primera versión con esto les llega a las instaladas viejas sin verificar:
