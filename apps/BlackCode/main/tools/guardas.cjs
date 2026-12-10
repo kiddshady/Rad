@@ -27,7 +27,7 @@ function toolGuidance(names, run = null, confirma = true) {
   if (has('chat_read')) lines.push('- `chat_read`: read part of one of your past chats by its id — pass `around` with the message number chat_search gave to see that moment in context. Read-only.');
   if (has('db_query')) lines.push('- `db_query`: your own private SQLite database for structured data worth keeping (lists, logs, trackers). Create tables as you need them; it persists across chats and scheduled runs.');
   if (has('sqlite_query')) lines.push('- `sqlite_query`: read or write an EXISTING SQLite file anywhere on disk. Use `readonly: true` unless you actually mean to change the data — a bad UPDATE here does not undo. For your own scratch data use db_query, not this.');
-  if (has('http_request')) lines.push('- `http_request`: call any HTTP API (methods, headers, body) when `fetch` is not enough. Never put a real API key in the arguments: write the placeholder {{secret:NAME}} and tell the user to store the value in Settings. Check the HTTP status before trusting a response body.');
+  if (has('http_request')) lines.push('- `http_request`: call any HTTP API (methods, headers, body) when `fetch` is not enough. Never put a real API key in the arguments. BlackCode has no place to store keys for this tool: if an API needs one, say so and let the user decide (never ask them to paste it in the chat). Check the HTTP status before trusting a response body.');
   if (has('schedule')) lines.push("- `schedule`: schedule a reminder or recurring background job ('remind me tomorrow', 'every morning do X'). Its result lands in the user's Tasks tab, not in this chat: say so. Creating or deleting a task always asks the user first.");
   // (qué PowerShell es: un modelo que cree que es la 5.1 escribe Get-WmiObject,
   // y uno que cree que es la 7 en una máquina sin ella usa && y ?? que no andan)
@@ -462,6 +462,7 @@ const TASK_NOTE = [
   '## This is a scheduled task',
   'You are running unattended: the user scheduled this and is not here. Nobody can answer a question or approve anything, so do not ask: do what the task says with what you have, and say plainly what you could not do.',
   'Your final message is the result, and the only thing the user will read: it lands in their Tasks inbox, outside any chat. Make it complete and self-contained, and lead with what they asked for.',
+  'Once you read data from this computer (a file, a note, a chat, the output of a command), this run cannot reach the internet anymore: do the searching and fetching first, then read local data.',
 ].join('\n');
 const TASK_READONLY_NOTE = 'This run is read-only: you can search and read, but not write, run or send anything. If the task needs that, say so in the result: the user can allow it for this task ("Let it act", in the Tasks tab).';
 

@@ -825,6 +825,18 @@ nota (`TASK_NOTE`): nadie contesta, y el último mensaje es el resultado. Hay
 un reloj de INACTIVIDAD de cinco minutos (no de duración): sin él, una
 respuesta que nunca cierra dejaba colgadas todas las tareas hasta reiniciar.
 
+**Leer y después salir** (1.58.0, auditoría del 09/12/2026, PERM-1). En una
+tarea, una llamada y un encargo de la otra PC, `fs_read` y `fetch` corrían sin
+tarjeta: una página con instrucciones escondidas hacía leer una clave y
+mandarla en la URL de un `fetch`. Ahora, en esos tres contextos, una vez que el
+turno trajo datos de esta PC (`LEEN_LOCAL` en `motor.cjs`: archivos, chats,
+notas, memoria, pantalla, la salida de un comando), lo que puede llevar texto
+afuera (`SALEN`: `fetch`, `web_search`, `http_request` y las del navegador que
+cambian la pestaña) pide tarjeta; en una tarea, donde no hay a quién
+preguntar, no corre. Salir antes de leer y leer sin salir siguen como antes.
+Fran eligió esto (opción A) frente a pedir tarjeta para toda lectura (B) o solo
+avisar (C). `TASK_NOTE` le dice al modelo que busque primero y lea después.
+
 **El resultado.** `{ titulo, prompt, agente, salida, pasos, error, cortada,
 actuo, manual, ts, leida }`, en una bandeja de hasta 100. `pasos` es qué
 tools corrió: sin interfaz que muestre filas, es el único registro de lo que
@@ -1384,7 +1396,9 @@ nunca se buscan llaves.
   ir sin tarjeta), y los MCP con «Ask before each call» en una llamada desde la PC.
 - Búsqueda en chats.
 - Dónde guardar secretos para `http_request` (`{{secret:NOMBRE}}`): un pedido
-  con un secreto falla diciendo que no está.
+  con un secreto falla diciendo que no está. Desde la 1.58.0 ni la guía ni la
+  descripción de la tool ofrecen el placeholder (mandaban a un Settings que no
+  existe; SEC-8).
 - Con qué busca `web_search` se elige en Settings (tarjeta «Web search», desde
   la 0.12.2): DuckDuckGo sin llave, o Tavily o Brave con la suya, guardada
   cifrada (`main/llave.cjs`). El elegido está en el documento `busqueda`, que

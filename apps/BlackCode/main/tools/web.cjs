@@ -223,7 +223,7 @@ async function runHttpRequest(run, { method = 'GET', url, headers, body, timeout
   };
 
   if (missing.length) {
-    return `error: missing secret(s): ${missing.join(', ')} — the user adds them in Settings, or drop the {{secret:...}} placeholder`;
+    return `error: missing secret(s): ${missing.join(', ')} — BlackCode has no stored secrets with that name. Drop the {{secret:...}} placeholder and tell the user the API needs a key; never ask them to paste it in the chat`;
   }
   if (!/^https?:\/\//i.test(finalUrl)) return 'error: url must start with http:// or https://';
 

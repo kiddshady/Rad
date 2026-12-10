@@ -102,6 +102,42 @@ const onDisk = (dir, name) => {
   check(leftovers(dir).length === 0, 'EBUSY eterno: quedó el temporal tirado');
 }
 
+// 6b. Tomado más que los reintentos y después liberado (DAT-3, 09/12/2026):
+//     el guardado avisa que falló, pero lo último no se pierde: se reintenta
+//     solo, y al cerrar (flushAll) va sí o sí.
+{
+  const dir = fresh();
+  const s = new Store(dir, { debounceMs: 0, log: () => {} });
+  const real = fs.promises.rename;
+  let tomado = true;
+  fs.promises.rename = async (...a) => { if (tomado) { const e = new Error('tomado'); e.code = 'EBUSY'; throw e; } return real(...a); };
+  try {
+    let failed = false;
+    try { await s.write('tomado', { v: 1 }); } catch { failed = true; }
+    check(failed, 'DAT-3: el guardado tomado dijo que anduvo');
+    check(s.pending.has('tomado') && s.pending.get('tomado').timer, 'DAT-3: lo que no entró no quedó pendiente con su reintento');
+    tomado = false;
+    await sleep(2300);
+    await (s.queues.get('tomado') ?? Promise.resolve()).catch(() => {});
+    check(onDisk(dir, 'tomado').v === 1, 'DAT-3: al liberarse, el reintento solo no lo escribió');
+    check(!s.pending.has('tomado'), 'DAT-3: después de entrar siguió pendiente');
+    // y al cerrar: tomado de nuevo, falla, se libera, flushAll lo baja
+    tomado = true;
+    try { await s.write('tomado', { v: 2 }); } catch { /* falla: está tomado */ }
+    tomado = false;
+    await s.flushAll();
+    check(onDisk(dir, 'tomado').v === 2, 'DAT-3: al cerrar no se bajó lo que había fallado');
+    // un documento borrado no se reintenta
+    tomado = true;
+    try { await s.write('borrado', { v: 1 }); } catch { /* tomado */ }
+    tomado = false;
+    await s.remove('borrado');
+    await s.flushAll();
+    check(!fs.existsSync(path.join(dir, 'borrado.json')), 'DAT-3: un documento borrado volvió por el reintento');
+  } finally { fs.promises.rename = real; }
+  check(leftovers(dir).length === 0, 'DAT-3: quedó un temporal tirado');
+}
+
 // 7. Nombres: nada de rutas.
 {
   const s = new Store(fresh());

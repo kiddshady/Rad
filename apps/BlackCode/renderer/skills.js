@@ -96,7 +96,7 @@ export function montarSkills(el) {
     });
     modal.el.dataset.skill = r.nombre;
     const que = await modal.closed;
-    if (que === 'aprobar') await pedir('skills:aprobar', r.nombre);
+    if (que === 'aprobar') await pedir('skills:aprobar', { nombre: r.nombre, huella: r.huella });
     else if (que === 'descartar') await pedir('skills:descartar', r.nombre);
   }
 

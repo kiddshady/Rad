@@ -134,11 +134,12 @@ function crear() {
   const mensaje = (de, extra) => poner({ message: { message_id: ++mensajeId, from: de, chat: { id: de.id, type: 'private' }, date: ahora(), ...extra } });
 
   /** Lo que maneja el guion del humo y el test: { que, … } → lo que pasó. */
-  async function simular({ que = 'estado', texto = '', de = 'dueno', datos = null, ruta = '', tipo = '', boton = '', mensaje: idMensaje = 0, metodo = '', error_code = 500, description = 'boom', veces = 1, grupo = false } = {}) {
+  async function simular({ que = 'estado', texto = '', de = 'dueno', datos = null, ruta = '', tipo = '', boton = '', mensaje: idMensaje = 0, metodo = '', error_code = 500, description = 'boom', veces = 1, grupo = false, reenviado = '' } = {}) {
     const quien = de === 'otro' ? OTRO : DUENO;
     if (que === 'mensaje') {
       if (grupo) poner({ message: { message_id: ++mensajeId, from: quien, chat: { id: -100123, type: 'group', title: 'G' }, date: ahora(), text: texto } });
-      else mensaje(quien, { text: texto });
+      // (`reenviado`: lo reenvió el dueño desde otro chat; es de esa persona)
+      else mensaje(quien, { text: texto, ...(reenviado ? { forward_origin: { type: 'hidden_user', sender_user_name: reenviado, date: ahora() } } : {}) });
     } else if (que === 'foto') {
       const id = subirArchivo(Buffer.from(datos ?? '', 'base64'), ruta || 'photos/file_1.jpg');
       mensaje(quien, { photo: [{ file_id: `${id}s`, width: 90, height: 90 }, { file_id: id, width: 640, height: 640, file_size: 1000 }], ...(texto ? { caption: texto } : {}) });

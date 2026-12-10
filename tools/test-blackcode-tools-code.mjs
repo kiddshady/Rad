@@ -134,6 +134,18 @@ try {
     ['IMG_MIME', 'configurar', 'humanSize', 'resolvePython', 'runCode', 'runners', 'snapshotWs', 'workspaceDir']);
   t('y su runner es run_code', Object.keys(code.runners), ['run_code']);
 
+  // SYS-1b (09/12/2026): un Python que no está en el PATH no se prueba por el
+  // nombre suelto (Windows lo buscaría en la carpeta del proceso), y el que se
+  // usa es la ruta entera que se probó
+  {
+    const probados = [];
+    code.configurar({ runProc: async (o) => { probados.push(o.bin); return R(o.bin === 'C:\\Py\\python.exe' ? { out: 'Python 3.13.1\n' } : { ok: false, code: -1 }); }, rutaDe: (b) => (b === 'python' ? 'C:\\Py\\python.exe' : null) });
+    t('sin py en el PATH, se prueba y se usa la ruta entera de python', [await code.resolvePython(), probados], ['C:\\Py\\python.exe', ['C:\\Py\\python.exe']]);
+    code.configurar({ runProc: async (o) => { probados.push(o.bin); return R({ out: 'Python 3.13.1\n' }); }, rutaDe: () => null });
+    probados.length = 0;
+    t('sin ningún Python en el PATH no se corre nada', [await code.resolvePython(), probados.length], [null, 0]);
+  }
+
   {
     // Sin configurar, la carpeta de trabajo cae en la temporal del sistema. Se
     // mira ANTES de configurar nada, y solo se borra si la creó este test y

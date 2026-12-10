@@ -246,7 +246,7 @@ const server = http.createServer((req, res) => {
       await sleep(mode === 'lento' ? 150 : 5);
     }
     sse(res, 'content_block_stop', { index: 1 });
-    const stop = mode === 'rechazo' ? 'refusal' : mode === 'largo' ? 'max_tokens' : 'end_turn';
+    const stop = mode === 'rechazo' ? 'refusal' : mode === 'largo' ? 'max_tokens' : mode === 'ventana' ? 'model_context_window_exceeded' : 'end_turn';
     sse(res, 'message_delta', { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 9 } });
     sse(res, 'message_stop', {});
     res.end();
@@ -352,6 +352,9 @@ const correr = async (p, { abortAfter, con = responder, key = KEY, sesion = null
   check((await correr(pedido('claude-opus-5-5'))).fin?.motivo === 'rechazo', 'rechazo: no se marcó como rechazo');
   mode = 'largo';
   check((await correr(pedido('claude-opus-5-5'))).fin?.motivo === 'largo', 'largo: no se marcó como cortado por largo');
+  // (DAT-2: llenarse la ventana de contexto también la deja a medias)
+  mode = 'ventana';
+  check((await correr(pedido('claude-opus-5-5'))).fin?.motivo === 'largo', 'ventana: una respuesta cortada por la ventana de contexto quedó como completa');
 }
 
 // 6. Los errores, en una frase que se entienda y sin la llave adentro.

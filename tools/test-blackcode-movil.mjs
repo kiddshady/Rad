@@ -190,6 +190,9 @@ ok('confirmar pasa el callId, y solo un true es true', conf.que === 'confirmar' 
 {
   const rend = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'renderer', 'movil.js'), 'utf8');
   ok('la interfaz rechaza un permiso sin callId (una app del celu vieja) o de otra tarjeta', rend.includes("'Update BlackCode Mobile to answer permissions from the phone.'") && rend.includes("'That permission was already answered. Look at the chat again.'"));
+  // [1.58] una tarjeta cortada dice cuánto falta y no se aprueba «para siempre» (PERM-2)
+  ok('la tarjeta del celu dice cuánto quedó afuera y, cortada, va sin «Don\'t ask again»', rend.includes('more characters not shown: check them on the PC') && rend.includes('sinConfiar: c.sinConfiar === true || cortado') && rend.includes('/… \\(\\d+ more characters\\)/.test(args)'));
+  ok('…y un «confiar» del celu para esa tarjeta no cuenta', rend.includes('confiar === true && tarjeta(id)?.sinConfiar !== true'));
   const apk = path.join(ROOT, '..', 'BlackCodeMobile', 'app', 'src', 'main', 'assets', 'app', 'movil.js');
   if (fs.existsSync(apk)) ok('la app del celu manda el callId de la tarjeta que mostró', /const \{ callId \} = hilo\.confirmacion;/.test(fs.readFileSync(apk, 'utf8')) && /\{ callId, permitir: si(, confiar)? \}/.test(fs.readFileSync(apk, 'utf8')));
 }

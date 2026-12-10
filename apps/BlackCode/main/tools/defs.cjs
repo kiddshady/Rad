@@ -245,13 +245,13 @@ const TOOL_DEFS = [{
   },
 }, {
   name: 'http_request',
-  description: 'Make an HTTP(S) request to any URL and get back the status, the main response headers and the (truncated) body. Use it to talk to REST APIs, webhooks or data endpoints. Set `method` (GET/POST/PUT/PATCH/DELETE/HEAD), `url`, optional `headers` (a JSON object) and `body` (a string — for JSON send the JSON text and set the Content-Type header). To use a secret API key WITHOUT exposing it, put the placeholder {{secret:NAME}} in a header, the url or the body, and have the user store the value under that name in Settings; it is substituted at call time and never comes back to you. GET and HEAD auto-retry transient failures (429/5xx); writes are never retried. A non-2xx response is reported but does NOT mean success — always read the status before trusting the body. To READ a web page as text, use `fetch` instead: this one returns the raw body.',
+  description: 'Make an HTTP(S) request to any URL and get back the status, the main response headers and the (truncated) body. Use it to talk to REST APIs, webhooks or data endpoints. Set `method` (GET/POST/PUT/PATCH/DELETE/HEAD), `url`, optional `headers` (a JSON object) and `body` (a string — for JSON send the JSON text and set the Content-Type header). Never put a real API key in the arguments: BlackCode has no place to store keys for this tool, so if an API needs one, tell the user. GET and HEAD auto-retry transient failures (429/5xx); writes are never retried. A non-2xx response is reported but does NOT mean success — always read the status before trusting the body. To READ a web page as text, use `fetch` instead: this one returns the raw body.',
   parameters: {
     type: 'object',
     properties: {
       method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'], description: 'HTTP method (default GET).' },
-      url: { type: 'string', description: 'the full URL (must start with http:// or https://). May contain a {{secret:NAME}} placeholder.' },
-      headers: { type: 'object', description: 'request headers as a JSON object; any value may contain a {{secret:NAME}} placeholder.' },
+      url: { type: 'string', description: 'the full URL (must start with http:// or https://).' },
+      headers: { type: 'object', description: 'request headers as a JSON object.' },
       body: { type: 'string', description: 'request body for POST/PUT/PATCH (a string; for JSON send the JSON text and set Content-Type: application/json).' },
       timeout: { type: 'integer', description: 'timeout in seconds (default 30, max 120).' },
     },

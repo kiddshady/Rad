@@ -752,7 +752,8 @@ function wire(rad, { llave, enlace = null }) {
   rad.handle('skills:activar', (que) => skills.activar(String(que?.nombre ?? ''), que?.activa === true));
   rad.handle('skills:borrar', (nombre) => skills.borrar(String(nombre ?? '')));
   rad.handle('skills:revisar', (nombre) => skills.revisar(String(nombre ?? '')));
-  rad.handle('skills:aprobar', (nombre) => skills.aprobar(String(nombre ?? '')));
+  // (con la huella de lo que se leyó; un celu viejo manda solo el nombre)
+  rad.handle('skills:aprobar', (p) => (p && typeof p === 'object' ? skills.aprobar(String(p.nombre ?? ''), typeof p.huella === 'string' ? p.huella : null) : skills.aprobar(String(p ?? ''))));
   rad.handle('skills:descartar', (nombre) => skills.descartar(String(nombre ?? '')));
   rad.handle('skills:de-md', (que) => require('./skills.cjs').deMd(que?.texto, que?.archivo));
 
@@ -1343,16 +1344,18 @@ function wire(rad, { llave, enlace = null }) {
 
     let texto = '';
     let error = null;
+    // cómo terminó el proveedor: cortada por largo o rechazada no es «completa» (DAT-4)
+    let final = null;
     const opciones = { signal: control.signal, onPensando: toque, onTexto: (t) => { texto += t; toque(); }, onVida: toque, sesion };
     toque();
     try {
       // (la corrida sabe a qué hora arrancó: la hora va adelante de su encargo)
       const viaja = hora.paraElProveedor(pedido);
-      if (llave.SIMULADO) await simulado.responder(viaja, opciones);
+      if (llave.SIMULADO) final = await simulado.responder(viaja, opciones);
       else {
         const key = llave.leer(rad.store, agente.proveedor);
         if (!key) throw new Error('The ' + NOMBRES[agente.proveedor] + ' key is missing. Paste it in Settings.');
-        await RESPONDER[agente.proveedor](viaja, { ...opciones, key });
+        final = await RESPONDER[agente.proveedor](viaja, { ...opciones, key });
       }
     } catch (err) {
       // (el corte lo declara la app: no se disfraza de error del proveedor)
@@ -1368,7 +1371,7 @@ function wire(rad, { llave, enlace = null }) {
       // sin interfaz que muestre filas, esto es el único registro de lo que una corrida desatendida ejecutó
       pasos: sesion ? sesion.resumen().map(({ name, args, status }) => ({ name, label: herramientas.argsDigest(name, args), status })) : [],
       error,
-      cortada: muda ? 'idle' : signal.aborted ? 'stopped' : sesion?.run.stopped === 'maxrounds' ? 'maxrounds' : null,
+      cortada: muda ? 'idle' : signal.aborted ? 'stopped' : sesion?.run.stopped === 'maxrounds' ? 'maxrounds' : final?.motivo === 'largo' ? 'length' : final?.motivo === 'rechazo' ? 'refusal' : null,
     };
   }
 

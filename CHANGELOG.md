@@ -1,5 +1,38 @@
 # Changelog
 
+## BlackCode 1.58.0 y Rad core 0.29.1 (2026-12-09): el resto de la auditoría
+
+La auditoría que empezó Gemini se terminó (zonas 1 y 4 a 8) y se arreglaron los
+hallazgos confirmados. Cada arreglo tiene su test, y cada test falla con el código
+de antes.
+
+- **Leer y después salir, sin nadie mirando** (PERM-1, la opción A que eligió
+  Fran). En una corrida desatendida (tarea programada, llamada de voz, pedido
+  desde la otra PC), una vez que el turno leyó datos de esta PC (archivos, chats,
+  memoria, notas, la pantalla, una base, la salida de un comando), ir a internet
+  (`fetch`, `web_search`, `http_request`, el navegador) pide tarjeta; en una tarea
+  se corta directamente. La nota de la tarea le dice al agente que busque primero.
+- **Una tarjeta de permiso cortada no ofrece «Always allow»** (PERM-2), ni en
+  Telegram ni en el celu, y dice que lo que no se ve hay que mirarlo en la PC.
+- **La tarjeta de `schedule` muestra el prompt entero** (SEC-4): antes iba
+  recortado y lo que se aprobaba no era lo que se veía.
+- **Un fallback del servidor a mitad de respuesta** (DAT-1): lo que había antes
+  del bloque `fallback` (pensamiento, tools a medias) ya no se reenvía.
+  `model_context_window_exceeded` cuenta como respuesta cortada (DAT-2).
+- **Una tarea cortada por largo o rechazada lo dice en la bandeja** (DAT-4):
+  antes quedaba como completa.
+- **Aprobar una skill aprueba la versión que se leyó** (SEC-3): si el agente la
+  reescribe con el modal abierto, el aprobar se rechaza y pide revisarla de nuevo.
+- **Un mensaje reenviado en Telegram es de otra persona** (CAN-4): llega marcado
+  así al agente, y un «/stop» reenviado no es un comando.
+- **Python se busca y se corre por su ruta entera** (SYS-1b): probar el nombre
+  suelto corría un `py.exe` plantado en la carpeta del proceso.
+- **`http_request` ya no manda a guardar secretos en Settings** (SEC-8): ese
+  lugar no existe; la guía dice que si la API pide llave, se le avise al usuario.
+- **Núcleo 0.29.1: un guardado que falla se reintenta** (DAT-3). Si el disco
+  rechazaba la escritura, el documento quedaba solo en memoria hasta el próximo
+  cambio; ahora se reintenta hasta 5 veces cada 2 s y se vuelve a intentar al cerrar.
+
 ## BlackCode 1.57.0 (2026-12-09): lo que encontró la auditoría de Gemini
 
 Gemini 4 Neon auditó, en modo solo lectura, las tools de sistema y el

@@ -50,6 +50,11 @@ const deAnthropic = (bloques, stop = 'end_turn') => (res, body) => {
     if (b.type === 'text') {
       sse(res, 'content_block_start', { index, content_block: { type: 'text', text: '' } });
       sse(res, 'content_block_delta', { index, delta: { type: 'text_delta', text: b.text } });
+    } else if (b.type === 'fallback') {
+      sse(res, 'content_block_start', { index, content_block: { type: 'fallback', from: b.from, to: b.to } });
+    } else if (b.type === 'thinking') {
+      sse(res, 'content_block_start', { index, content_block: { type: 'thinking', thinking: '', signature: '' } });
+      sse(res, 'content_block_delta', { index, delta: { type: 'signature_delta', signature: 'firma-' + index } });
     } else {
       sse(res, 'content_block_start', { index, content_block: { type: 'tool_use', id: b.id, name: b.name, input: {} } });
       const json = b.raw ?? JSON.stringify(b.input);
@@ -107,6 +112,33 @@ const textoDe = (content) => (typeof content === 'string' ? content : content.ma
 
 try {
   // ===================== Anthropic =====================
+  // 0. DAT-1 (09/12/2026): el modelo se niega a mitad de la respuesta y sigue el
+  //    de respaldo. Lo que pidió el que se negó no corre ni vuelve; el bloque
+  //    fallback vuelve donde estaba, con lo de después.
+  {
+    const s = nuevaSesion();
+    const r = await correr(anthropic, { modelo: 'claude-opus-5-5', instrucciones: 'Sos BlackCode.', mensajes: [{ rol: 'user', texto: 'Leé a.txt' }] }, s, [
+      deAnthropic([
+        { type: 'thinking' },
+        { type: 'text', text: 'Primero ' },
+        { type: 'tool_use', id: 'toolu_neg', name: 'fs_write', input: { path: 'del-que-se-nego.txt', content: 'x' } },
+        { type: 'fallback', from: { model: 'claude-opus-5-5' }, to: { model: 'claude-opus-4-8' } },
+        { type: 'text', text: 'Sigo yo.' },
+        { type: 'tool_use', id: 'toolu_ok', name: 'fs_read', input: { paths: ['a.txt'] } },
+      ], 'tool_use'),
+      deAnthropic([{ type: 'text', text: 'Listo.' }]),
+    ]);
+    check(!r.err && r.fin?.motivo === 'fin', `fallback: terminó con ${JSON.stringify(r.fin)} ${r.err?.message ?? ''}`);
+    check(!fs.existsSync(path.join(taller, 'del-que-se-nego.txt')), 'fallback: corrió la tool que pidió el modelo que se negó');
+    check(s.run.steps.map((x) => x.name).join() === 'fs_read', `fallback: corrieron ${s.run.steps.map((x) => x.name).join()}`);
+    const asistente = r.pedidos[1]?.messages.at(-2);
+    const tipos = asistente?.content.map((b) => b.type).join() ?? '';
+    check(tipos === 'text,fallback,text,tool_use', `fallback: la ronda volvió como ${tipos}`);
+    check(!asistente?.content.some((b) => b.id === 'toolu_neg' || b.type === 'thinking'), 'fallback: volvieron el thinking o el tool_use de antes del corte');
+    const resultados = r.pedidos[1]?.messages.at(-1).content.filter((b) => b.type === 'tool_result') ?? [];
+    check(resultados.length === 1 && resultados[0].tool_use_id === 'toolu_ok', `fallback: los resultados fueron ${resultados.map((b) => b.tool_use_id).join()}`);
+  }
+
   // 1. Dos rondas: pide leer un archivo, se lo devuelven, contesta.
   {
     const s = nuevaSesion();

@@ -165,6 +165,28 @@ const CON_OJOS = new Set(['screen_capture', 'fs_view']);
 // filtro de subagentes en paralelo en activeToolNames.
 const BROWSER_ACTION_TOOLS = new Set(['browser_navigate', 'browser_click', 'browser_type', 'browser_press', 'browser_upload']);
 
+// PERM-1 (auditoría del 09/12/2026, opción A que eligió Fran). Donde nadie
+// mira (una tarea programada, una llamada de voz, un encargo del agente de otra
+// PC), leer datos de esta PC y salir a internet no van juntos en el mismo
+// turno: una página con instrucciones escondidas hacía leer una clave con
+// fs_read y mandarla en la URL de un fetch, todo sin tarjeta. Leer la web sola
+// y leer archivos solos siguen corriendo como antes; lo que cambia es el
+// segundo paso: después de leer algo local, salir pide tarjeta (y en una
+// tarea, donde no hay a quién preguntar, no corre).
+// LEEN_LOCAL: lo que trae al turno datos de esta PC (archivos, chats, notas,
+// memoria, la pantalla, la salida de un comando o de un programa).
+const LEEN_LOCAL = new Set(['fs_read', 'fs_view', 'code_search', 'chat_search', 'chat_read', 'rag_search', 'notepad', 'recall',
+  'job_output', 'screen_capture', 'db_query', 'sqlite_query', 'shell_exec', 'cmd_exec', 'run_code', 'job_start']);
+// SALEN: lo que puede llevar texto a un servidor de afuera (en la URL, en la
+// búsqueda, en un formulario).
+const SALEN = new Set(['fetch', 'web_search', 'http_request', 'browser_navigate', 'browser_click', 'browser_type', 'browser_press', 'browser_upload']);
+const desatendida = (run) => Boolean(run?.tarea || run?.telefono || run?.enlace);
+/** ¿Esa llamada sale a internet después de que el turno leyó algo local, en una
+ *  corrida sin nadie mirando? Devuelve la tool que leyó, o null. */
+function salidaDespuesDeLeer(run, name) {
+  return desatendida(run) && SALEN.has(name) && run._leyoLocal ? run._leyoLocal : null;
+}
+
 // ¿La ronda fue toda de lectura? Las skills de instrucciones también cuentan:
 // llamarlas DEVUELVE texto (el cuerpo del .md) y no ejecuta nada.
 function rondaEsLectura(nombres) {
@@ -551,6 +573,8 @@ async function runTool(run, name, args) {
 
   const settle = (status, out) => {
     run.notify = notifyOriginal; // la corrida sigue con su notify de siempre
+    // (lo que trajo datos de esta PC al turno: ver salidaDespuesDeLeer)
+    if (status === 'ok' && LEEN_LOCAL.has(name) && !run._leyoLocal) run._leyoLocal = name;
     // el runner nunca llegó a su línea: el chip lo pone el dispatcher, con el
     // digest, que es peor etiqueta que la del runner pero infinitamente mejor
     // que ninguna
@@ -610,7 +634,13 @@ async function runTool(run, name, args) {
     run.notify('tool:activity', { reqId: run.reqId, callId, kind: name, label: step.args });
     return settle('blocked', `error: this touches ${sensible}, which needs the user's approval on screen, and a scheduled task has nobody to ask. It did not run. Do not try to reach that data another way; say in your result that it needs the user.`);
   }
-  if (sensible || run.needsConfirm?.(name, args || {})) {
+  // PERM-1: salir a internet después de leer algo de esta PC, sin nadie mirando.
+  const leyo = salidaDespuesDeLeer(run, name);
+  if (leyo && run.tarea) {
+    run.notify('tool:activity', { reqId: run.reqId, callId, kind: name, label: step.args });
+    return settle('blocked', `error: this run already read data from this computer (${leyo}), and a scheduled task does not go to the internet after that: nobody is watching what would be sent. It did not run. Finish with what you have, or say in your result that this step needs the user.`);
+  }
+  if (sensible || leyo || run.needsConfirm?.(name, args || {})) {
     const verdict = await run.confirm(name, args || {}, callId);
     if (verdict !== true && sensible && verdict !== 'abort' && verdict !== 'timeout' && verdict !== 'remote') {
       run.notify('tool:activity', { reqId: run.reqId, callId, kind: name, label: step.args });
@@ -696,5 +726,5 @@ function anotarRechazo(run, name, args, out) {
 module.exports = {
   registrar, reemplazar, configurar, registradas, activeToolNames, runTool, anotarRechazo, argsDigest, failedOut,
   thrashCheck, thrashRecord, thrashState, thrashOf, congelarRutas, rondaEsLectura,
-  READ_ROUND_TOOLS, CON_OJOS, BROWSER_ACTION_TOOLS, IDEMPOTENT_TOOLS, THRASH, CHIP_CHARS, DELEGATE_CHIP_CHARS,
+  READ_ROUND_TOOLS, CON_OJOS, BROWSER_ACTION_TOOLS, LEEN_LOCAL, SALEN, salidaDespuesDeLeer, IDEMPOTENT_TOOLS, THRASH, CHIP_CHARS, DELEGATE_CHIP_CHARS,
 };

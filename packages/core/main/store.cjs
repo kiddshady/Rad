@@ -35,6 +35,11 @@ const NAME = /^[a-z0-9_][a-z0-9_-]{0,63}$/;
 const RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const RETRY_DELAYS = [30, 60, 120, 240];
 const DEBOUNCE_MS = 150;
+// Un guardado que no entró (el archivo tomado más que los reintentos de arriba)
+// se vuelve a intentar solo cada RETRY_LATER_MS, hasta RETRY_LATER_TRIES veces,
+// y siempre una vez más al cerrar (flushAll).
+const RETRY_LATER_MS = 2000;
+const RETRY_LATER_TRIES = 5;
 
 let tmpCounter = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -150,7 +155,21 @@ class Store {
     this.queues.set(name, run);
     run.then(
       () => job.waiters.forEach((w) => w.resolve()),
-      (err) => { this.log(`no se pudo guardar ${name}: ${err.message}`); job.waiters.forEach((w) => w.reject(err)); },
+      (err) => {
+        this.log(`no se pudo guardar ${name}: ${err.message}`);
+        job.waiters.forEach((w) => w.reject(err));
+        // Lo que no entró no se pierde (auditoría de BlackCode del 09/12/2026,
+        // DAT-3): un antivirus, OneDrive o el indexador con el archivo tomado
+        // más de ~450 ms tiraba el guardado, y al cerrar no se reintentaba. Queda
+        // pendiente (lo último de la caché) y se reintenta solo; después del
+        // último intento queda igual pendiente, sin reloj, para el cierre. Si ya
+        // hay un guardado más nuevo en espera, o el documento se borró, no hace falta.
+        if (this.pending.has(name) || this.cache.get(name) === undefined) return;
+        const intentos = (job.intentos ?? 0) + 1;
+        const timer = intentos <= RETRY_LATER_TRIES ? setTimeout(() => this.flush(name).catch(() => {}), RETRY_LATER_MS) : null;
+        timer?.unref?.();
+        this.pending.set(name, { timer, file: job.file, waiters: [], intentos });
+      },
     );
     return run;
   }

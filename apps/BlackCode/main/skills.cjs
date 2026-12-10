@@ -34,7 +34,13 @@
 //
 // No importa nada de Electron: el documento lo lee y lo escribe quien lo crea.
 
+const crypto = require('node:crypto');
 const { diffLines } = require('./tools/diff.cjs');
+
+// La huella de una propuesta: lo que el usuario leyó. Aprobar con la huella
+// aprueba ESA versión: si el agente la reescribió con el modal abierto, no se
+// aprueba la nueva sin verla (SEC-3, auditoría del 09/12/2026).
+const huellaDe = (p) => crypto.createHash('sha256').update(JSON.stringify([p.descripcion, p.cuerpo])).digest('hex').slice(0, 16);
 
 const NOMBRE = /^[a-z][a-z0-9_-]{1,39}$/;
 const DESCRIPCION_MAX = 300;
@@ -167,16 +173,18 @@ function crear({ leer, escribir, ahora = Date.now, alCambiar = () => {} }) {
       return {
         nombre: s.nombre,
         propuesta: { descripcion: s.propuesta.descripcion, cuerpo: s.propuesta.cuerpo },
+        huella: huellaDe(s.propuesta),
         actual: reemplaza ? { descripcion: s.descripcion, cuerpo: s.cuerpo } : null,
         cambio: reemplaza ? { mode: 'diff', ...diffLines(`${s.cuerpo}\n`, `${s.propuesta.cuerpo}\n`) } : null,
       };
     },
 
     /** El usuario aprueba la propuesta: pasa a ser la versión vigente. */
-    aprobar(nombre) {
+    aprobar(nombre, huella = null) {
       const lista = todo();
       const s = lista.find((x) => x.nombre === nombre);
       if (!s?.propuesta) return { ok: false, error: 'there is nothing to approve' };
+      if (huella != null && huella !== huellaDe(s.propuesta)) return { ok: false, error: 'The agent changed this proposal while you were reading it. Review it again.' };
       const nueva = { nombre: s.nombre, descripcion: s.propuesta.descripcion, cuerpo: s.propuesta.cuerpo, activa: s.cuerpo ? s.activa !== false : true, de: s.cuerpo ? (s.de ?? 'user') : 'agent', creado: s.creado ?? ahora(), tocado: ahora() };
       guardar(lista.map((x) => (x === s ? nueva : x)));
       return { ok: true };

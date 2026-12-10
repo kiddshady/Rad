@@ -45,7 +45,9 @@ const crypto = require('node:crypto');
 let runProc = require('./shell.cjs').runProc;
 // La ruta entera de un programa, buscada solo en el PATH (ver sistema.cjs:
 // un `py.exe` plantado en el cwd corría en lugar del de verdad).
-let rutaDe = (bin) => require('./sistema.cjs').enPath(bin) ?? bin;
+// Si no está en el PATH, null: el nombre suelto lo buscaría Windows en el cwd
+// (SYS-1b, auditoría del 09/12/2026).
+let rutaDe = (bin) => require('./sistema.cjs').enPath(bin);
 const { QUEDO_VIVO } = require('./shell.cjs');
 let workspace = () => path.join(os.tmpdir(), 'blackcode-code-workspace');
 let alProducir = () => { /* nadie a quien mostrárselas */ };
@@ -78,8 +80,12 @@ let _pythonBin = null;
 async function resolvePython() {
   if (_pythonBin) return _pythonBin;
   for (const bin of ['py', 'python', 'python3']) { // `py` (launcher) es el más confiable en Windows
-    const r = await runProc({ bin, args: ['--version'], timeoutMs: 5000 });
-    if (r.ok || /python\s+\d/i.test(r.out + r.err)) { _pythonBin = rutaDe(bin); return _pythonBin; }
+    // se prueba y se usa la ruta entera: probar el nombre suelto corría el que
+    // hubiera en la carpeta del proceso, y uno que no está en el PATH ni se prueba
+    const ruta = rutaDe(bin);
+    if (!ruta) continue;
+    const r = await runProc({ bin: ruta, args: ['--version'], timeoutMs: 5000 });
+    if (r.ok || /python\s+\d/i.test(r.out + r.err)) { _pythonBin = ruta; return _pythonBin; }
   }
   return null;
 }

@@ -178,4 +178,25 @@ function partir(md, max = MARGEN) {
   return salida.map((t) => ({ html: aHtml(t), texto: plano(t).slice(0, LARGO_MAX) })).filter((m) => m.html || m.texto);
 }
 
-module.exports = { aHtml, plano, partir, escapar, LARGO_MAX };
+// Lo que se ve de los argumentos. Si algo no entra, se dice cuánto falta y
+// la tarjeta no ofrece «Always allow» (auditoría del 09/12/2026, PERM-2: un
+// comando largo, o claves de relleno antes de `command`, escondían la cola
+// peligrosa detrás de un «…» y se aprobaba sin verla). Los que ya vienen
+// cortados de la PC traen su «(N more characters)».
+function resumenArgs(args) {
+  if (!args || typeof args !== 'object') return { texto: '', cortado: false };
+  let cortado = false;
+  const corto = Object.fromEntries(Object.entries(args).map(([k, v]) => {
+    if (typeof v !== 'string') return [k, v];
+    if (/… \(\d+ more characters\)$/.test(v)) cortado = true;
+    if (v.length <= 300) return [k, v];
+    cortado = true;
+    return [k, `${v.slice(0, 300)}… (${v.length - 300} more characters)`];
+  }));
+  const t = JSON.stringify(corto, null, 1);
+  if (t === '{}') return { texto: '', cortado };
+  if (t.length <= 1200) return { texto: t, cortado };
+  return { texto: `${t.slice(0, 1200)}… (${t.length - 1200} more characters)`, cortado: true };
+}
+
+module.exports = { aHtml, plano, partir, escapar, resumenArgs, LARGO_MAX };

@@ -182,7 +182,7 @@ try {
     const out = await http({ url: 'https://api.ejemplo.com/x', headers: { A: '{{secret:NO_EXISTE}}' } });
     check(/missing secret/.test(out), `un secreto que no existe no cortó: ${corto(out)}`);
     igual(requests.length, 0, 'un secreto que no existe: no se manda nada');
-    igual(out, 'error: missing secret(s): NO_EXISTE — the user adds them in Settings, or drop the {{secret:...}} placeholder',
+    igual(out, 'error: missing secret(s): NO_EXISTE — BlackCode has no stored secrets with that name. Drop the {{secret:...}} placeholder and tell the user the API needs a key; never ask them to paste it in the chat',
       'el mensaje del secreto que falta');
   }
 
@@ -224,7 +224,7 @@ try {
   {
     const requests = banco(() => ({}));
     const out = await http({ url: 'https://api.ejemplo.com/x?k={{secret:OPENAI}}' });
-    igual(out, 'error: missing secret(s): OPENAI — the user adds them in Settings, or drop the {{secret:...}} placeholder',
+    igual(out, 'error: missing secret(s): OPENAI — BlackCode has no stored secrets with that name. Drop the {{secret:...}} placeholder and tell the user the API needs a key; never ask them to paste it in the chat',
       'sin getSecret, un placeholder falla como un secreto que no existe');
     igual(requests.length, 0, 'sin getSecret: no se manda nada');
     const missing = []; const used = new Map();
@@ -387,7 +387,7 @@ try {
     igual(await http(), 'error: url is required', 'sin argumentos');
     igual(await http({ url: 'ftp://ejemplo.com/x' }), 'error: url must start with http:// or https://', 'un esquema que no es http');
     igual(await http({ url: 'ftp://{{secret:NO_EXISTE}}/x' }),
-      'error: missing secret(s): NO_EXISTE — the user adds them in Settings, or drop the {{secret:...}} placeholder',
+      'error: missing secret(s): NO_EXISTE — BlackCode has no stored secrets with that name. Drop the {{secret:...}} placeholder and tell the user the API needs a key; never ask them to paste it in the chat',
       'el secreto que falta se dice antes que el esquema');
     igual(requests.length, 0, 'ninguno de los chequeos de entrada salió a la red');
   }

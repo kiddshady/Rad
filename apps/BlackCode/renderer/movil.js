@@ -49,13 +49,19 @@ function tarjeta(chatId) {
   if (!c) return null;
   let args = '';
   try { args = JSON.stringify(c.args ?? {}, null, 1); } catch { /* algo circular: no se muestra */ }
+  // (si no entra entero, la tarjeta dice cuánto falta y no ofrece «Don't ask
+  // again»: una cola escondida no se aprueba para siempre; PERM-2, 09/12/2026)
+  // (los argumentos ya llegan recortados por valor desde chat.cjs, con su «(N more characters)»)
+  const largo = args.length > ARGS_MAX;
+  const cortado = largo || /… \(\d+ more characters\)/.test(args);
+  if (largo) args = `${args.slice(0, ARGS_MAX)}… (${args.length - ARGS_MAX} more characters not shown: check them on the PC)`;
   return {
     // (la pide el agente de otra PC: va en el rótulo, que es lo que cualquier versión del celu muestra)
-    callId: c.callId, name: c.name, label: c.remoto ? `${c.label ? `${c.label} ` : ''}(asked by ${c.remoto.agente}, runs on ${c.remoto.equipo})` : c.label ?? '', args: args.length > ARGS_MAX ? `${args.slice(0, ARGS_MAX)}…` : args, sub: c.sub ?? null,
+    callId: c.callId, name: c.name, label: c.remoto ? `${c.label ? `${c.label} ` : ''}(asked by ${c.remoto.agente}, runs on ${c.remoto.equipo})` : c.label ?? '', args, sub: c.sub ?? null,
     // Lo mismo que ve la tarjeta de la PC (auditoría del 05/12/2026, punto 3):
     // qué va a cambiar (el diff, o la frase), si se puede «Don't ask again» y
     // la alarma de credenciales. El celu lo dibuja con vista-permiso.js, el de acá.
-    vista: vistaAlCelu(c.vista), sinConfiar: c.sinConfiar === true, ...(c.sensible ? { sensible: c.sensible } : {}),
+    vista: vistaAlCelu(c.vista), sinConfiar: c.sinConfiar === true || cortado, ...(c.sensible ? { sensible: c.sensible } : {}),
   };
 }
 
@@ -164,7 +170,8 @@ const PEDIDOS = {
     // haberla visto. Un celu viejo que no manda el callId tiene que actualizarse.
     if (!callId) throw new Fallo(409, 'Update BlackCode Mobile to answer permissions from the phone.');
     if (pendiente.callId !== callId) throw new Fallo(409, 'That permission was already answered. Look at the chat again.');
-    datos.confirmar(id, permitir === true, confiar === true);
+    // (una tarjeta que el celu vio cortada no se aprueba «para siempre» desde ahí)
+    datos.confirmar(id, permitir === true, confiar === true && tarjeta(id)?.sinConfiar !== true);
     return { ok: true };
   },
 
@@ -376,7 +383,7 @@ const PEDIDOS = {
   },
   async skillActivar({ skill, activa }) { return resultadoDe(await window.rad.invoke('skills:activar', { nombre: String(skill ?? ''), activa: activa === true })); },
   async skillBorrar({ skill }) { return resultadoDe(await window.rad.invoke('skills:borrar', String(skill ?? ''))); },
-  async skillAprobar({ skill }) { return resultadoDe(await window.rad.invoke('skills:aprobar', String(skill ?? ''))); },
+  async skillAprobar({ skill, huella }) { return resultadoDe(await window.rad.invoke('skills:aprobar', { nombre: String(skill ?? ''), huella: typeof huella === 'string' ? huella : null })); },
   async skillDescartar({ skill }) { return resultadoDe(await window.rad.invoke('skills:descartar', String(skill ?? ''))); },
   async skillDeMd({ texto, archivo }) {
     if (typeof texto !== 'string' || texto.length > 200000) throw new Fallo(400, 'That file is too big to be a skill.');

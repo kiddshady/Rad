@@ -90,7 +90,7 @@ function vista(run, a = {}) {
   }
   const r = T.revisar({ titulo: a.title, prompt: a.prompt, agente: run?.agente, spec: specDe(a) });
   if (r.error) return { mode: 'fail', error: r.error };
-  return { mode: 'tarea', accion: 'create', titulo: r.datos.titulo, cuando: describir(r.datos.spec), agente: nombreDe(r.datos.agente), prompt: r.datos.prompt.slice(0, 1200) };
+  return { mode: 'tarea', accion: 'create', titulo: r.datos.titulo, cuando: describir(r.datos.spec), agente: nombreDe(r.datos.agente), prompt: r.datos.prompt }; // (entero: la caja scrollea; cortado en 1200 se aprobaba una cola sin verla, SEC-4)
 }
 
 const runners = {

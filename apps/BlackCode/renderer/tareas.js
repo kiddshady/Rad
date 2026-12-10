@@ -21,6 +21,15 @@ import { h, icono } from './piezas.js';
 import { iconoTool } from './iconos-tools.js';
 import { pintar } from './markdown.js';
 
+// Por qué una corrida no terminó (la bandeja lo dice en amarillo). 'idle' ya
+// viene con su error; 'length' y 'refusal' son cómo terminó el proveedor (DAT-4).
+const CORTES = Object.freeze({
+  stopped: 'It was stopped before it finished.',
+  maxrounds: 'It used up its tool steps before finishing.',
+  length: 'Its answer was cut short: it reached the length limit.',
+  refusal: 'The model declined to finish it.',
+});
+
 const pedir = (canal, ...args) => window.rad.invoke(canal, ...args);
 const VACIO = '_vacio';
 const fecha = (ts) => new Date(ts).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -155,8 +164,7 @@ export function montarTareas(el, { router }) {
     const cuerpo = h('div', 'dm-tarea-resultado', {},
       h('p', 'dm-memoria-de', {}, `${r.agenteNombre || nombreDe(r.agente)} · ${fecha(r.ts)}${r.manual ? ' · run by hand' : ''}${r.actuo ? ' · allowed to act' : ' · read-only'}`),
       r.error ? h('p', 'dm-estado', { 'data-tono': 'danger', role: 'status' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), h('span', 'dm-estado-texto', {}, r.error)) : null,
-      r.cortada === 'stopped' ? h('p', 'dm-estado', { 'data-tono': 'warning', role: 'status' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), h('span', 'dm-estado-texto', {}, 'It was stopped before it finished.')) : null,
-      r.cortada === 'maxrounds' ? h('p', 'dm-estado', { 'data-tono': 'warning', role: 'status' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), h('span', 'dm-estado-texto', {}, 'It used up its tool steps before finishing.')) : null,
+      CORTES[r.cortada] ? h('p', 'dm-estado', { 'data-tono': 'warning', role: 'status' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), h('span', 'dm-estado-texto', {}, CORTES[r.cortada])) : null,
       salida,
       r.pasos.length ? h('p', 'rad-field-label', {}, `What it ran (${r.pasos.length})`) : null,
       r.pasos.length ? pasos : null);

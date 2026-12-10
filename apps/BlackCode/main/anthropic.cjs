@@ -193,7 +193,8 @@ function marcarCache(convo) {
  * memoria):
  *   - el contenido de cada respuesta se devuelve ENTERO y sin tocar en el
  *     pedido siguiente (también los bloques de pensamiento: van atados a esta
- *     conversación);
+ *     conversación), salvo lo de antes de un bloque `fallback`: de ahí solo el
+ *     texto, y sus tool_use no corren (eran del modelo que se negó; DAT-1);
  *   - todos los tool_result de una ronda van en UN mensaje `user`;
  *   - con un `refusal` no se corre nada de esa ronda, y con `max_tokens` y una
  *     llamada a medio escribir tampoco: los argumentos llegaron cortados;
@@ -286,22 +287,31 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
     uso.salida += message.usage?.output_tokens ?? 0;
     const fin = (motivo) => ({ motivo, modelo: message.model, uso });
 
+    // DAT-1 (auditoría del 09/12/2026). Con los fallbacks del servidor, si el
+    // modelo se niega a mitad de la respuesta, el stream sigue con el de
+    // respaldo y un bloque `fallback` marca el corte. Lo de antes del ÚLTIMO
+    // corte es del modelo que se negó: su texto queda (ya se mostró y el de
+    // respaldo lo continúa), pero sus tool_use no corren, y al reenviar la
+    // ronda se omiten sus thinking, tool_use y demás bloques internos (así lo
+    // pide la API). El bloque `fallback` se reenvía donde estaba.
+    const corte = message.content.findLastIndex((b) => b.type === 'fallback');
+    const contenido = corte < 0 ? message.content : message.content.filter((b, i) => i >= corte || b.type === 'text');
     if (message.stop_reason === 'refusal') return fin('rechazo');
-    if (!conTools) return fin(message.stop_reason === 'max_tokens' ? 'largo' : 'fin');
+    if (!conTools) return fin(cortada(message) ? 'largo' : 'fin');
 
     // Una tool del servidor que llegó a su tope de vueltas: se devuelve lo que
     // hay y se sigue.
     if (message.stop_reason === 'pause_turn') {
-      convo.push({ role: 'assistant', content: message.content });
+      convo.push({ role: 'assistant', content: contenido });
       continue;
     }
-    const usos = message.content.filter((b) => b.type === 'tool_use');
-    if (!usos.length || final) return fin(message.stop_reason === 'max_tokens' ? 'largo' : 'fin');
+    const usos = contenido.filter((b) => b.type === 'tool_use');
+    if (!usos.length || final) return fin(cortada(message) ? 'largo' : 'fin');
     // Cortado por largo con una llamada a medio escribir: sus argumentos son
     // un pedazo. No se corre nada.
-    if (message.stop_reason === 'max_tokens') return fin('largo');
+    if (cortada(message)) return fin('largo');
 
-    convo.push({ role: 'assistant', content: message.content });
+    convo.push({ role: 'assistant', content: contenido });
     const resultados = [];
     for (const u of usos) {
       // en serie: runTool anota como canceladas las que queden detrás de un Stop
@@ -314,6 +324,11 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
     if (signal.aborted) return { motivo: 'frenado', modelo: message.model, uso };
   }
 }
+
+// Cortada por largo: por el tope de salida (max_tokens) o porque se llenó la
+// ventana de contexto del modelo. Las dos dejan la respuesta a medias (DAT-2,
+// auditoría del 09/12/2026: la segunda se guardaba como completa).
+const cortada = (m) => m.stop_reason === 'max_tokens' || m.stop_reason === 'model_context_window_exceeded';
 
 // El contenido de un tool_result: el texto, o el texto y las imágenes que la
 // tool le muestra al modelo (una captura de pantalla), como bloques.
