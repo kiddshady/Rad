@@ -1,5 +1,12 @@
 # Changelog
 
+## Rad core 0.30.1 (2026-12-10): la clave de los releases
+
+Fran creó la clave de los releases con `tools/release-key.mjs` (cifrada, con su
+contraseña) y el núcleo trae la pública (huella `97a2b765a93ace8b`). Desde esta
+versión una app verifica sus actualizaciones contra esa clave, y `release.mjs`
+puede publicar. La privada no está en el repo.
+
 ## Rad core 0.30.0 y BlackCode 1.59.0 (2026-12-10): actualizaciones firmadas
 
 IPC-1 de la auditoría de BlackCode. Hasta acá una app instalaba lo que hubiera en
@@ -20,8 +27,8 @@ GitHub) le hacía instalar un `.exe` propio a todas las apps, en las dos PCs.
   build no es el que la app le pasa a `rad.start`.
 - **`tools/release-key.mjs`** crea el par (lo corre Fran: pide la contraseña):
   la privada adonde diga él (nunca adentro del repo) y la pública en `packages/core/main/clave-actualizaciones.cjs`.
-  **La clave todavía no existe**: mientras tanto ninguna app con este núcleo
-  instala actualizaciones y `release.mjs` no publica.
+  Sin clave, ninguna app con este núcleo instala actualizaciones y
+  `release.mjs` no publica (la 0.30.0 salió así; la clave llega en la 0.30.1).
 - La primera versión con esto les llega a las instaladas viejas sin verificar:
   el plan de transición está en `packages/core/docs/firma-actualizaciones.md`.
 - `updater.setup` recibe `appId` y `lang` (los pasa `rad.start`), e `install()`

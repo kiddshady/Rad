@@ -35,7 +35,9 @@ instaladas, en la UCX y en la UCK1, con un clic en «Descargar».
 - **Qué ve Fran:** un toast de peligro, «La versión X no viene con una firma
   válida: no se instala» (en BlackCode también en Settings › About). Viaja como
   `{ state: 'error', reason: 'signature', version, message }`.
-- **Sin clave pública** (mientras `CLAVE_PUBLICA` es `null`), la app no instala
+- **La clave** se creó el 10/12/2026 y viaja desde el núcleo 0.30.1 (huella
+  `97a2b765a93ace8b`: los primeros 16 hex del sha256 de la pública).
+- **Sin clave pública** (si `CLAVE_PUBLICA` fuera `null`), la app no instala
   ninguna actualización y `release.mjs` no publica. Cierra por las dos puntas:
   no se puede repartir un núcleo que después no sepa verificar.
 

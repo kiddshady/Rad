@@ -9,4 +9,4 @@
 // qué verificarla) y tools/release.mjs no publica (no hay con qué firmar).
 // Ver firma.cjs.
 
-module.exports = { CLAVE_PUBLICA: null };
+module.exports = { CLAVE_PUBLICA: 'MCowBQYDK2VwAyEAKnyFsL0Tn/ghf5S7Vfl7gPk1hpOm55ttFViA1803s1w=' };
