@@ -1,5 +1,15 @@
 # Changelog
 
+## Idiolect 0.6.0, Krums 0.6.0 y Rad 0.16.0 (2026-12-10): las versiones puente
+
+Las tres apps (y BlackCode 1.59.0) pasan al núcleo 0.30.1, que verifica la
+firma de cada actualización. Son el puente del plan de transición
+(`packages/core/docs/firma-actualizaciones.md`): a las instaladas les llegan
+todavía sin verificar, porque las instala el updater viejo; desde ahí, todas
+se verifican. No cambia nada más de cada app; Idiolect, Krums y la vitrina
+también se llevan lo que sumó el núcleo desde su versión anterior (entre
+otras cosas, el reintento de un guardado que falla).
+
 ## Rad core 0.30.1 (2026-12-10): la clave de los releases
 
 Fran creó la clave de los releases con `tools/release-key.mjs` (cifrada, con su

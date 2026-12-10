@@ -1,7 +1,7 @@
 {
   "name": "krums",
   "productName": "Krums",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Krums: los datos de Fran sobre su cripto (el DIEM de Venice, ETH, Bitcoin y lo que quede en Binance) ordenados en tablas y gráficos. Solo datos, sin recomendaciones.",
   "author": "Kidd Shady · Umbrovex Systems",
