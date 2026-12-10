@@ -128,9 +128,12 @@ updater viejo.
 4. **Desde ahí, todo se verifica.** Un release sin firma o con otra firma se
    rechaza y se avisa. `release.mjs` ya no publica sin firmar.
 5. **Probarlo de verdad** con `tools/test-update.mjs` sobre una instalada puente,
-   contra la versión siguiente firmada. Queda pendiente una prueba de punta a
-   punta del rechazo: la app instalada contra un servidor local que sirva un
-   `latest.yml` sin firma.
+   contra la versión siguiente firmada. El rechazo ya se probó de punta a
+   punta el 2026-12-10: la vitrina 0.16.0 empaquetada, haciéndose pasar por la
+   0.15.0, contra un servidor local. Sin firma, no ofrece la versión. Con una
+   firma de otra clave, o con el instalador alterado (y el sha512 del yml puesto
+   a tono), la baja, la rechaza, la borra de la caché y no instala. Con el
+   release publicado de verdad, queda «lista».
 
 ## Lo que no cubre
 
