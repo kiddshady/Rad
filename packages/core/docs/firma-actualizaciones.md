@@ -83,6 +83,25 @@ instaladas no pueden actualizarse nunca más**: todo lo firmado con una clave
 nueva lo rechazan. La única salida es reinstalar a mano en cada PC con un
 instalador nuevo.
 
+### La copia en papel
+
+`tools/release-key-papel.mjs` (lo corre Fran) pasa el `.radkey`, **cifrado**, a
+una hoja para imprimir: un QR y 8 renglones de 30 caracteres A–Z y 2–7 (sin 0/O
+ni 1/I), cada uno con dos letras de control. Son 144 bytes: los parámetros de
+scrypt, la sal, el iv, el tag, la privada cifrada, la pública y un control
+general (`tools/clave-papel.mjs`).
+
+```
+node tools/release-key-papel.mjs hoja          # la hoja, al lado del .radkey
+node tools/release-key-papel.mjs comprobar     # tipear (o pegar lo que lee el celu) y ver que da la misma clave y abre
+node tools/release-key-papel.mjs restaurar --out <ruta>\rad-release.radkey
+```
+
+Si un renglón se tipea mal, dice cuál. La hoja explica el formato, así que se
+puede recuperar aunque no esté el repo. La contraseña no va en la hoja: va en
+otro papel y en otro lugar. Lo prueba `tools/test-release-papel.mjs`, que lee el
+QR con jsQR.
+
 Aparte de la firma: el token que usan los agentes para `git push` no debería
 poder crear releases. Un token *fine-grained* limitado a los repos de código
 alcanza.

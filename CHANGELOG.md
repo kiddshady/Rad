@@ -1,5 +1,16 @@
 # Changelog
 
+## Herramientas (2026-12-10): la clave de los releases en papel
+
+- **`tools/release-key-papel.mjs`** pasa el `.radkey` (cifrado) a una hoja para
+  imprimir: un QR y 8 renglones de 30 caracteres A–Z y 2–7, cada uno con dos
+  letras de control. `comprobar` dice si lo tipeado (o lo que leyó el celu del
+  QR) da la misma clave y si abre con la contraseña; `restaurar` lo vuelve a
+  `.radkey`. Si un renglón está mal tipeado, dice cuál. La hoja explica el
+  formato, para poder recuperarla aunque no esté el repo. Lo corre Fran.
+- Test nuevo, `tools/test-release-papel.mjs`: lee el QR con jsQR, como un celu.
+  Dependencias de desarrollo nuevas: `qrcode` (MIT) y `jsqr` (Apache-2.0).
+
 ## Idiolect 0.6.0, Krums 0.6.0 y Rad 0.16.0 (2026-12-10): las versiones puente
 
 Las tres apps (y BlackCode 1.59.0) pasan al núcleo 0.30.1, que verifica la
