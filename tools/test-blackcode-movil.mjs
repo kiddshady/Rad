@@ -316,6 +316,9 @@ for (const [ruta, que] of [['approve', 'skillAprobar'], ['discard', 'skillDescar
   await pedir('POST', `/api/skills/informe/${ruta}`, { clave });
   ok(`${ruta} de una propuesta`, pedidos.at(-1).que === que && pedidos.at(-1).skill === 'informe');
 }
+ok('aprobar sin huella (un celu viejo) no la inventa', pedidos.findLast((x) => x.que === 'skillAprobar').huella === null);
+await pedir('POST', '/api/skills/informe/approve', { clave, cuerpo: { huella: 'abc123' } });
+ok('aprobar desde el celu lleva la huella de lo leído (SEC-3)', pedidos.at(-1).que === 'skillAprobar' && pedidos.at(-1).huella === 'abc123');
 await pedir('DELETE', '/api/skills/informe', { clave });
 ok('borrar una skill', pedidos.at(-1).que === 'skillBorrar');
 

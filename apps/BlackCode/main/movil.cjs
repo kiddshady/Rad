@@ -314,7 +314,9 @@ function crear(rad, { electron = require('electron'), esperaMs = ESPERA_MS, copi
   ruta('POST', '/api/skills/from-md', ({ b }) => preguntar('skillDeMd', { texto: texto(b.texto), archivo: texto(b.archivo) }));
   ruta('GET', '/api/skills/:nombre/review', ({ p }) => preguntar('skillRevisar', { skill: p.nombre }));
   ruta('POST', '/api/skills/:nombre/active', ({ p, b }) => preguntar('skillActivar', { skill: p.nombre, activa: b.activa === true }));
-  ruta('POST', '/api/skills/:nombre/approve', ({ p }) => preguntar('skillAprobar', { skill: p.nombre }));
+  // (con la huella de lo que se leyó en el celu: si el agente la cambió mientras
+  // tanto, no se aprueba otra cosa; SEC-3 llegaba solo a la PC, auditoría UI-4)
+  ruta('POST', '/api/skills/:nombre/approve', ({ p, b }) => preguntar('skillAprobar', { skill: p.nombre, huella: texto(b.huella) || null }));
   ruta('POST', '/api/skills/:nombre/discard', ({ p }) => preguntar('skillDescartar', { skill: p.nombre }));
   ruta('DELETE', '/api/skills/:nombre', ({ p }) => preguntar('skillBorrar', { skill: p.nombre }));
   ruta('GET', '/api/image/:chat/:msg/:n', async ({ p, q, res }) => {
