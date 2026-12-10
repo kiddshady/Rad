@@ -27,6 +27,7 @@ const TEXTS = {
     updateReady: (version) => `La versión ${version} está lista`,
     restart: 'Reiniciar',
     updateFailed: 'No se pudo bajar la actualización',
+    updateUnsigned: (version) => `La versión ${version} no viene con una firma válida: no se instala`,
   },
   en: {
     minimize: 'Minimize',
@@ -44,6 +45,7 @@ const TEXTS = {
     updateReady: (version) => `Version ${version} is ready`,
     restart: 'Restart',
     updateFailed: 'The update could not be downloaded',
+    updateUnsigned: (version) => `Version ${version} has no valid signature, so it won't be installed`,
   },
 };
 

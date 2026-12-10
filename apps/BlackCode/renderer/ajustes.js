@@ -335,6 +335,7 @@ function describirActualizacion(e) {
   if (e.fase === 'disponible') return { texto: `Version ${e.version} is available.`, boton: 'Download', primario: true };
   if (e.fase === 'bajando') return { texto: 'Downloading the update…', boton: 'Downloading…' };
   if (e.fase === 'lista') return { texto: `Version ${e.version} is ready to install.`, boton: 'Restart and install', primario: true };
+  if (e.fase === 'error' && e.paso === 'firma') return { texto: `${e.mensaje}.`, boton: buscar };
   if (e.fase === 'error') {
     const que = e.paso === 'bajar' ? 'The download failed' : 'Could not check for updates';
     return { texto: e.mensaje ? `${que}: ${e.mensaje}` : `${que}.`, boton: buscar };

@@ -12,7 +12,7 @@
 //       'disponible'  { version }   hay una más nueva, sin bajar
 //       'bajando'     { porciento }
 //       'lista'       { version }   bajada: se instala al reiniciar
-//       'error'       { paso: 'buscar' | 'bajar', mensaje }
+//       'error'       { paso: 'buscar' | 'bajar' | 'firma', mensaje }
 //       'sin-soporte' { motivo }    no es la app instalada, o es la portable
 
 import { confirm } from '/@core/modal.js';
@@ -44,6 +44,9 @@ export function recibir(u) {
   else if (u.state === 'portable') poner({ fase: 'sin-soporte', motivo: 'portable' });
   // Un error de la búsqueda que el núcleo hace sola no se muestra (el
   // criterio es no molestar si no hay nada que hacer); el de una descarga, sí.
+  // Una versión sin firma válida (núcleo 0.30.0) se dice aunque nadie la haya
+  // pedido: no se va a instalar, y Fran tiene que saber que alguien la publicó.
+  else if (u.state === 'error' && u.reason === 'signature') poner({ fase: 'error', paso: 'firma', mensaje: u.message ?? '' });
   else if (u.state === 'error' && estado.fase === 'bajando') poner({ fase: 'error', paso: 'bajar', mensaje: u.message ?? '' });
 }
 

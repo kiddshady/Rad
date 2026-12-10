@@ -9,6 +9,8 @@
 //   3. lista                  -> toast con "Reiniciar": instala en silencio y
 //                                vuelve a abrir. Si no lo tocás, entra sola al
 //                                cerrar la app.
+//   *. sin firma válida       -> toast de peligro: esa versión no se instala
+//                                (packages/core/main/firma.cjs).
 // Los toasts de este aviso no se van solos: es algo que hay que decidir.
 
 import { toast } from './toast.js';
@@ -55,6 +57,14 @@ export function wireUpdates({ name = window.rad?.app?.name ?? t.theApp, beforeIn
           },
         },
       });
+      return;
+    }
+    // Una versión sin firma válida se dice siempre, una vez por versión: es
+    // lo único que avisa que alguien publicó algo que no armó Fran.
+    if (u.state === 'error' && u.reason === 'signature') {
+      if (shownFor === `s:${u.version}`) return;
+      shownFor = `s:${u.version}`;
+      replace({ text: t.updateUnsigned(u.version), kind: 'danger' });
       return;
     }
     if (u.state === 'error' && shownFor === 'd') {

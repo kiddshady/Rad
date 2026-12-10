@@ -1,5 +1,31 @@
 # Changelog
 
+## Rad core 0.30.0 y BlackCode 1.59.0 (2026-12-10): actualizaciones firmadas
+
+IPC-1 de la auditoría de BlackCode. Hasta acá una app instalaba lo que hubiera en
+su repo de releases: quien pudiera publicar ahí (un token de `gh`, la cuenta de
+GitHub) le hacía instalar un `.exe` propio a todas las apps, en las dos PCs.
+
+- **Nada se instala sin una firma válida.** Cada release lleva una firma ed25519
+  del instalador (atada al `appId`, la versión y el sha512 del `.exe`) en un
+  campo nuevo del `latest.yml`, `radSignature`. El núcleo la verifica al
+  encontrar la versión (sin firma no ofrece bajarla), al terminar de bajarla
+  (si no da, la borra) y otra vez al instalar, también cuando se instala sola
+  al cerrar la app. Una versión rechazada se avisa con un toast de peligro y,
+  en BlackCode, en Settings › About.
+- **`tools/release.mjs` firma** con la clave de `RAD_RELEASE_KEY` (fuera del
+  repo), y verifica la firma en el `dist` y en lo que sirve GitHub. No publica
+  si la clave no es la pareja de la pública del núcleo, ni si el `appId` del
+  build no es el que la app le pasa a `rad.start`.
+- **`tools/release-key.mjs`** crea el par: la privada adonde diga Fran (nunca
+  adentro del repo) y la pública en `packages/core/main/clave-actualizaciones.cjs`.
+  **La clave todavía no existe**: mientras tanto ninguna app con este núcleo
+  instala actualizaciones y `release.mjs` no publica.
+- La primera versión con esto les llega a las instaladas viejas sin verificar:
+  el plan de transición está en `packages/core/docs/firma-actualizaciones.md`.
+- `updater.setup` recibe `appId` y `lang` (los pasa `rad.start`), e `install()`
+  devuelve una promesa. Test nuevo: `tools/test-core-firma.mjs`.
+
 ## BlackCode 1.58.0 y Rad core 0.29.1 (2026-12-09): el resto de la auditoría
 
 La auditoría que empezó Gemini se terminó (zonas 1 y 4 a 8) y se arreglaron los

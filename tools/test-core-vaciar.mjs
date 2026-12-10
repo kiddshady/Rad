@@ -133,7 +133,7 @@ ok('el preload expone rad.store.onFlush', typeof expuesto?.store?.onFlush === 'f
   ok('Quit: before-quit vacía las ventanas y el store', /app\.on\('before-quit'[\s\S]{0,200}vaciarTodo\(store\)/.test(index));
   ok('Windows cerrando la sesión: session-end también', index.includes("win.on('session-end', () => { vaciarTodo(store).catch(() => {}); });"));
   ok('«Reiniciar» del actualizador: vacía ANTES de quitAndInstall (que cierra las ventanas sin before-quit)',
-    /vaciarTodo\(theStore\)\.finally\(\(\) => \{\s*require\('\.\/tray\.cjs'\)\.allowQuit\(\);\s*updater\.quitAndInstall\(/.test(updater) && updater.includes('updater.setup') === false && index.includes('updater.setup({ enabled: options.updates !== false, store: getStore() });'));
+    /vaciarTodo\(theStore\)\.finally\(\(\) => \{\s*require\('\.\/tray\.cjs'\)\.allowQuit\(\);\s*updater\.quitAndInstall\(/.test(updater) && updater.includes('updater.setup') === false && index.includes('updater.setup({ enabled: options.updates !== false, store: getStore(),'));
   ok('el aviso de versión deja que la app frene el reinicio (beforeInstall)', updates.includes('if (beforeInstall && (await beforeInstall()) === false)') && updates.indexOf('beforeInstall()') < updates.indexOf('api.install()', updates.indexOf('beforeInstall()')));
 }
 

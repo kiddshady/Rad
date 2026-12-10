@@ -248,7 +248,9 @@ function start(options) {
     wireStoreIpc();
     // Actualizaciones: solo empaquetada y con bloque "publish" en el build.
     // rad.start({ updates: false }) las apaga.
-    updater.setup({ enabled: options.updates !== false, store: getStore() });
+    // Cada actualización se verifica con la firma de Fran contra el appId
+    // (firma.cjs): sin appId no se instala ninguna.
+    updater.setup({ enabled: options.updates !== false, store: getStore(), appId: options.appId ?? null, lang });
     const appInfo = { name: options.window?.title ?? app.getName(), version: app.getVersion() };
     const win = createWindow({ ...options, store: getStore(), appInfo, fonts, lang });
     // Windows cerrando la sesión no pasa por before-quit: lo pendiente se baja

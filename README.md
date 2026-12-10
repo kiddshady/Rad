@@ -535,8 +535,12 @@ GH_TOKEN=$(gh auth token) node tools/release.mjs apps/BlackCode --title "lo nuev
 ```
 
 `release.mjs` compila local, verifica el trío (`latest.yml`, `.exe`,
-`.blockmap`), crea el release con `gh` y lo vuelve a verificar bajándolo de
-GitHub. En la app, `wireUpdates()` (de `/@core/updates.js`) pone el aviso: no
+`.blockmap`), **firma el instalador** con la clave de los releases
+(`RAD_RELEASE_KEY`, la ruta al `.pem`, y `RAD_RELEASE_KEY_PASS` si está cifrada),
+crea el release con `gh` y lo vuelve a verificar, firma incluida, bajándolo de
+GitHub. Desde el núcleo 0.30.0 una app no instala nada sin una firma válida de
+esa clave: ver `packages/core/docs/firma-actualizaciones.md` (qué se firma, cómo
+se crea la clave y el plan de transición para las instaladas viejas). En la app, `wireUpdates()` (de `/@core/updates.js`) pone el aviso: no
 baja nada solo, no dice "estás al día", e instala en silencio al tocar
 Reiniciar (o sola al cerrar).
 
