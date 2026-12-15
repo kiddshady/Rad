@@ -1,5 +1,19 @@
 # Changelog
 
+## BlackCode 1.59.1 (2026-12-14): «…» en la fila de una tool que corre
+
+- **La fila de una tool corriendo termina en «…», no en seco.** `ask_agent`,
+  `delegate` y `generate_image` recortaban su etiqueta de «running» a 80
+  caracteres con un `slice` pelado, y la fila quedaba en «en esa máquin».
+  Ahora pasan por `resumir()` de `main/tools/base.cjs`: un renglón, entero si
+  entra y con «…» si no, el mismo recorte que el digest de `motor.cjs` que se
+  ve cuando la tool termina. Prueba en `test-blackcode-tools-delegar.mjs`.
+- **Aprobar una skill desde el celu lleva la huella de lo leído.** El puente
+  del celu no le pasaba la huella a `skillAprobar`, así que la protección de
+  SEC-3 (1.58.0) no existía en BlackCode Mobile: un agente podía cambiar la
+  propuesta mientras se leía en el celu (auditoría de Gemini, UI-4). Un celu
+  viejo, sin huella, sigue como antes.
+
 ## Herramientas (2026-12-10): la clave de los releases en papel
 
 - **`tools/release-key-papel.mjs`** pasa el `.radkey` (cifrado) a una hoja para
