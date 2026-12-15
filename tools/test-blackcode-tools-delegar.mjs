@@ -161,6 +161,19 @@ try {
     const tardo = Date.now() - t0;
     check(tardo < 400, `tres hijos de 150 ms tardaron ${tardo} ms: no corrieron a la vez`);
     igual(filas(p.eventos)[0].label, 'modelo-x · 3 tasks', 'la fila de delegate con varios');
+    // Un brief largo se recorta con «…», nunca en seco (14/12/2026: la fila de
+    // ask_agent terminaba en «en esa máquin»). Es el mismo resumir() de base.cjs
+    // que usan ask_agent y generate_image.
+    {
+      const largo = 'revisá todas las notas de la carpeta y armame una lista con lo que falta comprar para el mate de mañana';
+      GUIONES.set(largo, [{ say: 'listo' }]);
+      const l = padre();
+      await l.sesion.correr('delegate', { task: largo });
+      const etiqueta = filas(l.eventos)[0].label;
+      check(etiqueta.endsWith('…') && etiqueta.length === 'modelo-x · '.length + 80, `la fila de un brief largo: ${JSON.stringify(etiqueta)}`);
+      const { resumir } = require(path.join(MAIN, 'tools', 'base.cjs'));
+      igual([resumir('  dos\n  palabras '), resumir('x'.repeat(80)), resumir('x'.repeat(81))], ['dos palabras', 'x'.repeat(80), `${'x'.repeat(79)}…`], 'resumir: un renglón, entero si entra, «…» si no');
+    }
     igual(filas(p.eventos).slice(1).map((e) => [e.callId, e.subN]).sort(), [['req-A:1.1:1', 1], ['req-A:1.2:1', 2], ['req-A:1.3:1', 3]], 'cada hijo numera lo suyo');
     const partes = r.out.split('\n\n## ');
     igual(partes.length, 3, 'un bloque por hijo');

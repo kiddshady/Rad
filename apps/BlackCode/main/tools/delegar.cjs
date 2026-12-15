@@ -45,7 +45,7 @@
 //   - No vinieron: el recall de memorias, el latido para corridas sin ventana
 //     (no hay), el deshacer por turno.
 
-const { cwdDe } = require('./base.cjs');
+const { cwdDe, resumir } = require('./base.cjs');
 const { CON_OJOS } = require('./motor.cjs');
 const guardas = require('./guardas.cjs');
 
@@ -181,7 +181,7 @@ async function runDelegate(run, { task, tasks, access } = {}) {
   const corto = String(destino?.modelo || '').split('/').pop() || 'no model';
   const resumen = briefs.length > 1
     ? `${briefs.length} tasks`
-    : (briefs[0] || '').replace(/\s+/g, ' ').slice(0, 80);
+    : resumir(briefs[0]);
   run.notify('tool:activity', { reqId: run.reqId, kind: 'delegate', label: `${corto} · ${resumen}${modo === 'full' ? ' · full access' : ''}` });
   if (run.subagent) return 'error: a subagent cannot start subagents';
   if (!briefs.length) return 'error: write the brief in `task` (or several in `tasks`)';

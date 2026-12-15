@@ -221,6 +221,14 @@ const resolverEn = (run, p) => {
 };
 const CON_STREAM = 'that path has a ":" after the drive letter (an NTFS alternate data stream): tools only take plain file paths';
 
+// Lo que se muestra en la fila de una tool mientras corre: en un renglón y, si
+// no entra, con «…» al final (un corte en seco parecía una palabra mal escrita:
+// «en esa máquin», 14/12/2026). Mismo recorte que el digest de motor.cjs.
+const resumir = (s, n = 80) => {
+  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+
 function truncateOut(s) {
   if (s.length <= SHELL_MAX_CHARS) return s;
   return `${s.slice(0, 6000)}\n\n…[${s.length - 8000} chars omitted]…\n\n${s.slice(-2000)}`;
@@ -313,6 +321,6 @@ function setCwd(dir) {
 
 module.exports = {
   atomicWriteText, atomicWriteTextSync, SHELL_MAX_CHARS, SHELL_MAX_TIMEOUT, cwdDe, resolverEn, truncateOut,
-  boundedSink, killTree, resolveCwd, getCwd, setCwd,
+  boundedSink, killTree, resolveCwd, getCwd, setCwd, resumir,
   setReservada, getReservada, esDeLaApp, contieneLoDeLaApp, caminoReal, RESERVADA, esDeRed, DE_RED,
 };

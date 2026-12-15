@@ -9,6 +9,7 @@
 // lo que se le avisa acá (`espejo`).
 
 const { resumenPasos } = require('./delegar.cjs');
+const { resumir } = require('./base.cjs');
 
 const ENCARGOS_MAX = 6;        // por turno: dos modelos conversando no tienen fin
 const RESPUESTA_CHARS = 24000; // lo que entra al contexto del que pidió
@@ -26,7 +27,7 @@ const lista = () => Boolean(deps.pedir && deps.remoto());
 async function runAskAgent(run, { message } = {}) {
   const texto = String(message ?? '').trim();
   const r = deps.remoto();
-  run.notify('tool:activity', { reqId: run.reqId, kind: 'ask_agent', label: `${r ? `${r.agente} · ` : ''}${texto.replace(/\s+/g, ' ').slice(0, 80)}` });
+  run.notify('tool:activity', { reqId: run.reqId, kind: 'ask_agent', label: `${r ? `${r.agente} · ` : ''}${resumir(texto)}` });
   if (run.enlace || run.subagent || run.tarea || run.telefono) return 'error: ask_agent is not available in this run';
   if (!r || !deps.pedir) return 'error: no other computer is connected (Settings › Integrations › Other agents)';
   if (!texto) return 'error: write what you need in `message`';

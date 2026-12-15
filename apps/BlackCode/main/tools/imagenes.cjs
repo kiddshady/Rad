@@ -42,7 +42,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
-const { resolverEn } = require('./base.cjs');
+const { resolverEn, resumir } = require('./base.cjs');
 
 const BASE = (process.env.VENICE_BASE_URL || 'https://api.venice.ai/api/v1').replace(/\/+$/, '');
 const VARIANTES_MAX = 4;     // el tope de Venice por pedido
@@ -474,7 +474,7 @@ async function runEditarImagen(run, a, pedidas) {
   const p = armarEdicion(modelo, a, e.entradas.length);
   if (p.error) return 'error: ' + p.error;
 
-  run.notify('tool:activity', { reqId: run.reqId, kind: 'generate_image', label: p.prompt.slice(0, 80) });
+  run.notify('tool:activity', { reqId: run.reqId, kind: 'generate_image', label: resumir(p.prompt) });
   const r = await pedirEdicion(modelo, p, e.entradas, deps.ajustes()?.filtro !== false, run.ac?.signal);
   if (r.error) return 'error: ' + r.error;
   let g;
@@ -568,7 +568,7 @@ async function runGenerateImage(run, a = {}) {
   const p = armar(modelo, a);
   if (p.error) return `error: ${p.error}`;
 
-  run.notify('tool:activity', { reqId: run.reqId, kind: 'generate_image', label: p.prompt.slice(0, 80) });
+  run.notify('tool:activity', { reqId: run.reqId, kind: 'generate_image', label: resumir(p.prompt) });
   const filtro = deps.ajustes()?.filtro !== false;
   // La semilla. Si el agente no pasó una y pide UNA imagen, la elige la tool:
   // así queda anotada y esa imagen se puede repetir o variar después (Venice
