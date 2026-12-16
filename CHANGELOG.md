@@ -1,5 +1,27 @@
 # Changelog
 
+## skin-graphite 0.1.0, fonts 0.4.0 y Rad 0.17.0 (2026-12-16): la piel graphite
+
+- **Piel nueva, `@rad/skin-graphite`**, la plantilla Graphite (S:\tools\Graphite)
+  hecha piel. Hereda de classic, de donde nació Graphite, y solo cambia lo
+  suyo: superficies de obsidiana (#070708 → #1c1e24), el azul de Antigravity
+  (#2f71e3) con letra blanca, el escenario flotante (aire a la derecha y
+  abajo, redondo de las cuatro esquinas, canto de un píxel AFUERA: adentro lo
+  taparían las vistas y habría que fundirlo en cada cambio de forma), la
+  navegación monocroma (rail y pestañas con un tinte blanco, el acento queda
+  para la acción), selects en pastilla, el rojo hondo de relleno para el botón
+  destructivo y el cierre, y las duraciones, curvas y tamaños de Graphite.
+  Pedido de Fran: la opción «solo la piel»; las piezas que Graphite tiene y Rad
+  no (barra de menús de texto, panel lateral, Settings grande, segmentado,
+  deslizador, selector de acento) quedan para cuando una app las pida.
+- **`@rad/fonts` suma Google Sans** (OFL, roles `ui` y `display`). Solo trae
+  latín: el griego lo toma la que siga en la pila. La pila de graphite empieza
+  con Google Sans y no repite Inter (el núcleo la pone adelante por su cuenta,
+  y el humo falla si queda dos veces). Para verla, la app la pide con
+  `rad.start({ fonts: { ui: 'google-sans', display: 'google-sans' } })`.
+- **La vitrina** muestra la piel nueva, y `RAD_SHOWCASE_UI=google-sans` cambia la
+  fuente de la interfaz (así se sacan las fotos de graphite con su letra).
+
 ## BlackCode 1.59.1 (2026-12-14): «…» en la fila de una tool que corre
 
 - **La fila de una tool corriendo termina en «…», no en seco.** `ask_agent`,

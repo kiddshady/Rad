@@ -12,6 +12,7 @@ const SKINS = {
   glass: require('@rad/skin-glass'),
   mono: require('@rad/skin-mono'),
   violeta: require('@rad/skin-violeta'),
+  graphite: require('@rad/skin-graphite'),
 };
 const DEFAULT_SKIN = 'classic';
 
@@ -76,6 +77,12 @@ rad.start({
   },
   // La vitrina usa las fuentes de fábrica de Rad (Inter y Roboto Mono).
   // RAD_SHOWCASE_MONO=cascadia-mono cambia la mono (el humo lo usa para
-  // probar la elección de fuentes de una app).
-  fonts: { mono: process.env.RAD_SHOWCASE_MONO || null },
+  // probar la elección de fuentes de una app). RAD_SHOWCASE_UI=google-sans
+  // cambia la de la interfaz y los títulos: así se ve la piel graphite con
+  // la letra de Graphite (npm run shots la usa para esa piel).
+  fonts: {
+    mono: process.env.RAD_SHOWCASE_MONO || null,
+    ui: process.env.RAD_SHOWCASE_UI || null,
+    display: process.env.RAD_SHOWCASE_UI || null,
+  },
 });

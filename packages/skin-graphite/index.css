@@ -1,0 +1,28 @@
+/*
+  Rad · piel graphite
+  La plantilla Graphite (S:\tools\Graphite) hecha piel de Rad. Graphite nació
+  de classic con la estética de Antigravity, así que hereda de classic en vez
+  de copiarla: acá solo está lo que cambia.
+
+  Lo que cambia:
+    - las superficies son obsidiana (#070708 → #1c1e24), más hondas que el
+      grafito de classic, y el acento es el azul de Antigravity (#2f71e3) con
+      la letra blanca encima;
+    - el escenario flota: se separa de la ventana a la derecha y abajo, es
+      redondo de las cuatro esquinas y lleva un canto fino;
+    - la navegación es monocroma: lo elegido en el rail y en las pestañas es
+      un tinte blanco, no el acento (el acento queda para la acción);
+    - los selects son pastillas, los controles van un poco más redondos y
+      los menús y avisos, más;
+    - Google Sans para la interfaz y los títulos, con los tamaños de Graphite
+      (12 a 22 px). Ojo: el núcleo pone Inter adelante de la pila de cualquier
+      piel; para ver Google Sans la app la pide con
+      rad.start({ fonts: { ui: 'google-sans', display: 'google-sans' } }).
+
+  La base se importa entera en una subcapa de rad.skin; lo de este archivo
+  queda directo en rad.skin y por eso le gana sin pelear especificidad.
+*/
+@import url('/@fonts/google-sans.css');
+@import url('/@base/index.css') layer(rad.skin);
+@import url('tokens.css') layer(rad.skin);
+@import url('graphite.css') layer(rad.skin);

@@ -1,0 +1,80 @@
+/* Rad · graphite · tokens. Solo los que cambian respecto de classic; los
+   valores salen de renderer/styles/tokens.css de Graphite (tema Default Dark,
+   acento Blue). */
+:root {
+  /* Superficies: obsidiana, subiendo de a poco. */
+  --rad-surface-0: #070708;
+  --rad-surface-1: #0d0e11;
+  --rad-surface-2: #14151a;
+  --rad-surface-3: #1c1e24;
+  --rad-tint-hover: #ffffff0d;
+  --rad-tint-press: #ffffff1c;
+  --rad-scrim: #030406b3;
+
+  /* Texto: tres escalones de 4,5:1 o más sobre todas las superficies. */
+  --rad-text-1: #f3f4f6;
+  --rad-text-2: #a8aeb8;
+  --rad-text-3: #8c93a0;
+
+  /* Acento: el azul de Antigravity, con la letra blanca. */
+  --rad-accent: #2f71e3;
+  --rad-accent-strong: #7cacf8;
+  --rad-accent-soft: #2f71e324;
+  --rad-on-accent: #ffffff;
+  --rad-focus: #5a93f5;
+  --rad-selection: #2f71e34d;
+
+  /* Estado */
+  --rad-danger: #f26d6d;
+  --rad-success: #3dd68c;
+  --rad-warning: #f2b84b;
+
+  /* Líneas */
+  --rad-line: #ffffff14;
+  --rad-line-strong: #ffffff24;
+
+  /* Scroll */
+  --rad-scroll-thumb: #ffffff22;
+  --rad-scroll-thumb-hover: #ffffff40;
+
+  /* Forma: contenidos en los controles, generosos en las hojas y modales. */
+  --rad-radius-s: 5px;
+  --rad-radius-m: 7px;
+  --rad-radius-l: 14px;
+
+  /* Tipografía: Google Sans y Roboto Mono. Google Sans no trae griego: lo
+     toma Segoe UI, que sigue en la pila. Inter no va acá: el núcleo la pone
+     adelante si la app no elige otra, y repetida en la pila es un error. */
+  --rad-font-ui: 'Google Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --rad-font-display: 'Google Sans', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --rad-text-xs: 12px;
+  --rad-text-s: 13px;
+  --rad-text-m: 14px;
+  --rad-text-l: 16px;
+  --rad-text-xl: 22px;
+
+  /* Elevación: un poco más honda que classic, para la obsidiana. */
+  --rad-shadow-1: 0 2px 6px #00000066, 0 1px 2px #00000048;
+  --rad-shadow-2: 0 10px 28px #0000008a, 0 2px 8px #0000005c;
+  --rad-shadow-3: 0 24px 60px #000000b8, 0 8px 20px #0000007a;
+
+  /* Shell */
+  --rad-rail-width: 224px;
+  --rad-toast-width: 348px;
+
+  /* Movimiento: las duraciones y curvas de Graphite. */
+  --rad-dur-fast: 110ms;
+  --rad-dur-base: 180ms;
+  --rad-dur-slow: 280ms;
+  --rad-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --rad-ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --rad-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Propios de la piel */
+  --skin-tint-active: #ffffff14;
+  --skin-accent-hover: #2460ca;
+  --skin-danger-fill: #d9383a;
+  --skin-danger-fill-hover: #bf2b2d;
+  --skin-on-danger: #ffffff;
+  --skin-radius-float: 12px;
+}

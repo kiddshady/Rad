@@ -1,0 +1,75 @@
+/* Rad · graphite · lo que cambia respecto de classic.
+   Cada regla sale de la anatomía de Graphite (renderer/styles/shell.css y
+   components.css), pasada a las clases rad-. */
+
+/* ---------- Titlebar y pestañas ---------- */
+
+.rad-titlebar { padding-left: var(--rad-space-3); }
+
+/* Navegación monocroma: la pestaña elegida es un tinte blanco y su ícono va
+   en el color del texto. El acento queda para las acciones. */
+.rad-tab[aria-current='page'] { background-color: var(--skin-tint-active); }
+.rad-tab[aria-current='page'] .rad-icon { color: var(--rad-text-1); }
+
+/* Cerrar: el rojo hondo de relleno, con la letra blanca. */
+.rad-winbtn-close:hover { color: var(--skin-on-danger); }
+.rad-winbtn-close:hover::before { background-color: var(--skin-danger-fill); }
+.rad-winbtn-close:active::before { background-color: var(--skin-danger-fill-hover); }
+
+/* ---------- Rail ---------- */
+
+.rad-rail { padding: var(--rad-space-1) var(--rad-space-2) var(--rad-space-2); }
+.rad-rail-indicator {
+  left: var(--rad-space-1);
+  right: var(--rad-space-1);
+  background-color: var(--skin-tint-active);
+}
+.rad-rail-item[aria-current='page'] .rad-icon { color: var(--rad-text-1); }
+/* El elegido ya tiene el indicador detrás: el hover no le suma otro velo. */
+.rad-rail-item[aria-current='page']:hover { background-color: transparent; }
+
+/* ---------- Escenario: la hoja flota ---------- */
+
+/* Se separa de la ventana a la derecha y abajo (también sobre la statusbar),
+   redonda de las cuatro esquinas. El canto va AFUERA (una sombra de un
+   píxel sin desenfoque): adentro lo taparían las vistas, que son opacas, y
+   así no hace falta una capa encima de ellas que haya que fundir en cada
+   cambio de forma. */
+.rad-stage {
+  margin: 0 var(--rad-space-2) var(--rad-space-2) 0;
+  border-radius: var(--rad-radius-l);
+  box-shadow: 0 0 0 var(--rad-line-width) var(--rad-line), var(--rad-shadow-1);
+  transition: box-shadow var(--rad-dur-base) var(--rad-ease-in-out);
+}
+.rad-shell:not([data-rail]) .rad-stage { margin-left: var(--rad-space-2); }
+.rad-shell[data-rail] .rad-stage,
+.rad-shell[data-rail][data-statusbar] .rad-stage { border-radius: var(--rad-radius-l); }
+
+/* Con una vista de hojas el escenario no se ve: cada hoja lleva su canto y
+   su sombra. El del escenario se funde a transparente con la misma forma,
+   para que interpole. */
+.rad-stage[data-rad-sheets] {
+  box-shadow: 0 0 0 var(--rad-line-width) transparent, 0 2px 6px transparent, 0 1px 2px transparent;
+}
+.rad-sheet {
+  box-shadow: 0 0 0 var(--rad-line-width) var(--rad-line), var(--rad-shadow-1);
+}
+
+/* ---------- Controles ---------- */
+
+.rad-button { box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong); }
+.rad-button[data-variant='primary']:hover { background-color: var(--skin-accent-hover); }
+.rad-button[data-variant='danger'] {
+  background-color: var(--skin-danger-fill);
+  color: var(--skin-on-danger);
+}
+.rad-button[data-variant='danger']:hover { background-color: var(--skin-danger-fill-hover); }
+
+/* El select es una pastilla, como en Antigravity. */
+.rad-select { border-radius: var(--rad-radius-pill); }
+
+/* ---------- Capas ---------- */
+
+.rad-menu { border-radius: var(--skin-radius-float); }
+.rad-menu-item[data-variant='danger'].is-active { background-color: color-mix(in srgb, var(--rad-danger) 14%, transparent); }
+.rad-toast { border-radius: var(--skin-radius-float); }

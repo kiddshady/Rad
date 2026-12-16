@@ -1,0 +1,50 @@
+/*
+  Google Sans, variable (pesos 400 a 700 y tamaño óptico 17 a 18, normal e
+  itálica), subconjuntos latin y latin-ext: NO trae griego. En una pila, que
+  siga una fuente con griego (Segoe UI), así los apuntes de farmacia (α, β,
+  subíndices) toman sus glifos de ahí. Licencia SIL Open Font License 1.1: google-sans/OFL.txt.
+  Archivos de @fontsource-variable/google-sans 5.3.4 (los mismos que trae
+  Graphite). Es la fuente de la piel graphite.
+
+  Se carga con:   @import url('/@fonts/google-sans.css');
+  y se usa con:   --rad-font-ui: 'Google Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+
+  font-display: block, no swap: es local y carga enseguida, y el arranque de
+  Rad espera a document.fonts.ready antes de entrar.
+*/
+
+@font-face {
+  font-family: 'Google Sans';
+  font-style: normal;
+  font-display: block;
+  font-weight: 400 700;
+  src: url('google-sans/google-sans-latin-ext-opsz-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Google Sans';
+  font-style: normal;
+  font-display: block;
+  font-weight: 400 700;
+  src: url('google-sans/google-sans-latin-opsz-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Google Sans';
+  font-style: italic;
+  font-display: block;
+  font-weight: 400 700;
+  src: url('google-sans/google-sans-latin-ext-opsz-italic.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Google Sans';
+  font-style: italic;
+  font-display: block;
+  font-weight: 400 700;
+  src: url('google-sans/google-sans-latin-opsz-italic.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}

@@ -8,6 +8,15 @@
     ],
     "note": "Viaja con Rad (OFL). Variable: peso y tamaño óptico."
   },
+  "google-sans": {
+    "family": "Google Sans",
+    "css": "google-sans.css",
+    "roles": [
+      "ui",
+      "display"
+    ],
+    "note": "Viaja con Rad (OFL). Variable: peso y tamaño óptico. Solo latín: el griego lo toma la que siga en la pila."
+  },
   "roboto-mono": {
     "family": "Roboto Mono",
     "css": "roboto-mono.css",

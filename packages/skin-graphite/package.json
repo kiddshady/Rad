@@ -1,0 +1,15 @@
+{
+  "name": "@rad/skin-graphite",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Graphite: classic con la estética de Antigravity. Obsidiana, hojas flotantes y el azul de Antigravity.",
+  "author": "Kidd Shady · Umbrovex Systems",
+  "main": "skin.cjs",
+  "exports": {
+    ".": "./skin.cjs",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@rad/skin-classic": "*"
+  }
+}
