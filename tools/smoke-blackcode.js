@@ -438,6 +438,12 @@ else {
       await sleep(dur('base') + 60);
     }
   }
+  {
+    // El fondo lleva la misma sombra que la columna de pestañas de Settings
+    // (Fran, 1.60.2): una capa de surface-0 al 45 % encima del color del modal.
+    const fondo = getComputedStyle(modal()).backgroundImage;
+    if (!/gradient/.test(fondo) || !/0\.45\b/.test(fondo)) fail(`modal del agente: el fondo no lleva la sombra de la navegación de Settings (${fondo.slice(0, 120)})`);
+  }
   type(modal().querySelector('[data-campo="instrucciones"]'), INSTRUCCIONES);
   primary().click();
   await frame();

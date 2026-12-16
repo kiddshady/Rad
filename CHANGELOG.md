@@ -1,5 +1,12 @@
 # Changelog
 
+## BlackCode 1.60.2 (2026-12-16): el modal del agente más oscuro
+
+- **El fondo del modal de un agente** (Edit agent / New agent) lleva la misma
+  sombra que la columna de pestañas de Settings (`surface-0` al 45 %, encima
+  del color del modal): el gris contrastaba mucho con el negro de los campos
+  (pedido de Fran). El humo lo mira.
+
 ## BlackCode 1.60.1 y graphite 0.1.2 (2026-12-16): paneles que se separan
 
 - **Con una piel de superficies opacas** (graphite, classic) el navegador, el

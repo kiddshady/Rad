@@ -215,7 +215,14 @@
      arranca pegado al título y termina pegado a los botones: el esfumado
      ocupa el lugar del gap, no lo suma. Abajo, el pie pierde su margen
      (como en All canvases), así el aire hasta los botones queda como estaba. */
-  .rad-modal.dm-agente-modal { overflow: hidden; }
+  .rad-modal.dm-agente-modal {
+    overflow: hidden;
+    /* (el fondo con la misma sombra que la navegación de Settings, pedido de
+       Fran el 16/12/2026: el gris del modal contrastaba mucho con el negro de
+       los campos. Es una capa encima del color del modal, no lo reemplaza:
+       sigue el vidrio de mono y el gris de graphite) */
+    background-image: linear-gradient(color-mix(in srgb, var(--rad-surface-0) 45%, transparent) 0 0);
+  }
   .dm-agente-modal > .rad-modal-body.rad-scroll {
     flex: 1 1 auto;
     min-height: 0;
