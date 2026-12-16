@@ -292,8 +292,8 @@ Hoy hay cinco:
   blanca; lo prendido no es un bloque blanco sino vidrio encendido. Hereda de
   glass.
 - **violeta**: mono con la luz amatista. Hereda de glass.
-- **graphite**: la plantilla Graphite hecha piel. Obsidiana, el azul de
-  Antigravity, el escenario flotante y la navegación monocroma. Hereda de
+- **graphite**: la plantilla Graphite hecha piel. Obsidiana, el acento
+  azul, el escenario flotante y la navegación monocroma. Hereda de
   classic.
 
 ### Una piel que hereda de otra

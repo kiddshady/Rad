@@ -82,6 +82,11 @@
     flex-direction: column;
     gap: 2px;
     padding: var(--rad-space-4) var(--rad-space-3);
+    /* (un fondo más oscuro que el del modal, pedido de Fran el 16/12/2026: la
+       navegación se separa del contenido sin otra línea. Es una sombra, no un
+       velo claro: oscurece igual sobre el vidrio de mono que sobre el gris
+       opaco de graphite, y el modal recorta sus esquinas) */
+    background: color-mix(in srgb, var(--rad-surface-0) 45%, transparent);
     box-shadow: inset calc(-1 * var(--rad-line-width)) 0 0 var(--rad-line);
   }
   .dm-ajustes-nav-titulo {
@@ -1600,6 +1605,15 @@
     visibility: hidden;
     transition: opacity var(--rad-dur-base) var(--rad-ease-in-out), transform var(--rad-dur-base) var(--rad-ease-in-out), visibility 0s linear var(--rad-dur-base);
   }
+  /* Con una piel de superficies opacas (ver blackcode.js, data-dm-opaca), el
+     panel sube un escalón y lleva el filete de las hojas: si no, es del mismo
+     color que la hoja de la conversación y no se separa de ella. Con vidrio no
+     hace falta: el velo del panel se suma al de la hoja y ya queda más claro. */
+  :root[data-dm-opaca] :is(.dm-canvas, .dm-nav, .dm-term) {
+    background: var(--rad-surface-2);
+    box-shadow: 0 0 0 var(--rad-line-width) var(--rad-line), var(--rad-shadow-2);
+  }
+  :root[data-dm-opaca] .dm-nav-tab[aria-selected='true'] { background: var(--rad-surface-3); }
   .dm-canvas[data-abierto], .dm-nav[data-abierto], .dm-term[data-abierto] {
     opacity: 1;
     transform: none;

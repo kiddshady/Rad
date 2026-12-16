@@ -24,6 +24,19 @@ import { confirmarReinicio } from './actualizacion.js';
 
 // La interfaz se arma después de leer los datos: el arranque espera.
 const release = hold();
+// ¿La piel pinta superficies opacas (classic, graphite) o velos que se suman
+// (glass, mono, violeta)? Con opacas, un panel surface-1 sobre la hoja surface-1
+// es del mismo color y no se distingue (Fran lo vio en graphite, 16/12/2026):
+// el CSS sube los paneles de la escena un escalón. Se mide, no se adivina por
+// el nombre de la piel.
+{
+  const prueba = document.createElement('div');
+  prueba.style.setProperty('background-color', 'var(--rad-surface-1)');
+  document.body.append(prueba);
+  const alfa = getComputedStyle(prueba).backgroundColor.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/);
+  if (!alfa || Number(alfa[1]) >= 1) document.documentElement.dataset.dmOpaca = '';
+  prueba.remove();
+}
 await Promise.all([datos.abrir(), llave.refrescar()]);
 
 const views = [
