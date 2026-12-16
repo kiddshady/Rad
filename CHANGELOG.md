@@ -1,6 +1,18 @@
 # Changelog
 
-## BlackCode 1.60.0, núcleo 0.31.1 y graphite 0.1.2 (2026-12-16): Settings › Appearance
+## BlackCode 1.60.1 y graphite 0.1.2 (2026-12-16): paneles que se separan
+
+- **Con una piel de superficies opacas** (graphite, classic) el navegador, el
+  canvas y la terminal suben un escalón (`surface-2`) y llevan el filete de las
+  hojas: eran del mismo gris que la conversación y no se separaban (Fran lo vio
+  en graphite). BlackCode mide si `surface-1` es opaca (`data-dm-opaca` en la
+  raíz); con vidrio queda como estaba.
+- **La columna de pestañas de Settings va más oscura** que el resto del modal
+  (pedido de Fran), en todas las pieles.
+- **Graphite ya no nombra a Antigravity** en su descripción: se parece a su
+  «Default Dark» pero no es ese tema, y el acento es un azul a secas.
+
+## BlackCode 1.60.0 y núcleo 0.31.1 (2026-12-16): Settings › Appearance
 
 - **Una pestaña nueva en Settings, Appearance** (pedido de Fran), con el panel
   del núcleo 0.31.0: la piel (mono, que sigue siendo la de fábrica, graphite,
@@ -13,15 +25,6 @@
   muestra castellano.
 - **`npm run shots:blackcode -- --skin <id> …`** saca las fotos con otra piel
   (`blackcode-<piel>-<escena>.png`), y hay una escena `apariencia`.
-- **Con una piel de superficies opacas** (graphite, classic) el navegador, el
-  canvas y la terminal suben un escalón (`surface-2`) y llevan el filete de las
-  hojas: eran del mismo gris que la conversación y no se separaban (Fran lo vio
-  en graphite). BlackCode mide si `surface-1` es opaca (`data-dm-opaca` en la
-  raíz); con vidrio queda como estaba.
-- **La columna de pestañas de Settings va más oscura** que el resto del modal
-  (pedido de Fran), en todas las pieles.
-- **Graphite ya no nombra a Antigravity** en su descripción: se parece a su
-  «Default Dark» pero no es ese tema, y el acento es un azul a secas.
 - El humo de BlackCode mira la pestaña: las cinco pieles, mono elegida y en
   uso, Inter y Roboto Mono, y «Apply» apagado (y que se vea apagado) hasta que
   algo cambie.
