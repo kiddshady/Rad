@@ -64,6 +64,13 @@
   color: var(--skin-on-danger);
 }
 .rad-button[data-variant='danger']:hover { background-color: var(--skin-danger-fill-hover); }
+/* Apagado le gana a la variante (como en classic: acá hace falta repetirlo,
+   porque esta capa le gana a la de classic). */
+.rad-button:is([data-variant='primary'], [data-variant='danger']):disabled {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong);
+  color: var(--rad-text-3);
+}
 
 /* El select es una pastilla, como en Antigravity. */
 .rad-select { border-radius: var(--rad-radius-pill); }

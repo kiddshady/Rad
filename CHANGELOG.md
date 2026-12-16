@@ -1,5 +1,44 @@
 # Changelog
 
+## Núcleo 0.31.0, fonts 0.5.0 y Rad 0.18.0 (2026-12-16): la apariencia la elige el usuario
+
+- **`rad.start({ appearance: { skins, fonts } })` y `/@core/appearance.js`.**
+  Pedido de Fran: «una parte de apariencia en settings para elegir un theme en
+  base a las pieles», en el núcleo para que la tenga cualquier app. La app
+  ofrece pieles y deja elegir la fuente de la interfaz y la del código;
+  `appearancePanel({ beforeApply })` es el panel listo para su Settings
+  (tarjetas de pieles con su `preview`, dos selects y «Aplicar»). Aplicar
+  guarda en `_apariencia` y la app se reabre: la piel fija el color con que
+  nace la ventana. Gana el usuario sobre la app y la app sobre lo de fábrica;
+  `RAD_SKIN` pasa al núcleo y le gana a todo. Lo guardado que ya no sirve (una
+  piel que la app no ofrece, una fuente que salió del catálogo) se ignora con
+  un aviso. El acento libre no está, a propósito: Fran no lo quiere. Estilo
+  del panel solo con tokens (`core.css`), así se ve con cualquier piel. Lo
+  nuevo: `main/apariencia.cjs`, `renderer/appearance.js`, `rad.appearance` en
+  el puente, textos en `strings.js`.
+- **JetBrains Mono entra a `@rad/fonts`, Cascadia Mono sale** (pedido de
+  Fran). Variable (100–800, normal e itálica), latin, latin-ext y griego, de
+  @fontsource-variable/jetbrains-mono 5.3.1. Cascadia era una opción del
+  sistema (no viajaba con Rad) y ninguna app la elegía; queda solo de reserva
+  al fondo de las pilas de classic y glass.
+- **La vitrina** usa el panel del núcleo en su vista Apariencia (antes
+  «Pieles», con su propio selector y los canales `pieles:*`, que se fueron).
+  La piel que tenía guardada en «vitrina» se pasa una vez a `_apariencia`.
+  La muestra de monos de la vista Texto compara Roboto Mono con JetBrains
+  Mono.
+- **El humo** prueba el panel (una sola elegida y en uso, «Aplicar» solo con
+  un cambio, flechas e Inicio en el grupo, fuentes del catálogo sin Cascadia,
+  rechazo de una piel o una fuente que no corresponde) y la precedencia en la
+  pasada 2: la app pide Google Sans y Roboto Mono, el usuario eligió
+  JetBrains Mono en la pasada 1, y tiene que ganar la del usuario.
+- **Un botón primario o destructivo deshabilitado se veía prendido** en las
+  cinco pieles: `:disabled` y `[data-variant]` empataban en especificidad y
+  ganaba la variante, que va después. Ahora lo apagado gana (sin fondo, letra
+  tenue, el canto de un botón común; la sombra con la misma forma, así
+  interpola). Lo vio el «Aplicar» del panel; el humo mide que el apagado no
+  tenga fondo. classic 0.7.1, glass 0.3.1, mono 0.1.5, violeta 0.1.2,
+  graphite 0.1.1.
+
 ## skin-graphite 0.1.0, fonts 0.4.0 y Rad 0.17.0 (2026-12-16): la piel graphite
 
 - **Piel nueva, `@rad/skin-graphite`**, la plantilla Graphite (S:\tools\Graphite)

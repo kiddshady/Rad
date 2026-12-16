@@ -40,15 +40,25 @@ if (marker?.pass === 1) {
   // debounce: solo llega si el cierre normal bajó lo pendiente.
   const last = await window.rad.store.read('ultimo');
   if (last?.ok !== true) fail('lo que se guardó justo antes de cerrar se perdió (before-quit no bajó lo pendiente)');
-  // Esta pasada corre con fonts: { mono: 'cascadia-mono' }: la elegida por
-  // la app le gana a la de fábrica y va adelante de la pila de la piel; la
-  // interfaz sigue con la de fábrica (Inter).
-  const mono2 = getComputedStyle(document.documentElement).getPropertyValue('--rad-font-mono').trim();
-  if (!mono2.startsWith("'Cascadia Mono', ")) fail(`con la mono elegida, --rad-font-mono es: ${mono2}`);
+  // Esta pasada corre con fonts: { ui: 'google-sans', mono: 'roboto-mono' }
+  // de la app, y con la mono que eligió el usuario en la pasada 1
+  // (jetbrains-mono, en _apariencia). La de la app le gana a la de fábrica
+  // (Google Sans en vez de Inter) y la del usuario le gana a la de la app
+  // (JetBrains Mono en vez de Roboto Mono). Las dos van una sola vez adelante
+  // de la pila de la piel y cargadas al entrar.
+  const raiz2 = getComputedStyle(document.documentElement);
+  const mono2 = raiz2.getPropertyValue('--rad-font-mono').trim();
+  if (!mono2.startsWith("'JetBrains Mono', ")) fail(`con la mono elegida por el usuario, --rad-font-mono es: ${mono2}`);
   const code2 = document.querySelector('.rad-titlebar-sub');
-  if (!getComputedStyle(code2).fontFamily.startsWith('"Cascadia Mono"')) fail(`la titlebar no usa la mono elegida: ${getComputedStyle(code2).fontFamily}`);
-  const ui2 = getComputedStyle(document.documentElement).getPropertyValue('--rad-font-ui').trim();
-  if (!ui2.startsWith("'Inter'")) fail(`con solo la mono elegida, la interfaz perdió la de fábrica: ${ui2}`);
+  if (!getComputedStyle(code2).fontFamily.startsWith('"JetBrains Mono"')) fail(`la titlebar no usa la mono elegida: ${getComputedStyle(code2).fontFamily}`);
+  for (const rol of ['ui', 'display']) {
+    const pila = raiz2.getPropertyValue(`--rad-font-${rol}`).trim();
+    if (!pila.startsWith("'Google Sans'")) fail(`con la interfaz elegida por la app, --rad-font-${rol} es: ${pila}`);
+    if (pila.split(',').filter((f) => f.trim() === "'Google Sans'").length > 1) fail(`--rad-font-${rol} repite 'Google Sans': ${pila}`);
+  }
+  for (const familia of ['Google Sans', 'JetBrains Mono']) {
+    if (![...document.fonts].some((f) => f.family.replace(/["']/g, '') === familia && f.status === 'loaded')) fail(`${familia} no estaba cargada al entrar`);
+  }
   data.monoElegida = mono2;
 
   // Esta pasada corre con las vistas como pestañas en la titlebar
@@ -848,25 +858,51 @@ try { await window.rad.invoke('../rad:window', 'close'); } catch { badChannel = 
 if (!badChannel) fail('el puente aceptó un canal inválido');
 window.rad.store.write('smoke', { pass: 1 });
 
-// ---------- Pieles ----------
-// 12b. El selector lista las pieles, marca una sola como activa (la que
-// dice el puente) y guarda la elegida. En el humo no reabre: la pasada 2
-// arranca sin RAD_SKIN y tiene que salir con esta misma.
+// ---------- Apariencia ----------
+// 12b. El panel del núcleo (appearance.js) lista las pieles que ofrece la
+// app, marca como elegida y «en uso» la que dice el puente, y «Aplicar» se
+// prende solo con un cambio. Guarda lo elegido en _apariencia: en el humo no
+// reabre, y la pasada 2 arranca sin RAD_SKIN y tiene que salir con esta piel
+// y con la mono que se eligió acá.
 item('pieles').click();
-await sleep(500);
-const cards = [...view('pieles').querySelectorAll('.sc-skin')];
+const panel = view('pieles').querySelector('.rad-appearance');
+if (!panel) fail('no está el panel de apariencia');
+await panel?.ready;
+await sleep(dur('base') + 120);
+const cards = [...view('pieles').querySelectorAll('.rad-appearance-skin')];
+const checkedCards = cards.filter((c) => c.getAttribute('aria-checked') === 'true');
 const activeCards = cards.filter((c) => c.hasAttribute('data-active'));
-if (cards.length < 2) fail(`el selector muestra ${cards.length} pieles, se esperaban al menos 2`);
-if (activeCards.length !== 1 || activeCards[0].dataset.skin !== window.rad.skin.id) fail(`la piel activa del selector es "${activeCards.map((c) => c.dataset.skin).join()}", el puente dice "${window.rad.skin.id}"`);
-if (activeCards[0]?.querySelector('.rad-button')) fail('la piel en uso ofrece el botón de usarla');
-if (cards.some((c) => !c.hasAttribute('data-active') && !c.querySelector('.rad-button'))) fail('una piel que no está en uso no tiene su botón');
+const applyBtn = view('pieles').querySelector('.rad-appearance-apply');
+if (cards.length < 2) fail(`el panel muestra ${cards.length} pieles, se esperaban al menos 2`);
+if (getComputedStyle(panel).opacity !== '1') fail(`el panel quedó con opacidad ${getComputedStyle(panel).opacity} al llenarse`);
+if (checkedCards.length !== 1 || checkedCards[0].dataset.skin !== window.rad.skin.id) fail(`la piel elegida del panel es "${checkedCards.map((c) => c.dataset.skin).join()}", el puente dice "${window.rad.skin.id}"`);
+if (activeCards.length !== 1 || activeCards[0] !== checkedCards[0]) fail('la piel «en uso» no es una sola o no es la elegida');
+if (!applyBtn?.disabled) fail('«Aplicar» está prendido sin ningún cambio');
+// Y se VE apagado: un primario deshabilitado se veía prendido en todas las
+// pieles (la variante le ganaba a :disabled por orden), sin fondo de acento.
+const fondoApagado = applyBtn ? getComputedStyle(applyBtn).backgroundColor : '';
+if (!/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(fondoApagado)) fail(`«Aplicar» apagado conserva el fondo del primario: ${fondoApagado}`);
+const otra = cards.find((c) => c.dataset.skin !== window.rad.skin.id);
+otra?.click();
+if (otra?.getAttribute('aria-checked') !== 'true' || applyBtn?.disabled) fail('elegir otra piel no la marca o no prende «Aplicar»');
+checkedCards[0]?.focus();
+checkedCards[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+if (document.activeElement !== cards[0] || cards[0].getAttribute('aria-checked') !== 'true') fail('Inicio no eligió la primera piel del grupo');
+checkedCards[0]?.click();
+if (!applyBtn?.disabled) fail('volver a la piel en uso no apaga «Aplicar»');
+if (!view('pieles').querySelector('[data-role="mono"] .rad-select') || !view('pieles').querySelector('[data-role="ui"] .rad-select')) fail('el panel no ofrece las fuentes');
+const estado = await window.rad.appearance.get();
+if (estado?.fonts?.mono.options.some((o) => o.id === 'cascadia-mono')) fail('Cascadia Mono sigue entre las fuentes');
+if (!estado?.fonts?.mono.options.some((o) => o.id === 'jetbrains-mono')) fail('JetBrains Mono no está entre las fuentes');
 if (document.querySelector('.rad-titlebar-sub > :not(.rad-swap-out)')?.textContent !== window.rad.skin.name.toLowerCase()) fail('la titlebar no dice el nombre de la piel');
-const elegida = await window.rad.invoke('pieles:usar', window.rad.skin.id);
-if (elegida?.reabre !== false) fail('en el humo, elegir una piel no tiene que reabrir la vitrina');
-let badSkin = false;
-try { await window.rad.invoke('pieles:usar', 'no-existe'); } catch { badSkin = true; }
-if (!badSkin) fail('el selector aceptó una piel que no existe');
-data.pieles = `${cards.map((c) => c.dataset.skin).join(', ')}; en uso: ${window.rad.skin.id}`;
+const elegida = await window.rad.appearance.set({ skin: window.rad.skin.id, fonts: { mono: 'jetbrains-mono' } });
+if (elegida?.reopen !== false) fail('en el humo, aplicar la apariencia no tiene que reabrir la vitrina');
+for (const [que, mala] of [['una piel', { skin: 'no-existe' }], ['Cascadia', { fonts: { mono: 'cascadia-mono' } }], ['una mono en la interfaz', { fonts: { ui: 'roboto-mono' } }]]) {
+  let rechazada = false;
+  try { await window.rad.appearance.set(mala); } catch { rechazada = true; }
+  if (!rechazada) fail(`el panel aceptó ${que} que no corresponde`);
+}
+data.pieles = `${cards.map((c) => c.dataset.skin).join(', ')}; en uso: ${window.rad.skin.id}; monos: ${estado?.fonts?.mono.options.map((o) => o.id).join(', ')}`;
 item('capas').click();
 await sleep(400);
 

@@ -47,6 +47,13 @@ contextBridge.exposeInMainWorld('rad', {
   pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   openExternal: (url) => ipcRenderer.invoke('rad:open-external', url),
 
+  // La apariencia que elige el usuario (rad.start({ appearance })): get()
+  // devuelve null si la app no la ofrece; set() guarda y reabre la app.
+  appearance: {
+    get: () => ipcRenderer.invoke('rad:appearance:get'),
+    set: (choice) => ipcRenderer.invoke('rad:appearance:set', choice),
+  },
+
   updates: {
     state: () => ipcRenderer.invoke('rad:update:state'),
     check: () => ipcRenderer.invoke('rad:update:check'),

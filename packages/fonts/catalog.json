@@ -25,12 +25,12 @@
     ],
     "note": "Viaja con Rad (OFL)."
   },
-  "cascadia-mono": {
-    "family": "Cascadia Mono",
+  "jetbrains-mono": {
+    "family": "JetBrains Mono",
+    "css": "jetbrains-mono.css",
     "roles": [
       "mono"
     ],
-    "system": true,
-    "note": "Viene con Windows 11 y con Windows Terminal."
+    "note": "Viaja con Rad (OFL). Variable: peso. Trae griego."
   }
 }

@@ -282,7 +282,7 @@ Una piel es una carpeta `packages/skin-<id>` con:
 
 Rad es solo oscuro: el verificador rechaza una superficie clara.
 
-Hoy hay tres:
+Hoy hay cinco:
 
 - **classic**: neutral y sobria. Grafito, un acento azul acero, sombras suaves.
 - **glass**: vidrio ahumado sobre una luz lejana. El fondo es un telón casi
@@ -291,6 +291,10 @@ Hoy hay tres:
 - **mono**: glass sin color. Vidrio oscuro acromático donde toda la luz es
   blanca; lo prendido no es un bloque blanco sino vidrio encendido. Hereda de
   glass.
+- **violeta**: mono con la luz amatista. Hereda de glass.
+- **graphite**: la plantilla Graphite hecha piel. Obsidiana, el azul de
+  Antigravity, el escenario flotante y la navegación monocroma. Hereda de
+  classic.
 
 ### Una piel que hereda de otra
 
@@ -375,10 +379,41 @@ rad.start({
 });
 ```
 
-Los ids salen de `packages/fonts/catalog.json` (hoy: `roboto-mono` y
-`cascadia-mono`). La elegida va adelante y la de la piel queda de reserva. Van
+Los ids salen de `packages/fonts/catalog.json` (hoy: `inter` y `google-sans`
+para `ui` y `display`; `roboto-mono` y `jetbrains-mono` para `mono`). Todas
+viajan con Rad (OFL). La elegida va adelante y la de la piel queda de reserva. Van
 con `font-display: block` y el arranque espera a que estén cargadas, así el
 texto nunca cambia de forma ya a la vista.
+
+## Apariencia
+
+Una app puede dejar que el usuario elija la piel (entre las que ofrece) y las
+fuentes de la interfaz y del código:
+
+```js
+rad.start({
+  skin: require('@rad/skin-mono'),                 // la de fábrica
+  appearance: {
+    skins: [require('@rad/skin-mono'), require('@rad/skin-graphite')],
+    fonts: true,
+  },
+});
+```
+
+```js
+import { appearancePanel } from '/@core/appearance.js';
+seccion.append(appearancePanel({ beforeApply: () => !hayAlgoCorriendo }));
+```
+
+El panel muestra las pieles como tarjetas (con sus colores, el `preview` del
+manifiesto) y dos selects de fuentes del catálogo. Elegir no cambia nada
+todavía: **Aplicar** guarda en `_apariencia` y la app se cierra y vuelve a
+abrir, porque la piel fija el color con que nace la ventana. `beforeApply`
+puede devolver `false` (o una promesa) para no reabrir. Gana lo del usuario
+sobre lo de la app, y lo de la app sobre lo de fábrica; `RAD_SKIN=<id>` le
+gana a todo (para el humo y las fotos) y tiene que ser una piel ofrecida.
+Una piel o una fuente guardada que la app ya no ofrece se ignora con un
+aviso. El color del acento no se elige: es de la piel.
 
 ## Idioma
 

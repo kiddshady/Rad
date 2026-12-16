@@ -25,6 +25,7 @@ const { Store, adopt, adoptSecrets } = require('./store.cjs');
 const smoke = require('./smoke.cjs');
 const updater = require('./updater.cjs');
 const tray = require('./tray.cjs');
+const apariencia = require('./apariencia.cjs');
 const { vaciarTodo } = require('./vaciar.cjs');
 const contract = require('../contract/tokens.cjs');
 const pkg = require('../package.json');
@@ -46,7 +47,7 @@ function fontsRoot() {
 // pila de la piel, que queda de reserva.
 const DEFAULT_FONTS = { ui: 'inter', display: 'inter', mono: 'roboto-mono' };
 
-// La elección de fuentes de la app: rad.start({ fonts: { mono: 'cascadia-mono' } }).
+// La elección de fuentes de la app: rad.start({ fonts: { mono: 'jetbrains-mono' } }).
 // Un rol que la app no nombra (o deja en null) lleva el de fábrica; con
 // `false` ese rol queda con la fuente de la piel, y `fonts: false` deja las
 // tres de la piel. Cada id sale del catálogo de @rad/fonts; un id que no
@@ -74,7 +75,7 @@ function resolveFonts(choice) {
     const font = catalog[id];
     const valid = Object.entries(catalog).filter(([, f]) => f.roles.includes(role)).map(([k]) => k);
     if (!font || !font.roles.includes(role)) throw new Error(`[rad] la fuente "${id}" no sirve para ${role} (hay: ${valid.join(', ')})`);
-    picked[role] = { family: font.family, css: font.css ?? null };
+    picked[role] = { id, family: font.family, css: font.css ?? null };
   }
   return picked;
 }
@@ -224,9 +225,13 @@ function resolveLang(lang = 'es') {
 }
 
 function start(options) {
-  const { skin, renderer } = options;
-  checkSkin(skin);
-  const fonts = resolveFonts(options.fonts);
+  const { renderer } = options;
+  checkSkin(options.skin);
+  // Con rad.start({ appearance }), la piel y las fuentes que eligió el usuario
+  // le ganan a las de la app (apariencia.cjs).
+  const look = apariencia.prepare(options, { get store() { return getStore(); }, checkSkin });
+  const { skin } = look;
+  const fonts = resolveFonts(look.fonts);
   const lang = resolveLang(options.lang);
   if (!renderer) throw new Error('[rad] falta renderer: la carpeta del renderer de la app');
 
@@ -252,7 +257,8 @@ function start(options) {
     // (firma.cjs): sin appId no se instala ninguna.
     updater.setup({ enabled: options.updates !== false, store: getStore(), appId: options.appId ?? null, lang });
     const appInfo = { name: options.window?.title ?? app.getName(), version: app.getVersion() };
-    const win = createWindow({ ...options, store: getStore(), appInfo, fonts, lang });
+    apariencia.wire(look.state, { store: getStore(), fonts });
+    const win = createWindow({ ...options, skin, store: getStore(), appInfo, fonts, lang });
     // Windows cerrando la sesión no pasa por before-quit: lo pendiente se baja
     // acá, con lo que Windows deje de tiempo.
     win.on('session-end', () => { vaciarTodo(store).catch(() => {}); });

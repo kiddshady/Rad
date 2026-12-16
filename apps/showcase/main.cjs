@@ -4,9 +4,10 @@ const path = require('node:path');
 const { app } = require('electron');
 const rad = require('@rad/core/main');
 
-// Las pieles que la vitrina sabe mostrar. Una piel fija el color con que
-// nace la ventana, así que no se cambia en caliente: se elige, se guarda y la
-// vitrina vuelve a abrir con ella.
+// Las pieles que la vitrina ofrece. Las elige el usuario en la vista
+// Apariencia, con el panel del núcleo (rad.start({ appearance }), core
+// 0.31.0): una piel fija el color con que nace la ventana, así que no se
+// cambia en caliente: se elige, se guarda y la vitrina vuelve a abrir con ella.
 const SKINS = {
   classic: require('@rad/skin-classic'),
   glass: require('@rad/skin-glass'),
@@ -20,12 +21,12 @@ const DEFAULT_SKIN = 'classic';
 // carpeta con ese nombre: se adoptan la primera vez, antes de leer nada.
 rad.adoptData('Rad Vitrina');
 
-// RAD_SKIN manda (el humo y las capturas lo usan para no depender de lo
-// guardado); si no, la última que se eligió.
-const wanted = process.env.RAD_SKIN || rad.store.read('vitrina')?.piel;
-const skin = SKINS[wanted] ?? SKINS[DEFAULT_SKIN];
-if (process.env.RAD_SKIN && !SKINS[process.env.RAD_SKIN]) {
-  throw new Error(`[vitrina] no hay ninguna piel "${process.env.RAD_SKIN}" (hay: ${Object.keys(SKINS).join(', ')})`);
+// Hasta la 0.17.0 la vitrina guardaba la piel elegida en su documento
+// «vitrina»; ahora la guarda el núcleo en _apariencia. Se pasa una vez, así
+// la instalada abre con la que ya tenía.
+const vieja = rad.store.read('vitrina')?.piel;
+if (vieja && SKINS[vieja] && rad.store.read('_apariencia') === undefined) {
+  rad.store.write('_apariencia', { skin: vieja, fonts: {} }).catch(() => {});
 }
 
 // Un ejemplo del puente: el renderer lo pide con rad.invoke('sistema:info').
@@ -42,29 +43,11 @@ rad.handle('sistema:info', () => ({
 // con cada piel (el humo lo usa en su segunda pasada).
 rad.handle('vitrina:nav', () => (process.env.RAD_SHOWCASE_NAV === 'titlebar' ? 'titlebar' : 'rail'));
 
-rad.handle('pieles:listar', () => Object.values(SKINS).map((s) => ({
-  id: s.id,
-  name: s.name,
-  description: s.description ?? '',
-  preview: s.preview ?? [s.base],
-  active: s === skin,
-})));
-
-// Guarda la piel elegida y reabre la vitrina con ella. En el humo solo
-// guarda: la pasada siguiente comprueba que se acordó.
-rad.handle('pieles:usar', async (id) => {
-  if (!SKINS[id]) throw new Error(`[vitrina] no hay ninguna piel "${id}"`);
-  await rad.store.write('vitrina', { piel: id });
-  if (process.env.RAD_SMOKE) return { reabre: false };
-  // El guardado baja en before-quit; relaunch arranca la nueva cuando esta
-  // termina de salir, así que no chocan por la instancia única.
-  app.relaunch();
-  app.quit();
-  return { reabre: true };
-});
-
 rad.start({
-  skin,
+  skin: SKINS[DEFAULT_SKIN],
+  // El usuario elige piel y fuentes en la vista Apariencia. RAD_SKIN le gana
+  // a lo guardado (el humo y las capturas lo usan): lo resuelve el núcleo.
+  appearance: { skins: Object.values(SKINS), fonts: true },
   renderer: path.join(__dirname, 'renderer'),
   appId: 'com.umbrovex.rad.showcase',
   // En Windows la ventana lleva el mismo .ico que el ejecutable: con el PNG,
@@ -76,7 +59,7 @@ rad.start({
     icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
   },
   // La vitrina usa las fuentes de fábrica de Rad (Inter y Roboto Mono).
-  // RAD_SHOWCASE_MONO=cascadia-mono cambia la mono (el humo lo usa para
+  // RAD_SHOWCASE_MONO=jetbrains-mono cambia la mono (el humo lo usa para
   // probar la elección de fuentes de una app). RAD_SHOWCASE_UI=google-sans
   // cambia la de la interfaz y los títulos: así se ve la piel graphite con
   // la letra de Graphite (npm run shots la usa para esa piel).

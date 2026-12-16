@@ -28,6 +28,12 @@ const TEXTS = {
     restart: 'Reiniciar',
     updateFailed: 'No se pudo bajar la actualización',
     updateUnsigned: (version) => `La versión ${version} no viene con una firma válida: no se instala`,
+    appearanceSkin: 'Piel',
+    appearanceInUse: 'En uso',
+    appearanceFontUi: 'Fuente de la interfaz',
+    appearanceFontMono: 'Fuente del código',
+    appearanceNote: 'La app se cierra y vuelve a abrir para aplicar los cambios.',
+    appearanceApply: 'Aplicar',
   },
   en: {
     minimize: 'Minimize',
@@ -46,6 +52,12 @@ const TEXTS = {
     restart: 'Restart',
     updateFailed: 'The update could not be downloaded',
     updateUnsigned: (version) => `Version ${version} has no valid signature, so it won't be installed`,
+    appearanceSkin: 'Skin',
+    appearanceInUse: 'In use',
+    appearanceFontUi: 'Interface font',
+    appearanceFontMono: 'Code font',
+    appearanceNote: 'The app closes and reopens to apply the changes.',
+    appearanceApply: 'Apply',
   },
 };
 

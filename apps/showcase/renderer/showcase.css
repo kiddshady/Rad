@@ -92,7 +92,7 @@
     line-height: 1.6;
     overflow-x: auto;
   }
-  .sc-mono-cascadia { font-family: 'Cascadia Mono', Consolas, monospace; }
+  .sc-mono-jetbrains { font-family: 'JetBrains Mono', monospace; }
   .sc-mono-roboto { font-family: 'Roboto Mono', monospace; }
 
   /* Controles */
@@ -209,22 +209,4 @@
   .sc-list-row small { color: var(--rad-text-3); font-size: var(--rad-text-s); }
 
   /* Pieles: una tarjeta por piel, con sus colores. */
-  .sc-skins { display: grid; gap: var(--rad-space-3); }
-  .sc-skin {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--rad-space-4);
-  }
-  .sc-skin-swatches {
-    display: flex;
-    overflow: hidden;
-    border-radius: var(--rad-radius-m);
-    box-shadow: 0 0 0 var(--rad-line-width) var(--rad-line-strong);
-  }
-  .sc-skin-swatches i { width: 22px; height: 44px; }
-  .sc-skin-text { display: grid; gap: var(--rad-space-1); }
-  .sc-skin-text h2 { font-family: var(--rad-font-display); font-size: var(--rad-text-l); font-weight: var(--rad-weight-strong); }
-  .sc-skin-text p { color: var(--rad-text-2); }
-  .sc-skin[data-active] { box-shadow: var(--rad-shadow-1), inset 0 0 0 var(--rad-line-width) var(--rad-accent-soft); }
 }
