@@ -286,8 +286,8 @@ export function montarTareas(el, { router }) {
 
   function pintarTodo() {
     const orden = [...estado.tareas].sort((a, b) => Number(b.activa) - Number(a.activa) || (a.proxima ?? Infinity) - (b.proxima ?? Infinity) || a.titulo.localeCompare(b.titulo));
-    reconcile(lista, orden.length ? orden : [{ id: VACIO, texto: 'No tasks yet. Make one here, or ask an agent to remind you of something or to do it every morning.' }], { key: (t) => t.id, create: fila, update: ponerFila });
-    reconcile(bandeja, estado.resultados.length ? estado.resultados : [{ id: VACIO, texto: 'Nothing yet. What a task finds shows up here when it runs.' }], { key: (r) => r.id, create: filaR, update: ponerFilaR });
+    reconcile(lista, orden.length ? orden : [{ id: VACIO, texto: 'No tasks yet. Make one here, or ask an agent to remind you of something or to do it every morning.' }], { key: (t) => t.id, create: fila, update: ponerFila, height: true });
+    reconcile(bandeja, estado.resultados.length ? estado.resultados : [{ id: VACIO, texto: 'Nothing yet. What a task finds shows up here when it runs.' }], { key: (r) => r.id, create: filaR, update: ponerFilaR, height: true });
     swapText(cuenta, estado.resultados.length ? `${estado.sinLeer} new of ${estado.resultados.length}` : '');
     bLeidas.disabled = !estado.sinLeer;
     bVaciar.disabled = !estado.resultados.length;

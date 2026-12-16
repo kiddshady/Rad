@@ -202,7 +202,7 @@ export function montarMemoria(el) {
     // las más nuevas arriba: son las que se acaban de anotar
     const visibles = estado.entradas.filter((e) => !q || `${e.hecho}\n${e.detalle}`.toLowerCase().includes(q)).reverse();
     const hueco = estado.entradas.length ? 'Nothing matches.' : `Nothing remembered yet. With Memory turned on, ${nombreDe(agente)} notes things as you chat, or add one yourself.`;
-    reconcile(lista, visibles.length ? visibles : [{ id: VACIO, texto: hueco }], { key: (e) => e.id, create: fila, update: ponerFila });
+    reconcile(lista, visibles.length ? visibles : [{ id: VACIO, texto: hueco }], { key: (e) => e.id, create: fila, update: ponerFila, height: true });
     const n = estado.entradas.length;
     poner(cuentaLista, `${n} ${n === 1 ? 'entry' : 'entries'} · ${estado.enContexto.usado} of ${estado.topes.lista} characters in context · about ${tokens(estado.enContexto.usado)} tokens`);
     const fuera = estado.enContexto.fuera;

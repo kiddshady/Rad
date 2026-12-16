@@ -158,7 +158,7 @@ export function montarSkills(el) {
     // lo que espera una decisión, arriba
     const orden = [...estado.skills].sort((a, b) => Number(Boolean(b.propuesta)) - Number(Boolean(a.propuesta)) || a.nombre.localeCompare(b.nombre));
     reconcile(lista, orden.length ? orden : [{ nombre: VACIO, texto: 'No skills yet. Write one, import a .md, or ask an agent to save a procedure: it will show up here for you to approve.' }],
-      { key: (s) => s.nombre, create: fila, update: ponerFila });
+      { key: (s) => s.nombre, create: fila, update: ponerFila, height: true });
     const vivas = estado.skills.filter((s) => s.cuerpo && s.activa).length;
     const total = estado.skills.length;
     swapText(cuenta, total ? `${vivas} of ${total} in use · the list takes ${estado.enContexto.usado} of ${estado.topes.indice} characters of context` : '');

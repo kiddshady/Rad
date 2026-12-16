@@ -570,7 +570,7 @@ function listaConfiadas() {
   }
   const pintar = () => {
     const todas = datosApp.toolsConfiadas();
-    reconcile(lista, todas.length ? todas : [{ chat: CONFIADAS_VACIO }], { key: (c) => c.chat, create: fila, update: poner });
+    reconcile(lista, todas.length ? todas : [{ chat: CONFIADAS_VACIO }], { key: (c) => c.chat, create: fila, update: poner, height: true });
     lista.dataset.cuantas = String(todas.length);
   };
   pintar();
@@ -1995,7 +1995,7 @@ function tarjetaMcp() {
   function pintar() {
     const m = datosApp.mcp();
     const orden = [...m.servidores].sort((a, b) => a.nombre.localeCompare(b.nombre));
-    reconcile(lista, orden.length ? orden : [{ id: MCP_VACIO, texto: m.disponible ? 'No servers yet.' : 'This build has no MCP support.' }], { key: (s) => s.id, create: fila, update: ponerFila });
+    reconcile(lista, orden.length ? orden : [{ id: MCP_VACIO, texto: m.disponible ? 'No servers yet.' : 'This build has no MCP support.' }], { key: (s) => s.id, create: fila, update: ponerFila, height: true });
     tarjeta.dataset.servidores = String(orden.length);
     bNuevo.disabled = !m.disponible;
     bPegar.disabled = !m.disponible;

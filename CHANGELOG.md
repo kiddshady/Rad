@@ -1,5 +1,18 @@
 # Changelog
 
+## BlackCode 1.60.3 y núcleo 0.32.0 (2026-12-16): listas que se achican sin saltar
+
+- **`reconcile()` tiene la opción `height`** (la del reconcile de Opal): la
+  caja va de su alto al nuevo en vez de saltar. Sin eso, la fila que se va sale
+  del flujo y la lista pierde su alto en un cuadro, así que lo de abajo sube de
+  golpe. Al achicarse espera a que la fila casi no se vea; si la lista es una
+  grilla, mientras viaja lleva `align-content: start` (si no, las filas se
+  estiraban al alto viejo y bajaban 39 px antes de subir). Apagada de fábrica.
+- **Borrar una tarea ya no hace saltar a Results** (Fran lo vio): subía 77 px
+  en un cuadro; ahora viaja en ~250 ms. Lo mismo al crear, al deshacer y al
+  borrar la última. También en las listas de Skills, Memory, los servidores
+  MCP y las tools de confianza. El humo mide la tarjeta de abajo al borrar.
+
 ## BlackCode 1.60.2 (2026-12-16): el modal del agente más oscuro
 
 - **El fondo del modal de un agente** (Edit agent / New agent) lleva la misma

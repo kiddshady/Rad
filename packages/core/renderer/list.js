@@ -16,7 +16,13 @@
 //   - el nuevo entra fundiéndose, y si hay alguno yéndose espera a que casi
 //     no se vea;
 //   - el primer llenado no es un cambio: aparece sin entrada (salvo que se
-//     pida con animateFirst).
+//     pida con animateFirst);
+//   - con `height`, la caja va de su alto al nuevo en vez de saltar. Sin eso,
+//     el que se va sale del flujo y la lista se achica en un cuadro: lo que
+//     está debajo de ella (el pie de la tarjeta, la tarjeta siguiente) sube de
+//     golpe. Es para listas que tienen cosas abajo (las tarjetas de una
+//     página); una lista que llena su scroll no lo necesita. Lo mismo que el
+//     `height` del reconcile de Opal (BlackCode 1.60, borrar una tarea).
 //
 // El contenedor queda a cargo de reconcile: sus hijos son los items. La
 // entrada, la salida y el viaje los pone este módulo, así que las filas no
@@ -28,7 +34,7 @@ import { ms, token, opacityNow, whenDone, SAFETY_MS } from './motion.js';
 const leaving = (el) => el.hasAttribute('data-rad-leaving');
 const keyOf = (el) => el.dataset.radKey;
 
-export function reconcile(container, items, { key, create, update, animateFirst = false } = {}) {
+export function reconcile(container, items, { key, create, update, animateFirst = false, height = false } = {}) {
   if (typeof key !== 'function' || typeof create !== 'function') throw new Error('[rad] reconcile necesita key y create');
   const first = !container._radList;
   container._radList = true;
@@ -46,6 +52,8 @@ export function reconcile(container, items, { key, create, update, animateFirst 
   // Dónde está cada uno antes de tocar nada (para el viaje), y dónde está el
   // contenedor: el viaje se mide CONTRA ÉL, no contra la ventana.
   const origin = container.getBoundingClientRect();
+  // (el alto que se ve, aunque venga viajando de un cambio anterior)
+  const h0 = origin.height;
   const before = new Map();
   for (const el of live.values()) before.set(el, el.getBoundingClientRect());
 
@@ -143,6 +151,35 @@ export function reconcile(container, items, { key, create, update, animateFirst 
         { duration: dur, delay, easing: token('ease-out'), fill: 'backwards' },
       );
       whenDone(enter, delay + dur + SAFETY_MS, () => enter.finish());
+    }
+  }
+
+  // El alto de la caja, de lo que se veía a lo de ahora. Los que se van ya no
+  // cuentan: son absolutos. Mientras viaja, lo que no entra se recorta.
+  if (height && !first) {
+    container._radGlide?.cancel();
+    const h1 = container.getBoundingClientRect().height;
+    if (Math.abs(h1 - h0) >= 1) {
+      // Al achicarse con alguno yéndose, primero se va él y después se pliega
+      // la caja: al revés, la caja lo cortaba todavía casi entero. Al crecer
+      // no se espera: primero se abre, después entra.
+      const shrinks = h1 < h0 && gone.length > 0;
+      // Si la lista es una grilla, sus filas se estiran al alto de la caja
+      // (align-content normal): con la caja todavía alta, las que siguen
+      // bajaban 39 px antes de subir. Y con la caja más baja que lo de
+      // adentro, una fila con overflow recortado se aplastaba (Memory, 1.47).
+      // Mientras viaja, cada fila mide lo suyo y queda arriba.
+      const quieto = { overflow: 'clip', alignContent: 'start', gridAutoRows: 'max-content' };
+      const glide = container.animate(
+        [{ height: `${h0}px`, ...quieto }, { height: `${h1}px`, ...quieto }],
+        shrinks
+          ? { duration: dur, delay: outDur * 0.5, easing, fill: 'backwards' }
+          : { duration: dur, easing: token('ease-out') },
+      );
+      container._radGlide = glide;
+      const done = () => { if (container._radGlide === glide) container._radGlide = null; };
+      glide.finished.then(done, done);
+      whenDone(glide, (shrinks ? outDur * 0.5 : 0) + dur + SAFETY_MS, () => glide.finish());
     }
   }
 

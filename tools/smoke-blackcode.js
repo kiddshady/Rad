@@ -5196,9 +5196,26 @@ else {
     filaT('Remind me')?.querySelector('[data-accion="tarea-borrar"]').click();
     await until(() => modal(), 2000);
     if (!modal()?.textContent.includes('Delete this task?')) fail('tareas: borrar una tarea no pidió confirmación');
+    // La tarjeta de abajo (Results) acompaña a la lista que se achica, en
+    // varios cuadros: antes la fila se esfumaba fuera del flujo y la lista
+    // perdía su alto en un cuadro, así que Results subía de golpe (Fran,
+    // 16/12/2026). Se mide la tarjeta de abajo cuadro a cuadro.
+    const resultadosT = vistaT.querySelector('[data-tarjeta="resultados"]');
+    const ysT = [];
+    let midiendoT = true;
+    const ticT = () => { ysT.push(resultadosT.getBoundingClientRect().top); if (midiendoT) requestAnimationFrame(ticT); };
+    requestAnimationFrame(ticT);
     primary()?.click();
     await closed();
     await until(() => !filaT('Remind me'), 3000);
+    await settle();
+    midiendoT = false;
+    {
+      const total = ysT[0] - ysT.at(-1);
+      const pasos = ysT.slice(1).map((y, i) => ysT[i] - y);
+      const mayor = Math.max(...pasos);
+      if (total < 20 || mayor > total * 0.6) fail(`tareas: al borrar una tarea, la tarjeta de abajo no viajó (subió ${Math.round(total)} px, ${Math.round(mayor)} en un solo cuadro)`);
+    }
     filaT('Smoke writer').querySelector('[data-accion="tarea-borrar"]').click();
     await until(() => modal(), 2000);
     primary().click();
