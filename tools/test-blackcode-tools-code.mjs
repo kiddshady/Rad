@@ -202,7 +202,10 @@ try {
     t('lo lanza sin buffer, con el script como argumento', [o.bin, o.args[0], o.args.length], ['python', '-u', 2]);
     t('en la carpeta de trabajo y con 30 s de reloj', [o.cwd, o.timeoutMs], [WS, 30000]);
     ok_('con la señal de la corrida, para que el Stop lo mate', o.signal === run.ac.signal);
-    ok_('y con el entorno de la app', o.env && o.env.PATH === process.env.PATH);
+    // (la copia del entorno guarda la clave como la trae el padre: «Path» desde
+    // PowerShell, «PATH» desde Git Bash; process.env no distingue, la copia sí)
+    const clavePath = o.env && Object.keys(o.env).find((k) => k.toUpperCase() === 'PATH');
+    ok_('y con el entorno de la app', !!clavePath && o.env[clavePath] === process.env.PATH);
     ok_('el script va a la temporal del sistema, con nombre propio y al azar',
       path.dirname(o.args[1]) === os.tmpdir() && /^blackcode-run-[0-9a-f]{12}\.py$/.test(path.basename(o.args[1])), o.args[1]);
     t('mientras corre, el script existe y es el código pedido', alCorrer, { existe: true, texto: 'print("hola")' });
