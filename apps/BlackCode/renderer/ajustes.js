@@ -9,6 +9,7 @@ import { swapText, ms, token, cancelAll, opacityNow, SAFETY_MS } from '/@core/mo
 import { toast } from '/@core/toast.js';
 import { onFlush } from '/@core/store.js';
 import { setBusy } from '/@core/busy.js';
+import { appearancePanel } from '/@core/appearance.js';
 import * as llave from './llave.js';
 import * as actualizacion from './actualizacion.js';
 import * as datosApp from './datos.js';
@@ -2307,8 +2308,34 @@ function tarjetaEnlace() {
   return tarjeta;
 }
 
+// La piel y las fuentes (Settings › Appearance): el panel lo trae el núcleo
+// (/@core/appearance.js). Aplicar reabre la app; si un agente está contestando,
+// una tarea corre o hay una conversación de voz abierta, primero pregunta.
+function tarjetaApariencia() {
+  const tarjeta = h('section', 'dm-tarjeta dm-apariencia', { 'data-tarjeta': 'apariencia' },
+    h('h2', 'dm-tarjeta-nombre', {}, 'Appearance'),
+    h('p', 'dm-tarjeta-instr', {}, 'The skin dresses the whole app: surfaces, accent, shapes and motion. The fonts are for the interface and for code and data.'),
+    appearancePanel({ beforeApply: confirmarReabrir }));
+  return tarjeta;
+}
+
+async function confirmarReabrir() {
+  const tarea = await window.rad.invoke('tareas:leer').then((e) => e?.corriendo ?? null).catch(() => null);
+  const voz = document.querySelector('.dm-isla') !== null;
+  if (!datosApp.algunoRespondiendo() && !tarea && !voz) return true;
+  const que = datosApp.algunoRespondiendo() ? 'An agent is still answering' : tarea ? 'A scheduled task is running' : 'A voice conversation is open';
+  return confirm({
+    title: 'Reopen now?',
+    text: `${que}. Reopening to apply the appearance stops it.`,
+    confirmLabel: 'Reopen',
+    danger: true,
+  });
+}
+
 export const PESTANAS = [
   { id: 'general', nombre: 'General', icono: 'ajustes' },
+  // (la piel y las fuentes: el panel del núcleo, core 0.31.0)
+  { id: 'appearance', nombre: 'Appearance', icono: 'gota' },
   { id: 'providers', nombre: 'Providers', icono: 'llave' },
   { id: 'tools', nombre: 'Tools', icono: 'tool' },
   { id: 'images', nombre: 'Images', icono: 'varita' },
@@ -2332,6 +2359,7 @@ function armar() {
   const laVoz = tarjetaVoz();
   const tarjetas = {
     general: [tarjetaNombre(), tarjetaCarpeta(), tarjetaGlosario(), tarjetaTitulos(), tarjetaFondo()],
+    appearance: [tarjetaApariencia()],
     providers: PROVEEDORES.map((p) => tarjetaLlave(p)),
     tools: [tarjetaTools(), tarjetaBusqueda(), tarjetaSubagentes()],
     images: [tarjetaImagenes()],

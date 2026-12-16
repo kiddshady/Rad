@@ -51,6 +51,8 @@ export const ICONOS = {
   // el micrófono de la isla de la conversación por voz (renderer/senales.js)
   micro: svg('<rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.8 7.5a4.2 4.2 0 0 0 8.4 0M8 11.7V14"/>'),
   onda: svg('<path d="M3 6.5v3M5.5 4.6v6.8M8 3v10M10.5 5.2v5.6M13 6.5v3"/>'),
+  // (la gota de Settings › Appearance: la misma de la vista Apariencia de la vitrina)
+  gota: svg('<path d="M8 2.5c2.6 3 4 4.9 4 6.9a4 4 0 0 1-8 0c0-2 1.4-3.9 4-6.9z"/>'),
   info: svg('<circle cx="8" cy="8" r="5.5"/><path d="M8 7.5V11"/><circle cx="8" cy="5.2" r=".6" fill="currentColor" stroke="none"/>'),
   frenar: svg('<rect x="4" y="4" width="8" height="8" rx="1.75" fill="currentColor" stroke="none"/>'),
   // (su pareja: correr. Relleno como el de frenar; el trazo redondea las puntas)

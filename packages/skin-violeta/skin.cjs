@@ -12,6 +12,8 @@ module.exports = {
   id: 'violeta',
   name: 'Violeta',
   description: 'Mono con la luz violeta: vidrio oscuro sin color, y toda la luz es amatista.',
+  // (en inglés, para una app en inglés: el panel de apariencia elige según rad.start({ lang }))
+  descriptionEn: 'Mono with a violet light: dark colorless glass, and all the light is amethyst.',
   base: '#0a0a0a',
   preview: ['#0a0a0a', '#8a4ada', '#1e1e1e', '#e0cbff', '#c099ff'],
   root: __dirname,

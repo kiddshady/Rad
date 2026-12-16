@@ -1,5 +1,22 @@
 # Changelog
 
+## BlackCode 1.60.0 y núcleo 0.31.1 (2026-12-16): Settings › Appearance
+
+- **Una pestaña nueva en Settings, Appearance** (pedido de Fran), con el panel
+  del núcleo 0.31.0: la piel (mono, que sigue siendo la de fábrica, graphite,
+  classic, glass o violeta) y la fuente de la interfaz y la del código. Al
+  aplicar, BlackCode se cierra y vuelve a abrir; si un agente está
+  contestando, corre una tarea o hay una conversación de voz abierta, primero
+  pregunta. El ícono de la pestaña es la gota de la vitrina.
+- **Las pieles traen su descripción en inglés** (`descriptionEn` en el
+  manifiesto) y el panel la usa en una app con `lang: 'en'`: BlackCode no
+  muestra castellano.
+- **`npm run shots:blackcode -- --skin <id> …`** saca las fotos con otra piel
+  (`blackcode-<piel>-<escena>.png`), y hay una escena `apariencia`.
+- El humo de BlackCode mira la pestaña: las cinco pieles, mono elegida y en
+  uso, Inter y Roboto Mono, y «Apply» apagado (y que se vea apagado) hasta que
+  algo cambie.
+
 ## Núcleo 0.31.0, fonts 0.5.0 y Rad 0.18.0 (2026-12-16): la apariencia la elige el usuario
 
 - **`rad.start({ appearance: { skins, fonts } })` y `/@core/appearance.js`.**

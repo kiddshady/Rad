@@ -6354,11 +6354,33 @@ else {
       if (Math.abs(caja.height - Math.min(innerHeight * 0.86, 880)) > 1.5) fail('ajustes: el modal mide ' + r2(caja.height) + ' px de alto (va el 86 % de la ventana, hasta 880)');
       // las siete pestañas, en orden, cada una con su ícono propio
       const tabs = [...m.querySelectorAll('.dm-ajustes-tab')];
-      if (tabs.map((t) => t.textContent.trim()).join() !== 'General,Providers,Tools,Images,Integrations,Voice,Calls,About' || tabs.some((t) => !t.querySelector('svg') || t.getAttribute('role') !== 'tab')) fail('ajustes: las pestañas son «' + tabs.map((t) => t.textContent.trim()).join() + '»');
+      if (tabs.map((t) => t.textContent.trim()).join() !== 'General,Appearance,Providers,Tools,Images,Integrations,Voice,Calls,About' || tabs.some((t) => !t.querySelector('svg') || t.getAttribute('role') !== 'tab')) fail('ajustes: las pestañas son «' + tabs.map((t) => t.textContent.trim()).join() + '»');
       // cada tarjeta, en su pestaña
       const donde = JSON.stringify(Object.fromEntries(paneles().map((p) => [p.dataset.tab, [...p.querySelectorAll('.dm-ajustes-pila > *')].map((t) => t.dataset.tarjeta ?? t.dataset.proveedor).join(' ')])));
-      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', providers: 'anthropic venice openrouter ollama elevenlabs fishaudio', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil enlace telegram', voice: 'voz', calls: 'llamada llamada-actua', about: 'acerca' });
+      const va = JSON.stringify({ general: 'nombre carpeta glosario titulos fondo', appearance: 'apariencia', providers: 'anthropic venice openrouter ollama elevenlabs fishaudio', tools: 'tools busqueda subagentes', images: 'imagenes', integrations: 'mcp movil enlace telegram', voice: 'voz', calls: 'llamada llamada-actua', about: 'acerca' });
       if (donde !== va) fail('ajustes: las tarjetas quedaron repartidas así: ' + donde);
+      // Appearance: el panel del núcleo con las cinco pieles, mono en uso y
+      // elegida, las fuentes de la app (Inter y Roboto Mono), en inglés, y
+      // «Apply» apagado (y que se vea apagado) hasta que algo cambie.
+      {
+        const ap = panel('appearance').querySelector('.rad-appearance');
+        await ap?.ready;
+        const cartas = [...(ap?.querySelectorAll('.rad-appearance-skin') ?? [])];
+        const elegida = cartas.filter((c) => c.getAttribute('aria-checked') === 'true').map((c) => c.dataset.skin).join();
+        const enUso = cartas.filter((c) => c.hasAttribute('data-active')).map((c) => c.dataset.skin).join();
+        if (cartas.map((c) => c.dataset.skin).join() !== 'mono,graphite,classic,glass,violeta') fail('ajustes: Appearance ofrece «' + cartas.map((c) => c.dataset.skin).join() + '»');
+        if (elegida !== window.rad.skin.id || enUso !== window.rad.skin.id) fail('ajustes: en Appearance la elegida es «' + elegida + '» y la en uso «' + enUso + '»; la app lleva ' + window.rad.skin.id);
+        const fuentes = [...(ap?.querySelectorAll('.rad-appearance-fonts .rad-select') ?? [])].map((x) => shown(x.querySelector('.rad-select-value'))).join();
+        if (fuentes !== 'Inter,Roboto Mono') fail('ajustes: Appearance muestra las fuentes «' + fuentes + '»');
+        const aplicar = ap?.querySelector('.rad-appearance-apply');
+        if (aplicar?.textContent !== 'Apply' || !aplicar.disabled) fail('ajustes: el botón de Appearance dice «' + aplicar?.textContent + '» o está prendido sin cambios');
+        if (aplicar && !/, 0\)$|^transparent$/.test(getComputedStyle(aplicar).backgroundColor)) fail('ajustes: «Apply» apagado se ve prendido: ' + getComputedStyle(aplicar).backgroundColor);
+        cartas.find((c) => c.dataset.skin === 'graphite')?.click();
+        if (aplicar?.disabled) fail('ajustes: elegir otra piel no prende «Apply»');
+        cartas.find((c) => c.dataset.skin === window.rad.skin.id)?.click();
+        if (!aplicar?.disabled) fail('ajustes: volver a la piel en uso no apaga «Apply»');
+        data.apariencia = cartas.map((c) => c.dataset.skin).join(', ') + '; en uso ' + enUso + '; fuentes ' + fuentes;
+      }
       await go('ajustes', 'general');
       await asentar();
       if (visibles() !== 'general' || tituloM() !== 'General' || tabs.filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.dataset.tab).join() !== 'general') fail('ajustes: en General se ve «' + visibles() + '», el título dice «' + tituloM() + '»');
@@ -6428,8 +6450,8 @@ else {
       // la pestaña ya dice «Voice» y «About»: su única tarjeta no lo repite; las demás sí llevan su nombre
       await go('ajustes', 'voice');
       await asentar();
-      if (['voice', 'calls', 'about'].some((t) => getComputedStyle(panel(t).querySelector('.dm-tarjeta > .dm-tarjeta-nombre')).display !== 'none')) fail('ajustes: la tarjeta de Voice, Calls o About repite el nombre de su pestaña');
-      if ([...m.querySelectorAll('.dm-ajustes-panel:not([data-tab="voice"]):not([data-tab="calls"]):not([data-tab="about"]) .dm-tarjeta > .dm-tarjeta-nombre')].some((n) => getComputedStyle(n).display === 'none')) fail('ajustes: una tarjeta de las otras pestañas perdió su nombre');
+      if (['appearance', 'voice', 'calls', 'about'].some((t) => getComputedStyle(panel(t).querySelector('.dm-tarjeta > .dm-tarjeta-nombre')).display !== 'none')) fail('ajustes: la tarjeta de Appearance, Voice, Calls o About repite el nombre de su pestaña');
+      if ([...m.querySelectorAll('.dm-ajustes-panel:not([data-tab="appearance"]):not([data-tab="voice"]):not([data-tab="calls"]):not([data-tab="about"]) .dm-tarjeta > .dm-tarjeta-nombre')].some((n) => getComputedStyle(n).display === 'none')) fail('ajustes: una tarjeta de las otras pestañas perdió su nombre');
       enIngles('con Settings abierto');
       // el teclado: flechas, Home y End recorren las pestañas (y las muestran)
       boton('voice').focus();

@@ -92,7 +92,7 @@ function sanitize(raw, byId, catalog) {
 }
 
 /** Los canales del panel. `fonts` son las que quedaron en uso (con su id). */
-function wire(state, { store, fonts }) {
+function wire(state, { store, fonts, lang = 'es' }) {
   ipcMain.handle('rad:appearance:get', () => {
     if (!state) return null;
     const catalog = state.withFonts ? loadCatalog() : null;
@@ -100,7 +100,8 @@ function wire(state, { store, fonts }) {
       skins: [...state.byId.values()].map((s) => ({
         id: s.id,
         name: s.name,
-        description: s.description ?? '',
+        // (una app en inglés muestra la descripción en inglés, si la piel la trae)
+        description: (lang === 'en' && s.descriptionEn) || s.description || '',
         preview: (Array.isArray(s.preview) && s.preview.length ? s.preview : [s.base]).filter((c) => /^#[0-9a-f]{3,8}$/i.test(c)),
         active: s === state.skin,
       })),

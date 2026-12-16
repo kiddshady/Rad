@@ -1,7 +1,7 @@
 {
   "name": "blackcode",
   "productName": "BlackCode",
-  "version": "1.59.1",
+  "version": "1.60.0",
   "private": true,
   "description": "BlackCode: an AI chat with several agents, each with its own provider, model, instructions and chats.",
   "author": "Kidd Shady · Umbrovex Systems",
@@ -21,7 +21,11 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@noble/ciphers": "2.4.0",
     "@rad/core": "*",
+    "@rad/skin-classic": "*",
+    "@rad/skin-glass": "*",
+    "@rad/skin-graphite": "*",
     "@rad/skin-mono": "*",
+    "@rad/skin-violeta": "*",
     "esphome-client": "2.1.0"
   },
   "build": {

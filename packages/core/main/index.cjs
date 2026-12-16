@@ -257,7 +257,7 @@ function start(options) {
     // (firma.cjs): sin appId no se instala ninguna.
     updater.setup({ enabled: options.updates !== false, store: getStore(), appId: options.appId ?? null, lang });
     const appInfo = { name: options.window?.title ?? app.getName(), version: app.getVersion() };
-    apariencia.wire(look.state, { store: getStore(), fonts });
+    apariencia.wire(look.state, { store: getStore(), fonts, lang });
     const win = createWindow({ ...options, skin, store: getStore(), appInfo, fonts, lang });
     // Windows cerrando la sesión no pasa por before-quit: lo pendiente se baja
     // acá, con lo que Windows deje de tiempo.

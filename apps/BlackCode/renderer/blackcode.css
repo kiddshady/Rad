@@ -144,9 +144,10 @@
   .dm-ajustes-pila { display: grid; gap: var(--rad-space-5); }
   /* (donde queda lo de adentro con el modal cerrado: en el documento, sin verse) */
   .dm-ajustes-guardado { display: none; }
-  /* (la pestaña ya dice «Voice», «Calls» y «About»: su primera tarjeta no lo
+  /* (la pestaña ya dice «Appearance», «Voice», «Calls» y «About»: su primera tarjeta no lo
      repite. En Calls, la segunda, «During a call, the agent can», sí lleva
      su nombre: por eso solo la primera de la pila) */
+  .dm-ajustes-panel[data-tab='appearance'] .dm-tarjeta > .dm-tarjeta-nombre:first-child,
   .dm-ajustes-panel[data-tab='voice'] .dm-tarjeta > .dm-tarjeta-nombre:first-child,
   .dm-ajustes-panel[data-tab='calls'] .dm-tarjeta:first-child > .dm-tarjeta-nombre:first-child,
   .dm-ajustes-panel[data-tab='about'] .dm-tarjeta > .dm-tarjeta-nombre:first-child { display: none; }

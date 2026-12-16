@@ -2,6 +2,10 @@
 //
 //   node tools/shots-blackcode.mjs              todas las escenas
 //   node tools/shots-blackcode.mjs chat ajustes solo esas
+//   node tools/shots-blackcode.mjs --skin graphite chat
+//                                               con otra piel (de las que ofrece
+//                                               Settings › Appearance); la foto
+//                                               sale como blackcode-graphite-<escena>.png
 //
 // Cada escena abre BlackCode en modo humo (sin foco, con datos descartables y
 // el proveedor simulado: no toca la red ni gasta un token), lo llena con
@@ -475,9 +479,17 @@ const SCENES = {
   'sin-llave': `
     await go('ajustes');
     await sleep(400);`,
+  apariencia: `
+    await go('ajustes');
+    await pestana('appearance');
+    await view('ajustes').querySelector('.rad-appearance')?.ready;
+    await sleep(900);`,
 };
 
-const picked = process.argv.slice(2);
+const args = process.argv.slice(2);
+const skinAt = args.indexOf('--skin');
+const skin = skinAt >= 0 ? args.splice(skinAt, 2)[1] : null;
+const picked = args;
 const scenes = picked.length ? picked : Object.keys(SCENES);
 const unknown = scenes.filter((s) => !(s in SCENES));
 if (unknown.length) {
@@ -492,11 +504,12 @@ function shoot(scene) {
   const data = path.join(tmp, scene);
   const script = path.join(tmp, `${scene}.js`);
   const report = path.join(tmp, `${scene}.json`);
-  const shot = path.join(OUT, `blackcode-${scene}.png`);
+  const shot = path.join(OUT, skin ? `blackcode-${skin}-${scene}.png` : `blackcode-${scene}.png`);
   fs.writeFileSync(script, `${PRELUDE}\n${SCENES[scene]}\nreturn { failures: [], data: {} };`);
   const env = { ...process.env, RAD_SMOKE: report, RAD_SMOKE_SHOT: shot, RAD_SMOKE_SCRIPT: script, RAD_DATA: data, BLACKCODE_PROVEEDOR: 'simulado' };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.RAD_SKIN;
+  if (skin) env.RAD_SKIN = skin;
   return new Promise((resolve) => {
     // (con las scrollbars flotantes en las páginas, como la app instalada: ver apps/BlackCode/main.cjs)
     const child = spawn(electron, ['--enable-features=OverlayScrollbar', path.join(ROOT, 'apps', 'BlackCode')], { env, stdio: 'inherit' });

@@ -109,6 +109,19 @@ function arrancar() {
 
   rad.start({
     skin: require('@rad/skin-mono'),
+    // Settings › Appearance (core 0.31.0, pedido de Fran el 16/12/2026): el
+    // usuario elige la piel entre estas y las fuentes de la interfaz y del
+    // código; al aplicar, la app se reabre. Mono sigue siendo la de fábrica.
+    appearance: {
+      skins: [
+        require('@rad/skin-mono'),
+        require('@rad/skin-graphite'),
+        require('@rad/skin-classic'),
+        require('@rad/skin-glass'),
+        require('@rad/skin-violeta'),
+      ],
+      fonts: true,
+    },
     renderer: path.join(__dirname, 'renderer'),
     // El appId sigue siendo el de «daimon», el nombre con que nació la app: es
     // lo que Windows usa para saber que es la misma (la desinstalación, la
