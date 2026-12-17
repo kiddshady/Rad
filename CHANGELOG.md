@@ -1,5 +1,20 @@
 # Changelog
 
+## BlackCode 1.61.1, @rad/fonts 0.6.0 y vitrina 0.18.1 (2026-12-17): el modal del agente según la piel y Google Sans Code
+
+- **La sombra del modal del agente va solo con piel opaca** (graphite,
+  classic). La 1.60.2 se la ponía con todas, y con mono el modal de vidrio
+  quedaba casi del negro de los campos y no se separaban (Fran lo vio). Usa
+  la misma marca `data-dm-opaca` que los paneles de la escena. El humo la
+  mide con la marca y sin ella.
+- **Google Sans Code entra en `@rad/fonts`** (`google-sans-code`, rol mono),
+  con los archivos de Graphite (@fontsource-variable 5.3.3, OFL). Sale sola en
+  el panel de Apariencia, así que BlackCode la ofrece en Settings › Appearance
+  para el código. Solo latín: el griego lo toma la que siga en la pila
+  (pedido de Fran).
+- La vitrina la muestra junto a JetBrains Mono y Roboto Mono, y su humo
+  comprueba que carga y que está entre las opciones.
+
 ## BlackCode 1.61.0 (2026-12-16): el redactor en un bloque y el cursor del acento
 
 - **Con una piel opaca** (graphite, classic), **el redactor va adentro de un

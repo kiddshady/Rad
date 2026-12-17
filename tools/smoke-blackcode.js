@@ -457,10 +457,21 @@ else {
     }
   }
   {
-    // El fondo lleva la misma sombra que la columna de pestañas de Settings
-    // (Fran, 1.60.2): una capa de surface-0 al 45 % encima del color del modal.
-    const fondo = getComputedStyle(modal()).backgroundImage;
-    if (!/gradient/.test(fondo) || !/0\.45\b/.test(fondo)) fail(`modal del agente: el fondo no lleva la sombra de la navegación de Settings (${fondo.slice(0, 120)})`);
+    // Con una piel opaca el fondo lleva la misma sombra que la columna de
+    // pestañas de Settings (Fran, 1.60.2): una capa de surface-0 al 45 % encima
+    // del color del modal. Con vidrio no (1.61.1): en mono lo dejaba casi del
+    // negro de los campos. El humo corre con mono: se mide sin la marca y con
+    // la marca prendida a mano.
+    const raiz = document.documentElement;
+    const tenia = 'dmOpaca' in raiz.dataset;
+    const sombra = () => { const f = getComputedStyle(modal()).backgroundImage; return /gradient/.test(f) && /0\.45\b/.test(f) ? f : ''; };
+    delete raiz.dataset.dmOpaca;
+    const conVidrio = sombra();
+    raiz.dataset.dmOpaca = '';
+    const conOpaca = sombra();
+    if (!tenia) delete raiz.dataset.dmOpaca;
+    if (!conOpaca) fail(`modal del agente: con piel opaca el fondo no lleva la sombra de la navegación de Settings (${getComputedStyle(modal()).backgroundImage.slice(0, 120)})`);
+    if (conVidrio) fail(`modal del agente: con vidrio el fondo lleva la sombra y queda del negro de los campos (${conVidrio.slice(0, 120)})`);
   }
   type(modal().querySelector('[data-campo="instrucciones"]'), INSTRUCCIONES);
   primary().click();

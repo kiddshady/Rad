@@ -32,5 +32,13 @@
       "mono"
     ],
     "note": "Viaja con Rad (OFL). Variable: peso. Trae griego."
+  },
+  "google-sans-code": {
+    "family": "Google Sans Code",
+    "css": "google-sans-code.css",
+    "roles": [
+      "mono"
+    ],
+    "note": "Viaja con Rad (OFL). Variable: peso. Solo latín: el griego lo toma la que siga en la pila."
   }
 }

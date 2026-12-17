@@ -547,6 +547,10 @@ const sample = view('texto').querySelector('.sc-mono-roboto');
 const w = (family) => { const c = document.createElement('canvas').getContext('2d'); c.font = `13px ${family}`; return c.measureText('0O1lI{}=>').width; };
 if (Math.abs(w("'Roboto Mono'") - w('monospace')) < 0.5) fail('Roboto Mono mide igual que la mono de reserva: no se está usando');
 data.robotoMono = `${roboto.filter((f) => f.status === 'loaded').length} caras cargadas, muestra en ${getComputedStyle(sample).fontFamily}`;
+// Google Sans Code (pedido de Fran, 17/12/2026) también viaja con Rad y se ve en la muestra.
+const gsc = [...document.fonts].filter((f) => f.family.replace(/["']/g, '') === 'Google Sans Code');
+if (!gsc.some((f) => f.status === 'loaded')) fail(`Google Sans Code no cargó: ${gsc.map((f) => f.status).join(', ') || 'no está declarada'}`);
+if (Math.abs(w("'Google Sans Code'") - w('monospace')) < 0.5) fail('Google Sans Code mide igual que la mono de reserva: no se está usando');
 
 // ---------- Capas ----------
 item('capas').click();
@@ -894,6 +898,7 @@ if (!view('pieles').querySelector('[data-role="mono"] .rad-select') || !view('pi
 const estado = await window.rad.appearance.get();
 if (estado?.fonts?.mono.options.some((o) => o.id === 'cascadia-mono')) fail('Cascadia Mono sigue entre las fuentes');
 if (!estado?.fonts?.mono.options.some((o) => o.id === 'jetbrains-mono')) fail('JetBrains Mono no está entre las fuentes');
+if (!estado?.fonts?.mono.options.some((o) => o.id === 'google-sans-code')) fail('Google Sans Code no está entre las fuentes');
 if (document.querySelector('.rad-titlebar-sub > :not(.rad-swap-out)')?.textContent !== window.rad.skin.name.toLowerCase()) fail('la titlebar no dice el nombre de la piel');
 const elegida = await window.rad.appearance.set({ skin: window.rad.skin.id, fonts: { mono: 'jetbrains-mono' } });
 if (elegida?.reopen !== false) fail('en el humo, aplicar la apariencia no tiene que reabrir la vitrina');

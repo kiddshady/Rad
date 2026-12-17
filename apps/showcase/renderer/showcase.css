@@ -79,8 +79,8 @@
     overflow-x: auto;
   }
 
-  /* Las dos fuentes mono, lado a lado. */
-  .sc-monos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rad-space-3); }
+  /* Las fuentes mono, lado a lado. */
+  .sc-monos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--rad-space-3); }
   .sc-mono-card { margin: 0; display: grid; gap: var(--rad-space-2); }
   .sc-mono-sample {
     margin: 0;
@@ -94,6 +94,7 @@
   }
   .sc-mono-jetbrains { font-family: 'JetBrains Mono', monospace; }
   .sc-mono-roboto { font-family: 'Roboto Mono', monospace; }
+  .sc-mono-gsc { font-family: 'Google Sans Code', monospace; }
 
   /* Controles */
   .sc-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rad-space-4); align-items: start; }
