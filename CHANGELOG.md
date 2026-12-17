@@ -1,5 +1,23 @@
 # Changelog
 
+## BlackCode 1.61.0 (2026-12-16): el redactor en un bloque y el cursor del acento
+
+- **Con una piel opaca** (graphite, classic), **el redactor va adentro de un
+  bloque un poco más grande**, como en Antigravity: un aro de 6 px entre la
+  hoja y el campo, de un gris a mitad de camino entre los dos, con un filete
+  afuera y otro en el campo. Es sombra, no otra caja: sigue al radio y no toca
+  el maquetado; el margen le hace lugar. Al soltar un archivo sigue el halo del
+  acento, ahora por fuera del aro (pedido de Fran).
+- **Settings con piel opaca: el lado de las tarjetas baja medio escalón**, a
+  mitad de camino entre el gris del modal y el de la columna de pestañas
+  (`surface-0` al 22,5 %, la mitad de la sombra de la columna). En graphite
+  pasa de `#1c1e24` a `#18191e` (pedido de Fran).
+- **El cursor de la terminal es del acento de la piel**, con su aureola, y la
+  letra de encima en `on-accent`; sin foco, el mismo bloque apagado al 30 %
+  (antes, el blanco de la app; pedido de Fran). En mono casi no cambia.
+- El humo mide las tres cosas (las de piel opaca prendiendo la marca a mano,
+  porque corre con mono).
+
 ## BlackCode 1.60.3 y núcleo 0.32.0 (2026-12-16): listas que se achican sin saltar
 
 - **`reconcile()` tiene la opción `height`** (la del reconcile de Opal): la

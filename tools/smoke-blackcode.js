@@ -218,6 +218,24 @@ if (marker?.pass === 1) {
   const estadoLlave = view('ajustes').querySelector('[data-proveedor="anthropic"] .dm-estado');
   await until(() => estadoLlave.dataset.comprobacion === 'aceptada', 3000);
   if (estadoLlave.dataset.comprobacion !== 'aceptada' || estadoLlave.dataset.tono !== 'success') fail(`al reabrir, la llave de Anthropic figura como ${estadoLlave.dataset.comprobacion}`);
+  // (1.61.0) Con una piel opaca (graphite, classic), el lado de las tarjetas de
+  // Settings baja medio escalón (surface-0 al 22,5 %, la mitad de la columna)
+  // y el redactor va adentro de un aro de 6 px con filete. El humo corre con
+  // mono: se prende la marca a mano, se mide y se apaga.
+  {
+    const raiz = document.documentElement;
+    const tenia = 'dmOpaca' in raiz.dataset;
+    const cuerpoAj = view('ajustes').querySelector('.dm-ajustes-cuerpo');
+    delete raiz.dataset.dmOpaca;
+    const sinMarca = [getComputedStyle(cuerpoAj).backgroundColor, getComputedStyle(composer).boxShadow];
+    raiz.dataset.dmOpaca = '';
+    const fondoAj = getComputedStyle(cuerpoAj).backgroundColor;
+    const aro = getComputedStyle(composer).boxShadow;
+    const margen = getComputedStyle(composer).marginTop;
+    if (!tenia) delete raiz.dataset.dmOpaca;
+    if (!/0\.225\)$/.test(fondoAj) || sinMarca[0] !== 'rgba(0, 0, 0, 0)') fail(`Settings con piel opaca: el lado de las tarjetas es ${fondoAj} (sin la marca, ${sinMarca[0]}): tiene que ser surface-0 al 22,5 % solo con piel opaca`);
+    if (!aro.includes('0px 0px 0px 6px') || !aro.includes('0px 0px 0px 7px') || margen !== '7px' || sinMarca[1].includes('0px 0px 0px 6px')) fail(`redactor con piel opaca: sin el aro de 6 px con filete y su margen (${aro.slice(0, 200)} · margen ${margen}; sin la marca: ${sinMarca[1].slice(0, 80)})`);
+  }
   await go('chat');
   // Lo último de la pasada 1 se escribió justo antes de cerrar.
   if ((await window.rad.store.read('ultimo'))?.ok !== true) fail('lo que se guardó justo antes de cerrar se perdió');
@@ -3055,8 +3073,7 @@ else {
     // no deja pasar un <style> en línea): tres <dm-estilo>, ni un <style>.
     const hojas = [...cuerpoT.querySelectorAll('dm-estilo')];
     if (hojas.length !== 3 || cuerpoT.querySelector('style') || document.adoptedStyleSheets.length < 3 || !hojas.every((n) => getComputedStyle(n).display === 'none')) fail('terminal: xterm dejó ' + hojas.length + ' <dm-estilo> y ' + cuerpoT.querySelectorAll('style').length + ' <style>, con ' + document.adoptedStyleSheets.length + ' hojas construidas');
-    // El cursor: un bloque, del blanco de la app, con la letra en el color del
-    // fondo. (La ventana del humo no tiene el foco, así que xterm lo muestra en
+    // El cursor: un bloque, del acento de la piel, con la letra en on-accent. (La ventana del humo no tiene el foco, así que xterm lo muestra en
     // contorno: se le pone la clase del bloque para leer la regla de verdad.)
     cuerpoT.querySelector('.xterm-helper-textarea').dispatchEvent(new FocusEvent('focus'));
     await teclear('\r');
@@ -3074,11 +3091,11 @@ else {
       const bloque = getComputedStyle(cursor, '::before');
       const cr = cursor.getBoundingClientRect();
       const alto = cr.height - parseFloat(bloque.top) - parseFloat(bloque.bottom);
-      const blanco = colorDe('--rad-text-1');
+      const acento = colorDe('--rad-accent');
       // (getComputedStyle devuelve un objeto VIVO: al cambiar de clase abajo,
       // `bloque` pasa a decir el apagado. Para el informe se anota ahora.)
       const conFoco = bloque.backgroundColor;
-      if (bloque.backgroundColor !== blanco || !bloque.boxShadow.startsWith(blanco) || cs.color !== colorDe('--rad-surface-0')) fail('terminal: el cursor con foco es ' + bloque.backgroundColor + ' con aureola «' + bloque.boxShadow + '» y letra ' + cs.color + ', no el bloque blanco de la app (' + blanco + ') con aureola y la letra en el fondo');
+      if (bloque.backgroundColor !== acento || !bloque.boxShadow.startsWith(acento) || cs.color !== colorDe('--rad-on-accent')) fail('terminal: el cursor con foco es ' + bloque.backgroundColor + ' con aureola «' + bloque.boxShadow + '» y letra ' + cs.color + ', no el bloque del acento (' + acento + ') con aureola y la letra en on-accent');
       if (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.outlineStyle !== 'none') fail('terminal: la celda del cursor sigue pintada (' + cs.backgroundColor + ', contorno ' + cs.outlineStyle + '): el bloque es el ::before');
       if (cr.width < 5 || Math.abs(alto / cr.height - 1) > 0.02) fail('terminal: el bloque del cursor mide ' + Math.round(cr.width) + '×' + Math.round(alto) + ' en una celda de ' + Math.round(cr.height) + ' de alto: tiene que ser el de la celda entera');
       // Sin foco: el mismo bloque, apagado, en vez del contorno hueco de xterm.

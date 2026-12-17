@@ -10,7 +10,7 @@
 //   - Cerrar el panel NO la mata: cerrar la vista de algo que está corriendo no
 //     es matarlo, y volver a abrir tiene que encontrar lo que quedó. Se muere
 //     con la app o con el botón de reiniciar.
-//   - El cursor es un bloque, del blanco de la app: el de NTX (1.8.1), con
+//   - El cursor es un bloque, del acento de la piel: el de NTX (1.8.1), con
 //     aureola y del alto de la letra con foco, y apagado sin foco. Lo dibuja
 //     el CSS (blackcode.css, «El cursor, como el de NTX»).
 //
@@ -73,8 +73,8 @@ const BLOQUES = "'BlackCode Blocks'";
 const NOMBRES = { pwsh: 'PowerShell 7', powershell: 'Windows PowerShell 5.1', cmd: 'cmd', sh: 'sh' };
 
 // La paleta. Un tema de xterm son colores en un objeto, no CSS, así que se
-// leen los tokens de la piel una vez. El cursor es el blanco de la app, y la
-// letra que queda debajo del bloque se pinta con el fondo. Los de estado
+// leen los tokens de la piel una vez. El cursor es el acento de la piel, y la
+// letra que queda debajo del bloque, on-accent (la que se lee sobre él). Los de estado
 // (rojo, verde, amarillo) son los de la piel; el azul, el magenta y el cian
 // no existen en el contrato y van fijos, apagados para que no griten al lado.
 function tema() {
@@ -85,8 +85,8 @@ function tema() {
   return {
     background: 'rgba(0, 0, 0, 0)', // lo pinta el panel
     foreground: blanco,
-    cursor: blanco,
-    cursorAccent: fondo,
+    cursor: t('accent', blanco),
+    cursorAccent: t('on-accent', fondo),
     selectionBackground: t('selection', '#ffffff3d'),
     black: fondo,
     red: t('danger', '#ef4f58'),

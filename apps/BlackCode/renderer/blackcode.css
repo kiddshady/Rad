@@ -1621,6 +1621,34 @@
     box-shadow: 0 0 0 var(--rad-line-width) var(--rad-line), var(--rad-shadow-2);
   }
   :root[data-dm-opaca] .dm-nav-tab[aria-selected='true'] { background: var(--rad-surface-3); }
+  /* Settings con piel opaca: el lado de las tarjetas baja medio escalón, a
+     mitad de camino entre el gris del modal y el de la columna de pestañas
+     (que lleva el 45 % de surface-0: acá, la mitad). Pedido de Fran el
+     16/12/2026, con graphite. Es la misma sombra que la columna, así la
+     columna no cambia. */
+  :root[data-dm-opaca] .dm-ajustes-cuerpo { background: color-mix(in srgb, var(--rad-surface-0) 22.5%, transparent); }
+  /* El redactor dentro de un bloque un poco más grande, como en Antigravity
+     (pedido de Fran el 16/12/2026): un aro de --dm-aro entre la hoja y el
+     campo, con un filete afuera y otro en el campo. Es sombra, no otra caja:
+     sigue al radio solo (radio + aro) y no toca el maquetado del campo; el
+     margen le hace lugar arriba y abajo. */
+  :root[data-dm-opaca] .dm-redactor {
+    --dm-aro: 6px;
+    margin-block: calc(var(--dm-aro) + var(--rad-line-width));
+    box-shadow:
+      inset 0 0 0 var(--rad-line-width) var(--rad-line),
+      0 0 0 var(--dm-aro) color-mix(in srgb, var(--rad-surface-1) 50%, var(--rad-surface-2)),
+      0 0 0 calc(var(--dm-aro) + var(--rad-line-width)) var(--rad-line),
+      var(--rad-shadow-1);
+  }
+  :root[data-dm-opaca] .dm-redactor[data-soltar] {
+    box-shadow:
+      inset 0 0 0 var(--rad-line-width) var(--rad-line-strong),
+      0 0 0 var(--dm-aro) color-mix(in srgb, var(--rad-surface-1) 50%, var(--rad-surface-2)),
+      0 0 0 calc(var(--dm-aro) + var(--rad-line-width)) var(--rad-line),
+      0 0 0 calc(var(--dm-aro) + 3px) var(--rad-accent-soft),
+      var(--rad-shadow-1);
+  }
   .dm-canvas[data-abierto], .dm-nav[data-abierto], .dm-term[data-abierto] {
     opacity: 1;
     transform: none;
@@ -1883,6 +1911,8 @@
      aureola, que parpadea apagando el bloque y la aureola juntos; sin foco, el
      mismo bloque apagado (no el contorno hueco de xterm), que dice «esta shell
      está viva, pero no es acá donde escribís».
+     Del color del acento de la piel (pedido de Fran el 16/12/2026; antes era
+     el blanco de la app), con la letra de encima en on-accent.
      El bloque es un ::before del alto de la celda, que es el de la letra (el
      interlineado es 1, como en NTX). La letra queda encima (`isolation` +
      z-index -1).
@@ -1903,15 +1933,15 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background-color: var(--rad-text-1);
-    box-shadow: 0 0 7px var(--rad-text-1);
+    background-color: var(--rad-accent);
+    box-shadow: 0 0 7px var(--rad-accent);
   }
   /* (xterm recorta cada renglón: la aureola, más alta que el bloque, salía
      cortada en seco arriba y abajo. Solo el renglón del cursor deja ver afuera.) */
   .dm-term-cuerpo .xterm-rows > div:has(> .xterm-cursor) { overflow: visible !important; }
   .dm-term-cuerpo .xterm-rows .xterm-cursor.xterm-cursor-outline::before {
-    background-color: color-mix(in srgb, var(--rad-text-1) 30%, transparent);
-    box-shadow: 0 0 6px color-mix(in srgb, var(--rad-text-1) 22%, transparent);
+    background-color: color-mix(in srgb, var(--rad-accent) 30%, transparent);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--rad-accent) 22%, transparent);
   }
   .dm-term-cuerpo .xterm-rows.xterm-focus .xterm-cursor.xterm-cursor-blink.xterm-cursor-block::before {
     animation: dm-cursor-parpadeo 1s step-end infinite;

@@ -252,7 +252,7 @@ if (WIN) {
   ok('viaja con su licencia', fs.existsSync(path.join(vendor, 'LICENSE')));
   const panel = fs.readFileSync(path.join(APP, 'renderer', 'terminal.js'), 'utf8');
   ok('el panel define <dm-estilo>', panel.includes("customElements.define('dm-estilo'"));
-  ok('el cursor es un bloque, del blanco de la app', /cursorStyle: 'block'/.test(panel) && /cursor: blanco/.test(panel) && /const blanco = t\('text-1'/.test(panel));
+  ok('el cursor es un bloque, del acento de la piel, con la letra en on-accent', /cursorStyle: 'block'/.test(panel) && /cursor: t\('accent'/.test(panel) && /cursorAccent: t\('on-accent'/.test(panel));
   ok('el PTY se desempaqueta del asar (sus .exe y .dll se lanzan desde el disco)', pkg.build.asarUnpack.includes('node_modules/@lydell/**/*') && typeof pkg.dependencies['@lydell/node-pty'] === 'string');
 }
 
