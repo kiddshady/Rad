@@ -1,5 +1,11 @@
 # Changelog
 
+## La firma llega a las apps que no son de Rad (2026-12-22): solo herramientas
+
+`release.mjs` publica también Scrawl, Umbral y Calco, firmadas con la misma clave.
+Cada una lleva una copia de la verificación (`tools/firma-suelta`), y el release se
+niega si la copia no es la de acá. Ver `packages/core/docs/firma-actualizaciones.md`.
+
 ## Pieles: apagado se ve apagado (2026-12-22): núcleo 0.33.1, classic 0.7.3, glass 0.3.2, mono 0.1.6, violeta 0.1.3, graphite 0.1.3, vitrina 0.18.3
 
 Repaso entero del CSS del núcleo y de las cinco pieles.

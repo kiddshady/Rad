@@ -1,6 +1,11 @@
 // Publica una app de Rad en su repo de releases.
 //
 //   node tools/release.mjs apps/showcase --title "lo nuevo" --notes notas.md
+//   node tools/release.mjs S:/tools/Calco --title "lo nuevo" --notes notas.md
+//
+// Lo segundo es para las apps que no están hechas con Rad (Scrawl, Umbral,
+// Calco): llevan una copia de la verificación (tools/firma-suelta) y tienen su
+// propio repo, que tiene que estar commiteado y subido.
 //
 // 1. Compila el instalador LOCAL (--publish never). No se usa el publish de
 //    electron-builder: en la 26 a veces crea dos borradores gemelos para el
@@ -30,6 +35,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { abrir } from './clave-release.mjs';
+import { comprobarCopia } from './firma-suelta/copiar.mjs';
 
 const require = createRequire(import.meta.url);
 const firma = require('../packages/core/main/firma.cjs');
@@ -46,7 +52,10 @@ if (!fs.existsSync(pkgFile)) {
   process.exit(1);
 }
 const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
-const { owner, repo } = pkg.build?.publish ?? {};
+const { owner, repo } = [pkg.build?.publish].flat()[0] ?? {};
+// Una app con su propio repo, fuera del monorepo.
+const ROOT = path.resolve(import.meta.dirname, '..');
+const suelta = path.relative(ROOT, appDir).startsWith('..') || path.isAbsolute(path.relative(ROOT, appDir));
 if (!owner || !repo) {
   console.error(`${pkg.name}: falta build.publish (owner y repo) en el package.json`);
   process.exit(1);
@@ -59,7 +68,19 @@ if (!appId) {
 }
 // La app verifica contra el appId que le pasa a rad.start: tienen que ser el mismo.
 const mainFile = path.join(appDir, pkg.main || 'main.cjs');
-if (!fs.readFileSync(mainFile, 'utf8').includes(`'${appId}'`)) {
+if (suelta) {
+  // Acá no hay rad.start: la app trae su copia de la verificación y su appId.
+  try {
+    comprobarCopia(appDir, appId);
+    const git = (...a) => execFileSync('git', ['-C', appDir, ...a], { encoding: 'utf8' }).trim();
+    if (git('status', '--porcelain', '--untracked-files=no')) throw new Error('hay cambios sin commitear');
+    const enElRemoto = git('ls-remote', 'origin', `refs/tags/v${version}`, `refs/tags/v${version}^{}`).split('\n').at(-1).split('\t')[0];
+    if (enElRemoto !== git('rev-parse', 'HEAD')) throw new Error(`el tag v${version} no está subido o no es este commit`);
+  } catch (err) {
+    console.error(`${pkg.name}: ${err.message}`);
+    process.exit(1);
+  }
+} else if (!fs.readFileSync(mainFile, 'utf8').includes(`'${appId}'`)) {
   console.error(`${pkg.name}: el main no le pasa a rad.start el appId del build (${appId}): la app rechazaría su propia actualización`);
   process.exit(1);
 }
@@ -119,13 +140,20 @@ try {
 } catch { /* no existe: seguimos */ }
 
 console.log(`compilando ${product} ${version}…`);
-fs.rmSync(path.join(appDir, 'dist'), { recursive: true, force: true });
+// El dist de una app suelta guarda sus instaladores viejos: no se vacía.
+if (!suelta) fs.rmSync(path.join(appDir, 'dist'), { recursive: true, force: true });
 execFileSync('npx', ['electron-builder', '--win', '--publish', 'never'], { cwd: appDir, stdio: 'inherit', shell: process.platform === 'win32' });
 
 const dist = path.join(appDir, 'dist');
 firmarDist(dist, checkTrio(dist, 'local', false));
 const exeName = checkTrio(dist, 'local');
 const files = [exeName, `${exeName}.blockmap`, 'latest.yml'].map((f) => path.join(dist, f));
+// La portable no se actualiza sola: va al lado, para bajarla a mano.
+const portable = pkg.build.portable?.artifactName?.replace('${productName}', product).replace('${version}', version).replace('${ext}', 'exe');
+if (portable) {
+  if (!fs.existsSync(path.join(dist, portable))) throw new Error(`falta ${portable}`);
+  files.push(path.join(dist, portable));
+}
 console.log(`trío local ok y firmado: ${exeName}`);
 
 const notesFile = path.join(os.tmpdir(), `rad-notes-${process.pid}.md`);

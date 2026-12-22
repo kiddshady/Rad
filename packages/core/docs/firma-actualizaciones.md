@@ -135,6 +135,20 @@ updater viejo.
    a tono), la baja, la rechaza, la borra de la caché y no instala. Con el
    release publicado de verdad, queda «lista».
 
+## Las apps que no están hechas con Rad
+
+Scrawl, Umbral y Calco usan la misma clave desde el 22/12/2026 (0.9.1, 1.3.4 y
+0.8.1). Cada una lleva en `firma/` (o `src/firma/`) una copia de `firma.cjs`,
+de `clave-actualizaciones.cjs` y de `tools/firma-suelta/barrera.cjs`, que pone
+en su updater las mismas tres barreras. Lo propio es `app.cjs`, con su appId.
+
+- `node tools/firma-suelta/copiar.mjs S:/tools/<App>` pone las copias al día.
+  Si cambia la clave o `firma.cjs`, hay que correrlo en las tres.
+- Se publican igual que las de acá, con la ruta de la app:
+  `node tools/release.mjs S:/tools/<App> --title "…" --notes …`. Se niega si una
+  copia no es la de Rad, si el appId no coincide, si hay cambios sin commitear o
+  si el tag no está subido. La portable va al release sin firma: no se actualiza.
+
 ## Lo que no cubre
 
 - Un agente con shell que esté corriendo justo cuando Fran tipea la contraseña
