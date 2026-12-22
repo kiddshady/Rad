@@ -34,6 +34,8 @@ const { EventEmitter } = require('node:events');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { deSistema } = require('./tools/sistema.cjs');
 
 let Client;
 let StdioClientTransport;
@@ -52,6 +54,29 @@ const RESULTADO_MAX = 8000;
 const ESPERA_LLAMADA_MS = 60000;
 const ESPERA_LOCAL_MS = 180000;  // la primera vez npx baja el paquete
 const ESPERA_REMOTO_MS = 30000;
+const GRACIA_MS = 800;           // lo que tiene un servidor local para irse solo cuando se le cierra la entrada
+
+// ---------- Los procesos de los servidores locales ----------
+// `npx`, `uvx` y compañía van adentro de un cmd.exe (resolveStdioSpawn), y el SDK
+// al cerrar mata solo a ese cmd: el servidor de verdad, que cuelga de él, seguía
+// corriendo para siempre, también con la app cerrada (reproducido el 22/12/2026
+// con un servidor que no se va al cerrarle la entrada). Se le da un momento para
+// irse solo y, si no, se baja el árbol entero MIENTRAS el cmd sigue vivo: muerto
+// él, ya no se sabe quién colgaba de quién.
+const corriendo = (hijo) => Boolean(hijo) && hijo.exitCode === null && hijo.signalCode === null;
+function bajarArbol(hijo) {
+  if (!corriendo(hijo) || !hijo.pid) return Promise.resolve();
+  if (process.platform !== 'win32') { try { hijo.kill('SIGKILL'); } catch { /* ya se fue */ } return Promise.resolve(); }
+  return new Promise((resolve) => {
+    const tope = setTimeout(resolve, 3000);
+    const fin = () => { clearTimeout(tope); resolve(); };
+    try {
+      const t = spawn(deSistema('taskkill.exe'), ['/pid', String(hijo.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      t.on('error', fin);
+      t.on('exit', fin);
+    } catch { fin(); }
+  });
+}
 
 // PATH sano para el subproceso: colapsa cualquier casing de PATH a uno solo y
 // re-agrega los dirs típicos de node/npm (nvm-windows suele romper esto).
@@ -284,6 +309,7 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
   const eventos = new EventEmitter();
   let servidores = null;          // [{ id, nombre, tipo, comando, args, url, preguntar, activo, secreto }]
   const conns = new Map();        // id → { epoch, client, transport, status, tools, error, name, cortadas }
+  const hijos = new Set();        // los procesos de los servidores locales que siguen vivos
   let epochActual = 0;
 
   // (los que no pasan la revisión al cargar no arrancan ni se ven, pero vuelven
@@ -388,6 +414,14 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
         // Hay que leer su stderr: sin nadie leyendo, un servidor que escribe mucho
         // ahí se queda trabado con la tubería llena. El final sirve de explicación.
         transport.stderr?.on('data', (d) => { quejas = (quejas + String(d)).slice(-1000); });
+        // (el SDK suelta su proceso apenas empieza a cerrar: se anota al nacer)
+        const arrancar = transport.start.bind(transport);
+        transport.start = async () => {
+          const naciendo = arrancar();
+          const hijo = transport._process;
+          if (hijo) { transport.hijo = hijo; hijos.add(hijo); hijo.once('exit', () => hijos.delete(hijo)); }
+          await naciendo;
+        };
         await client.connect(transport, { timeout: ESPERA_LOCAL_MS });
       }
       // La lista se pagina. Solo «no implementa tools» (-32601) cuenta como lista
@@ -415,8 +449,7 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
         inputSchema: (tl.inputSchema && tl.inputSchema.type) ? tl.inputSchema : { type: 'object', properties: {} },
       }));
       if (!vigente()) {
-        try { await client.close(); } catch { /* ya cerrado */ }
-        try { await transport.close(); } catch { /* ya cerrado */ }
+        await cerrarPar(client, transport);
         return;
       }
       // (un servidor con cientos de tools no le llena el contexto al modelo: se
@@ -431,8 +464,7 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
         avisar();
       };
     } catch (err) {
-      if (client) { try { await client.close(); } catch { /* ya cerrado */ } }
-      if (transport) { try { await transport.close(); } catch { /* ya cerrado */ } }
+      await cerrarPar(client, transport);
       if (!vigente()) return;
       conns.set(id, { epoch, client: null, transport: null, status: 'error', tools: [], cortadas: 0, error: sinSecretos(`${String((err && err.message) || err)}${quejas.trim() ? ` · ${quejas.trim().slice(-250)}` : ''}`, secretos).slice(0, 400), name: s.nombre });
     }
@@ -442,8 +474,23 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
   /** Cierra una conexión (su cliente y su transporte; un local es un proceso hijo). */
   async function soltar(c) {
     c.closing = true; // este cierre sí se pidió: que onclose no lo marque como error
-    if (c.client) { try { await c.client.close(); } catch { /* */ } }
-    if (c.transport) { try { await c.transport.close(); } catch { /* */ } }
+    await cerrarPar(c.client, c.transport);
+  }
+  /** Cierra cliente y transporte; de un local, además, todo lo que lanzó. */
+  async function cerrarPar(client, transport) {
+    const hijo = transport?.hijo;
+    const cierre = (async () => {
+      try { await client?.close(); } catch { /* ya cerrado */ }
+      try { await transport?.close(); } catch { /* ya cerrado */ }
+    })();
+    if (corriendo(hijo)) {
+      await new Promise((resolve) => {
+        const t = setTimeout(resolve, GRACIA_MS);
+        hijo.once('exit', () => { clearTimeout(t); resolve(); });
+      });
+      await bajarArbol(hijo);
+    }
+    await cierre;
   }
   async function desconectar(id, callado) {
     const c = conns.get(id);
@@ -631,8 +678,14 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
     reconectar: (id) => (cargar().some((s) => s.id === id) ? conectar(id) : Promise.resolve()),
     /** Al arrancar la app: conecta los activos, todos a la vez (uno lento no frena a los demás). */
     async conectarActivos() { await Promise.all(cargar().filter((s) => s.activo !== false).map((s) => conectar(s.id))); },
-    /** Al salir: cierra todo (los locales son procesos hijos, y en Windows sobreviven a la app). */
-    async cerrar() { for (const id of [...conns.keys()]) await desconectar(id, true); },
+    /** Al salir: cierra todo, todos a la vez. Un local que todavía estaba conectando se baja sin esperar. */
+    async cerrar() {
+      const conectados = new Set([...conns.values()].map((c) => c.transport?.hijo).filter(Boolean));
+      const aMedias = [...hijos].filter((p) => !conectados.has(p));
+      await Promise.all([...[...conns.keys()].map((id) => desconectar(id, true)), ...aMedias.map(bajarArbol)]);
+    },
+    /** ¿Queda algún servidor local corriendo? (al salir hay que esperarlo) */
+    hayProcesos: () => [...hijos].some(corriendo),
     specs,
     grupos,
     expandir,

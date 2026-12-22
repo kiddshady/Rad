@@ -167,7 +167,6 @@ function crear({ python = () => '', script, lanzar = spawn, config = () => ({}),
       proc = null;
       cargado = null;
       clearTimeout(ocio);
-      if (p.pedidoSalir) { poner({ estado: 'off', error: '' }); cerrarTurnos('The voice was stopped.'); return; }
       const falta = /No module named '([\w.]+)'/.exec(ultimoError)?.[1];
       poner({ estado: 'error', error: falta ? `That Python is missing the “${falta}” package.` : `The voice stopped (exit ${codigo ?? '?'}).${ultimoError ? ` ${ultimoError.split('\n').filter(Boolean).pop().slice(0, 200)}` : ''}` });
       cerrarTurnos(e.error);
@@ -273,6 +272,14 @@ function crear({ python = () => '', script, lanzar = spawn, config = () => ({}),
     // apaga cuando el usuario cambió el Python, la muestra o el modelo, y un
     // «falta la muestra» de antes ya no es verdad)
     if (!p) { poner({ estado: 'off', error: '' }); return; }
+    // (desde ya no es el proceso de nadie: una frase que llega mientras se va
+    // levanta otro, en vez de escribirle al que se está yendo; igual que en
+    // escucha.cjs. Con la muestra recién cambiada, probar la voz no sonaba)
+    proc = null;
+    cargado = null;
+    clearTimeout(vigia);
+    poner({ estado: 'off', error: '' });
+    cerrarTurnos('The voice was stopped.');
     p.pedidoSalir = true;
     try { p.stdin.write('{"op":"salir"}\n'); p.stdin.end(); } catch { /* ya se fue */ }
     const t = setTimeout(() => { try { p.kill(); } catch { /* ya se fue */ } }, 3000);

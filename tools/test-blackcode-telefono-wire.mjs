@@ -99,6 +99,10 @@ const AGENTE_EL = 'agent_prueba0123456789';
   ok('celu 2: una llamada quieta hace rato se reemplaza', r3.ok && r3.conversacion !== r1.conversacion && w.tel.actividad(r1.conversacion) === null, JSON.stringify(r3));
   const fin3 = x.invocar('llamada:remota-fin', r3.conversacion);
   ok('celu: su «end» con su id la corta', fin3.ok === true && x.invocar('llamada:remota-estado').activa === false);
+  // los dos a la vez: el segundo llega mientras al primero se le pide la dirección
+  const juntos = await Promise.all([1, 2].map(() => x.invocar('llamada:remota', { agente: 'zac', agenteEl: AGENTE_EL })));
+  ok('dos celus en el mismo instante: entra uno solo', juntos.filter((r) => r.ok).length === 1 && /from a phone/.test(juntos.find((r) => !r.ok)?.error ?? ''), JSON.stringify(juntos.map((r) => r.ok)));
+  x.invocar('llamada:remota-fin', juntos.find((r) => r.ok).conversacion);
   // (un celu viejo, sin id, sigue cortando la que haya)
   await x.invocar('llamada:remota', { agente: 'zac', agenteEl: AGENTE_EL });
   ok('celu viejo: «end» sin id corta la que haya', x.invocar('llamada:remota-fin', '').ok === true && x.invocar('llamada:remota-estado').activa === false);

@@ -615,7 +615,19 @@ function wire(rad, { llave, enlace = null }) {
   // frenar nada (un local puede tardar: npx baja el paquete la primera vez).
   // Al salir se cierran: los locales son procesos hijos.
   mcp.conectarActivos().catch(() => {});
-  require('electron').app.on('before-quit', () => { mcp.cerrar().catch(() => {}); });
+  // La salida los espera (con tope): bajar lo que lanzó un `npx` lleva un
+  // momento, y si la app se iba antes quedaba corriendo para siempre.
+  {
+    const { app } = require('electron');
+    let cerrados = false;
+    let cerrando = null;
+    app.on('before-quit', (ev) => {
+      if (cerrados || (!cerrando && !mcp.hayProcesos())) { if (!cerrando) mcp.cerrar().catch(() => {}); return; }
+      ev.preventDefault();
+      cerrando ??= Promise.race([mcp.cerrar().catch(() => {}), new Promise((r) => setTimeout(r, 4000))])
+        .then(() => { cerrados = true; app.quit(); });
+    });
+  }
   // El latido de las tareas programadas: cada 30 s, y una vez a los 3 s de
   // abrir (lo que tocaba con la app cerrada corre ahí, una vez).
   tareas.arrancar();
@@ -713,14 +725,20 @@ function wire(rad, { llave, enlace = null }) {
   });
   rad.handle('chat:titular', (que) => titular(que && typeof que === 'object' ? que : {}));
 
+  // En el humo, el guion hace que guardar una nota o el Core falle (un disco
+  // lleno): es la única forma de ver qué pasa con lo que se escribió.
+  let fallaGuardar = false;
+  const fallar = () => { if (fallaGuardar) throw new Error('smoke: could not write'); };
+
   // ---------- Las notas ----------
   // Los canales de su vista. Los cuerpos son los de NeonCode (notas.cjs): cada
   // uno ataja sus errores y contesta un valor que la vista puede leer.
   {
     const n = herramientas.notas.ipc;
+    if (taller) rad.handle('humo:fallar', (que) => { fallaGuardar = que === true; });
     rad.handle('notas:lista', () => n.list());
     rad.handle('notas:crear', (que) => n.create(que ?? {}));
-    rad.handle('notas:guardar', (que) => n.update(que ?? {}));
+    rad.handle('notas:guardar', (que) => { fallar(); return n.update(que ?? {}); });
     rad.handle('notas:borrar', (id) => n.remove(id));
     rad.handle('notas:fijar', (que) => n.pin(que ?? {}));
     rad.handle('notas:mover', (que) => n.setFolder(que ?? {}));
@@ -741,7 +759,7 @@ function wire(rad, { llave, enlace = null }) {
   // un agente nuevo sin explicación (auditoría del 02/12/2026).
   rad.handle('datos:problemas', () => rad.store.issues.map((p) => ({ ...p })));
   rad.handle('memoria:leer', (que) => memoriaDe(que?.agente)?.estado() ?? null);
-  rad.handle('memoria:core', (que) => { const m = memoriaDe(que?.agente); return m ? m.ponerCore(que?.texto, que?.base) : null; });
+  rad.handle('memoria:core', (que) => { fallar(); const m = memoriaDe(que?.agente); return m ? m.ponerCore(que?.texto, que?.base) : null; });
   rad.handle('memoria:agregar', (que) => memoriaDe(que?.agente)?.agregar({ hecho: que?.hecho, detalle: que?.detalle, de: 'user' }) ?? NO_AGENTE);
   rad.handle('memoria:editar', (que) => memoriaDe(que?.agente)?.editar(String(que?.id ?? ''), { hecho: que?.hecho, detalle: que?.detalle }) ?? NO_AGENTE);
   rad.handle('memoria:borrar', (que) => memoriaDe(que?.agente)?.borrar(String(que?.id ?? '')) ?? NO_AGENTE);

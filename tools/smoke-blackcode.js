@@ -1421,7 +1421,7 @@ else {
     const pz = () => modal()?.querySelector('.dm-zoom-pct')?.textContent ?? '';
     const antesZ = pz();
     lz?.dispatchEvent(new WheelEvent('wheel', { deltaY: -480, bubbles: true, cancelable: true, clientX: Math.round(lz.getBoundingClientRect().left + 200), clientY: Math.round(lz.getBoundingClientRect().top + 150) }));
-    await sleep(dur('fast') + 200);
+    await until(() => parseInt(pz(), 10) > parseInt(antesZ, 10), 2000);
     if (!(parseInt(pz(), 10) > parseInt(antesZ, 10))) fail(`visor: la rueda no acercó (${antesZ} → ${pz()})`);
     enIngles('en el visor');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -1705,6 +1705,15 @@ else {
     if (!guardado.endsWith('sum.js')) fail('canvas: exportar dijo «' + guardado + '»');
 
     // El agente borra el primero: va a la papelera, y el aviso lo trae de vuelta.
+    // (con un borrador sin guardar encima: vuelve con él)
+    const tarjetaDe = (id) => tarjetasC().find((n) => n.dataset.radKey === id);
+    const otroC = tarjetasC().find((n) => n.dataset.radKey !== idC)?.dataset.radKey;
+    tarjetaDe(idC)?.click();
+    await until(() => tituloC() === 'Study plan', 3000);
+    await settle();
+    boton('editar').click();
+    await settle();
+    type(area(), 'DRAFT ON A DELETED ONE');
     await corre({ action: 'delete', id: idC });
     if (tarjetasC().length !== 1) fail('canvas: después de que el agente borró uno, la barra tiene ' + tarjetasC().length);
     const aviso = avisos().find((n) => n.textContent.includes('The agent deleted'));
@@ -1712,6 +1721,19 @@ else {
     aviso?.querySelector('.rad-toast-action')?.click();
     await until(() => tarjetasC().length === 2, 3000);
     if (tarjetasC().length !== 2) fail('canvas: Restore no trajo el canvas de vuelta');
+    if (!aviso?.textContent.includes('unsaved draft')) fail('canvas: el aviso del borrado no dice que había un borrador: «' + aviso?.textContent + '»');
+    await settle();
+    tarjetaDe(idC)?.click();
+    await until(() => area()?.value === 'DRAFT ON A DELETED ONE', 3000);
+    if (area()?.value !== 'DRAFT ON A DELETED ONE') fail('canvas: al restaurar uno que se estaba editando se perdió el borrador (quedó «' + area()?.value + '»)');
+    boton('cancelar').click();
+    await until(() => modal(), 2000);
+    primary()?.click();
+    await closed();
+    await settle();
+    tarjetaDe(otroC)?.click(); // (queda abierto el que estaba)
+    await until(() => tituloC() === 'sum.js', 3000);
+    await settle();
 
     // La biblioteca: todos, con buscador.
     chatView.querySelector('[data-accion="canvas-biblioteca"]').click();
@@ -2522,6 +2544,30 @@ else {
     await until(() => !hoja.hasAttribute('data-editando'), 3000);
     await corre({ name: 'notepad', args: { query: 'shopping' } });
     if (!lee('notepad').includes('- mine') || lee('notepad').includes('rewritten by the agent')) fail('notas: después de guardar no quedó la versión del usuario: ' + lee('notepad').slice(0, 200));
+
+    // Si no se puede guardar, irse a otra nota pregunta; quedarse no pierde nada.
+    {
+      boton('nota-editar').click();
+      await settle();
+      const conMas = areaN().value + '\n- unsaved line';
+      await window.rad.invoke('humo:fallar', true);
+      type(areaN(), conMas);
+      await until(() => guardadoN() === 'Not saved', 4000);
+      if (guardadoN() !== 'Not saved') fail('notas: con el disco fallando dice «' + guardadoN() + '»');
+      notasL().find((n) => n.textContent.includes('Ideas'))?.click();
+      await until(() => modal(), 3000);
+      if (!modal()?.textContent.includes('Leave without saving?')) fail('notas: irse de una nota que no se pudo guardar no pregunta');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await closed();
+      if (areaN()?.value !== conMas) fail('notas: quedarse en la nota perdió lo escrito');
+      await window.rad.invoke('humo:fallar', false);
+      type(areaN(), conMas);
+      await until(() => guardadoN() === 'Saved', 4000);
+      if (!(await window.rad.invoke('notas:lista')).some((n) => n.content === conMas)) fail('notas: cuando se pudo guardar de nuevo, lo escrito no quedó');
+      boton('nota-editar').click();
+      await until(() => !hoja.hasAttribute('data-editando'), 3000);
+      await settle();
+    }
 
     // La borran por otro lado sin que la vista se entere (el store directo)
     // mientras se escribe: al guardar, lo escrito queda como una nota nueva y
@@ -3789,6 +3835,26 @@ else {
         await until(() => tituloM().includes(datosM.agente(agenteM0).nombre) && !vista.querySelector('.dm-memoria-cajon[data-relevo], .dm-memoria-cajon[data-volviendo]'), 3000);
         await settle();
       }
+      // Si «About you» no se pudo guardar, cambiar de agente pregunta; quedarse no pierde nada.
+      {
+        const antesCore = areaCore.value;
+        await window.rad.invoke('humo:fallar', true);
+        type(areaCore, antesCore + 'unsaved line\n');
+        selM.click();
+        await until(() => menus().length > 0, 2000);
+        await pick('No tools model');
+        await until(() => modal(), 3000);
+        if (!modal()?.textContent.includes('Leave without saving?')) fail('memoria: irse con el texto sin poder guardar no pregunta');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await closed();
+        if (areaCore.value !== antesCore + 'unsaved line\n' || !tituloM().includes(datosM.agente(agenteM0).nombre)) fail('memoria: quedarse perdió lo escrito, o igual cambió de agente');
+        await window.rad.invoke('humo:fallar', false);
+        type(areaCore, antesCore);
+        await until(() => guardadoM() === 'Saved' || guardadoM() === '', 3000);
+        await sleep(700);
+        await settle();
+        if ((await mem()).core !== antesCore) fail('memoria: después de la falla el texto fijo quedó en ' + JSON.stringify((await mem()).core));
+      }
       // (lo que pasa por el cajón se anota mientras pasa: el relevo dura menos que un settle)
       const pasos = [];
       const obs = new MutationObserver(() => { const c = vista.querySelector('.dm-memoria-cajon'); pasos.push((c.hasAttribute('data-relevo') ? 'R' : '') + (c.hasAttribute('data-volviendo') ? 'V' : '') + ':' + areaCore.value.length); });
@@ -4944,10 +5010,18 @@ else {
 
     // Apagado: su grupo se va y sus tools también; el agente conserva la marca y al prenderlo vuelve.
     await go('ajustes', 'integrations');
+    const pliegueM = filaM('Smoke').querySelector('.dm-mcp-tools').closest('.dm-mcp-pliegue');
+    const altoM = pliegueM.offsetHeight;
     filaM('Smoke').querySelector('[data-accion="mcp-activo"]').click();
     await until(() => filaM('Smoke')?.dataset.estado === 'off', 3000);
+    {
+      // las tools de la fila se pliegan, no desaparecen de golpe
+      const altos = [];
+      for (const t0 = performance.now(); performance.now() - t0 < dur('base') + 100;) { altos.push(pliegueM.offsetHeight); await frame(); }
+      if (!(altoM > 8) || !altos.some((a) => a > 1 && a < altoM - 1)) fail('mcp: al apagar el servidor sus tools se van de golpe: ' + altoM + ' → ' + [...new Set(altos)].join(' → '));
+    }
     await settle();
-    if (shown(filaM('Smoke').querySelector('.dm-estado-texto')) !== 'Turned off' || !filaM('Smoke').querySelector('.dm-mcp-tools').hidden || !filaM('Smoke').querySelector('[data-accion="mcp-reconectar"]').hidden) fail('mcp: apagado, la fila dice «' + shown(filaM('Smoke').querySelector('.dm-estado-texto')) + '»');
+    if (shown(filaM('Smoke').querySelector('.dm-estado-texto')) !== 'Turned off' || filaM('Smoke').querySelector('.dm-mcp-tools').closest('.dm-mcp-pliegue').offsetHeight !== 0 || getComputedStyle(filaM('Smoke').querySelector('[data-accion="mcp-reconectar"]')).opacity !== '0') fail('mcp: apagado, la fila dice «' + shown(filaM('Smoke').querySelector('.dm-estado-texto')) + '»');
     if (datosM.gruposTools().some((g) => g.mcp) || cuantas() !== antes) fail('mcp: apagado el servidor sigue su grupo, o el agente sigue contando sus tools (' + cuantas() + ')');
     if (!datosM.toolsDe(datosM.agenteActual()).includes(grupoM.tools[0])) fail('mcp: apagar el servidor le sacó la marca al agente');
     // (cambiarle otras tools al agente con el servidor apagado no pierde la marca)

@@ -33,7 +33,13 @@ const startsBlock = (l) => FENCE.test(l) || HEADING.test(l) || HR.test(l) || QUO
 
 /** El texto partido en bloques: [{ tipo, … }]. */
 export function bloques(texto) {
-  const lineas = texto.replace(/\r\n?/g, '\n').split('\n');
+  const todo = texto.replace(/\r\n?/g, '\n');
+  const lineas = todo.split('\n');
+  // Dónde empieza cada renglón en `todo`. Una fórmula se busca sobre el texto
+  // entero desde ahí: rearmar lo que faltaba en cada una hacía que un mensaje
+  // con 1000 fórmulas tardara 80 ms en cada repintado (medido el 22/12/2026).
+  const inicio = [];
+  for (let k = 0, pos = 0; k < lineas.length; k++) { inicio.push(pos); pos += lineas[k].length + 1; }
   const out = [];
   let i = 0;
   while (i < lineas.length) {
@@ -76,14 +82,14 @@ export function bloques(texto) {
     // muestra como texto.
     const abre = abreBloque(linea);
     if (abre) {
-      const resto = lineas.slice(i).join('\n');
-      const desde = resto.indexOf(abre.left) + abre.left.length;
-      const fin = finDeFormula(abre.right, resto, desde);
+      const desde = todo.indexOf(abre.left, inicio[i]) + abre.left.length;
+      const fin = finDeFormula(abre.right, todo, desde);
       if (fin >= 0) {
-        const cola = resto.slice(fin + abre.right.length).split('\n')[0];
-        if (!cola.trim()) {
-          out.push({ tipo: 'formula', tex: resto.slice(desde, fin).trim() });
-          i += resto.slice(0, fin + abre.right.length).split('\n').length;
+        const cierra = fin + abre.right.length;
+        const renglon = todo.indexOf('\n', cierra);
+        if (!todo.slice(cierra, renglon < 0 ? undefined : renglon).trim()) {
+          out.push({ tipo: 'formula', tex: todo.slice(desde, fin).trim() });
+          while (i < lineas.length && inicio[i] < cierra) i++;
           continue;
         }
       } else {

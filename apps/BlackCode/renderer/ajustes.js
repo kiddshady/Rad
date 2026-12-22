@@ -1975,8 +1975,8 @@ function tarjetaMcp() {
         h('div', 'dm-skill-textos', {}, h('span', 'dm-skill-nombre'), h('span', 'dm-mcp-donde rad-mono')),
         reconectar, editar, borrar),
       h('p', 'dm-estado', { role: 'status' }, h('i', 'dm-estado-punto', { 'aria-hidden': 'true' }), h('span', 'dm-estado-texto rad-swap')),
-      h('span', 'dm-mcp-tools rad-mono'),
-      h('span', 'dm-memoria-de dm-mcp-secretos'),
+      h('div', 'dm-mcp-pliegue', {}, h('div', 'dm-mcp-pliegue-in', {}, h('span', 'dm-mcp-tools rad-mono'))),
+      h('div', 'dm-mcp-pliegue', {}, h('div', 'dm-mcp-pliegue-in', {}, h('span', 'dm-memoria-de dm-mcp-secretos'))),
       h('div', 'dm-mcp-interruptores', {},
         h('label', 'rad-switch', {}, activo, h('span', 'rad-switch-track'), 'On'),
         h('label', 'rad-switch', {}, preguntar, h('span', 'rad-switch-track'), 'Ask before each call')));
@@ -1989,7 +1989,14 @@ function tarjetaMcp() {
     ponerFila(nodo, s);
     return nodo;
   };
-  const texto = (el, t) => { if (el.textContent !== t) el.textContent = t; el.hidden = !t; };
+  const texto = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+  // Un renglón que va y viene se despliega; al irse se pliega con lo que decía.
+  const pliegue = (el, t) => {
+    if (t) texto(el, t);
+    const caja = el.closest('.dm-mcp-pliegue');
+    caja.toggleAttribute('data-abierto', Boolean(t));
+    caja.inert = !t;
+  };
   function ponerFila(nodo, s) {
     if (s.id === MCP_VACIO) { swapText(nodo, s.texto); return; }
     nodo.dataset.servidor = s.nombre;
@@ -2000,13 +2007,17 @@ function tarjetaMcp() {
     const tono = s.activo ? (TONOS[s.estado] ?? '') : '';
     if (tono) estado.dataset.tono = tono; else delete estado.dataset.tono;
     swapText(estado.querySelector('.dm-estado-texto'), estadoDe(s));
-    texto(nodo.querySelector('.dm-mcp-tools'), s.activo && s.estado === 'connected' ? s.tools.join(', ') : '');
-    texto(nodo.querySelector('.dm-mcp-secretos'), secretosDe(s));
+    pliegue(nodo.querySelector('.dm-mcp-tools'), s.activo && s.estado === 'connected' ? s.tools.join(', ') : '');
+    pliegue(nodo.querySelector('.dm-mcp-secretos'), secretosDe(s));
     const a = nodo.querySelector('[data-accion="mcp-activo"]');
     if (a.checked !== s.activo) a.checked = s.activo;
     const p = nodo.querySelector('[data-accion="mcp-preguntar"]');
     if (p.checked !== s.preguntar) p.checked = s.preguntar;
-    nodo.querySelector('[data-accion="mcp-reconectar"]').hidden = !s.activo || s.estado === 'connecting';
+    // (se esfuma y guarda su lugar: sacarlo corría los otros dos botones)
+    const r = nodo.querySelector('[data-accion="mcp-reconectar"]');
+    const sirve = s.activo && s.estado !== 'connecting';
+    r.toggleAttribute('data-oculto', !sirve);
+    r.inert = !sirve;
     setBusy(nodo, s.activo && s.estado === 'connecting');
   }
   function pintar() {

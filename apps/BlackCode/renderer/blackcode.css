@@ -2380,6 +2380,14 @@
     overflow: hidden;
   }
   .dm-mcp-secretos { overflow-wrap: anywhere; }
+  /* Lo que dice una fila según cómo esté el servidor (sus tools, sus claves):
+     aparece y se va desplegándose. Plegado se come el aire de la grilla. */
+  .dm-mcp-pliegue { display: grid; align-self: start; grid-template-rows: 0fr; margin-top: calc(var(--rad-space-2) * -1); transition: grid-template-rows var(--rad-dur-base) var(--rad-ease-in-out), margin-top var(--rad-dur-base) var(--rad-ease-in-out); }
+  .dm-mcp-pliegue[data-abierto] { grid-template-rows: 1fr; margin-top: 0; }
+  .dm-mcp-pliegue-in { min-width: 0; min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out); }
+  .dm-mcp-pliegue[data-abierto] .dm-mcp-pliegue-in { opacity: 1; transition-delay: calc(var(--rad-dur-fast) / 2); }
+  .dm-mcp-cabeza [data-accion='mcp-reconectar'] { transition: opacity var(--rad-dur-fast) var(--rad-ease-in-out), background-color var(--rad-dur-fast) var(--rad-ease-in-out), color var(--rad-dur-fast) var(--rad-ease-in-out); }
+  .dm-mcp-cabeza [data-accion='mcp-reconectar'][data-oculto] { opacity: 0; }
   .dm-mcp-interruptores { display: flex; flex-wrap: wrap; gap: var(--rad-space-2) var(--rad-space-5); }
   .dm-mcp-fila[data-estado='off'] .dm-skill-nombre { color: var(--rad-text-3); }
   /* Las tools que no preguntan (Settings > Tools): una fila por chat. */

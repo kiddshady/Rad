@@ -353,6 +353,35 @@ ok('…y una variable con un NUL, también', M.revisar({ nombre: 'a', tipo: 'loc
   hijo.kill();
 }
 
+// ---------- cerrar baja también lo que lanzó el servidor ----------
+// (con npx el proceso de la app es un cmd.exe y el servidor cuelga de él: matar
+// solo al cmd dejaba al servidor corriendo, también con la app cerrada)
+if (process.platform === 'win32') {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const ruta = await import('node:path');
+  const dir = fs.mkdtempSync(ruta.join(os.tmpdir(), 'bc-mcp-'));
+  const terco = ruta.join(import.meta.dirname, 'fake-mcp-terco.cjs');
+  const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const nieto = async (archivo) => { await hasta(() => fs.existsSync(archivo) && fs.readFileSync(archivo, 'utf8')); return Number(fs.readFileSync(archivo, 'utf8')); };
+  for (const mudo of [false, true]) {
+    const { m } = nuevo();
+    const archivo = ruta.join(dir, mudo ? 'mudo' : 'terco');
+    const guardando = m.guardar({ nombre: 'Terco', tipo: 'local', comando: 'cmd.exe', args: ['/c', 'node', terco, archivo, ...(mudo ? ['mudo'] : [])] });
+    if (!mudo) { await guardando; await listo(m, 'Terco'); }
+    const pid = await nieto(archivo);
+    const que = mudo ? 'a medio conectar' : 'conectado';
+    ok(`cerrar, ${que}: el servidor estaba corriendo`, pid > 0 && vivo(pid) && m.hayProcesos() && de(m, 'Terco').estado === (mudo ? 'connecting' : 'connected'), JSON.stringify(de(m, 'Terco')));
+    const t0 = Date.now();
+    await m.cerrar();
+    await hasta(() => !vivo(pid), 1500);
+    ok(`cerrar, ${que}: no queda corriendo lo que lanzó`, !vivo(pid) && !m.hayProcesos());
+    ok(`cerrar, ${que}: no tarda`, Date.now() - t0 < 3500, `${Date.now() - t0} ms`);
+    if (vivo(pid)) process.kill(pid); // (es el de esta prueba: que no quede)
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 // ---------- un servidor roto en el disco no se pierde al guardar ----------
 {
   const { m, disco } = nuevo();

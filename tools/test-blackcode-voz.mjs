@@ -645,6 +645,23 @@ function mundo({ config = {}, llave = 'LLAVE-BUENA', opciones = {} } = {}) {
   await hasta(() => py.lanzados[1].pedidos.some((x) => x.op === 'salir'));
   py.lanzados[1].salir(0);
   ok('habla: apagar le pide salir, y no es un error', h.estado().estado === 'off' && h.estado().error === '');
+  {
+    // se cambió la muestra y se prueba enseguida, con el proceso de antes todavía yéndose
+    const pyR = pythonDeMentira();
+    const finesR = [];
+    const r = habla.crear({ python: () => 'py', script: 'h.py', lanzar: pyR.lanzar, config: () => ({ muestra: 'C:/voz/zac.mp3' }), existe: () => true, alFin: (x) => finesR.push(x) });
+    const viejo = r.decir('Me estaban por apagar.');
+    await hasta(() => pyR.lanzados[0]?.pedidos.length === 2);
+    r.apagar();
+    ok('habla: apagar cierra en el acto lo que faltaba decir', finesR.length === 1 && finesR[0].turno === viejo && r.vivo() === false, JSON.stringify(finesR));
+    const nuevoT = r.decir('Hola de nuevo.');
+    await hasta(() => pyR.lanzados[1]?.pedidos.length === 2);
+    ok('habla: una frase con el proceso yéndose levanta otro', pyR.lanzados.length === 2 && pyR.lanzados[1].pedidos[0].op === 'cargar' && pyR.lanzados[1].pedidos[1].op === 'decir', JSON.stringify(pyR.lanzados.map((x) => x.pedidos)));
+    pyR.lanzados[0].salir(0);
+    await pausa(10);
+    ok('habla: que el viejo termine de irse no toca al nuevo', r.vivo() === true && r.estado().hablando === true && !finesR.some((x) => x.turno === nuevoT));
+    r.apagar();
+  }
 
   // lo que falta para poder hablar
   exe = '';

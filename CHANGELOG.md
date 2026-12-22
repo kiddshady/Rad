@@ -36,6 +36,24 @@ De la auditoría del 22/12/2026. Las dos traen además el núcleo 0.33.0.
 - Ajustes dice si lo guardado no se pudo leer, el Resumen dice si al total le
   falta Binance, y un CSV abierto en otro programa se explica.
 
+## BlackCode 1.62.1 (2026-12-22): los servidores MCP se cierran de verdad
+
+Lo que había quedado anotado sin arreglar en la 1.62.0.
+
+- **Un servidor MCP abierto con `npx` (o `uvx`) seguía corriendo después de
+  cerrarlo, y también con la app cerrada**: se mataba al `cmd.exe` que lo lanza
+  y no a él. Ahora tiene 0,8 s para irse solo y, si no, se baja con todo lo que
+  lanzó; la app espera eso antes de salir (con tope de 4 s).
+- **La voz local no sonaba si se la probaba recién cambiada**: la frase iba al
+  proceso que se estaba yendo. Ahora levanta otro.
+- **Mensajes con muchas fórmulas**: cada una rearmaba el resto del texto, y con
+  1000 un repintado tardaba 80 ms. El costo ya no crece con el cuadrado.
+- En Settings, las tools y las claves de un servidor se despliegan y se pliegan
+  en vez de aparecer de golpe, y «Reconnect» se esfuma sin correr a los otros.
+- Pruebas nuevas: notas, «About you» y canvas que no se pueden guardar o que
+  borran con un borrador encima, dos celus llamando a la vez, y los bloques del
+  markdown.
+
 ## BlackCode 1.62.0 (2026-12-22): permisos que se leen, contraseñas que no se guardan y nada que se pierda
 
 De la auditoría del 22/12/2026.
