@@ -23,6 +23,13 @@ export function wireUpdates({ name = window.rad?.app?.name ?? t.theApp, beforeIn
   if (!api) return;
   let current = null;
   let shownFor = null;
+  // La pediste vos: si falla, se dice, aunque no haya llegado ni un progreso.
+  let pedida = false;
+  const bajar = () => {
+    pedida = true;
+    // (el error también llega por el evento: acá solo no queda suelto)
+    Promise.resolve(api.download()).catch(() => {});
+  };
 
   const replace = (opts) => {
     current?.close();
@@ -35,17 +42,18 @@ export function wireUpdates({ name = window.rad?.app?.name ?? t.theApp, beforeIn
       shownFor = `a:${u.version}`;
       replace({
         text: t.updateAvailable(name, u.version),
-        action: { label: t.download, onClick: () => api.download() },
+        action: { label: t.download, onClick: bajar },
       });
       return;
     }
-    if (u.state === 'downloading' && shownFor?.startsWith('a:')) {
+    if (u.state === 'downloading' && (pedida || shownFor?.startsWith('a:')) && shownFor !== 'd') {
       shownFor = 'd';
       replace({ text: t.downloading });
       return;
     }
     if (u.state === 'ready' && shownFor !== `r:${u.version}`) {
       shownFor = `r:${u.version}`;
+      pedida = false;
       replace({
         text: t.updateReady(u.version),
         kind: 'success',
@@ -67,9 +75,10 @@ export function wireUpdates({ name = window.rad?.app?.name ?? t.theApp, beforeIn
       replace({ text: t.updateUnsigned(u.version), kind: 'danger' });
       return;
     }
-    if (u.state === 'error' && shownFor === 'd') {
-      shownFor = null;
-      replace({ text: t.updateFailed, kind: 'danger' });
+    if (u.state === 'error' && (pedida || shownFor === 'd')) {
+      shownFor = 'e';
+      pedida = false;
+      replace({ text: t.updateFailed, kind: 'danger', action: { label: t.retry, onClick: bajar } });
     }
   };
 

@@ -30,6 +30,22 @@ De la auditoría del 22/12/2026.
   celus a la vez no abren dos llamadas, Supr cierra la pestaña del navegador con
   el foco, y los textos de Settings dicen dónde está cada llave.
 
+## Núcleo 0.33.0, classic 0.7.2 y vitrina 0.18.2 (2026-12-22): los fallos se dicen y la ventana vuelve
+
+De la auditoría del 22/12/2026.
+
+- **Si se cae la interfaz, vuelve sola** (`main/recuperar.cjs`): la ventana quedaba
+  en blanco hasta cerrar la app. Con tope de tres por minuto.
+- **Una descarga de actualización que falla se dice siempre**, también si se cae
+  antes del primer progreso, y ofrece «Reintentar».
+- **Con una versión bajando o lista no se vuelve a buscar**: la búsqueda de cada
+  seis horas devolvía el aviso a «Descargar» y «Reiniciar» dejaba de andar.
+- **Un guardado que no entra ni reintentando avisa** con un toast, una vez. Y al
+  cerrar, `flushAll` espera a todos aunque uno falle: antes los demás podían
+  quedar a medio escribir.
+- **classic: `--rad-text-3` sube a `#8b919d`** (daba 3,57:1 sobre la superficie más
+  clara). El contrato pide 4,5:1 a text-3 en todas las pieles; las otras ya cumplían.
+
 ## BlackCode 1.61.1, @rad/fonts 0.6.0 y vitrina 0.18.1 (2026-12-17): el modal del agente según la piel y Google Sans Code
 
 - **La sombra del modal del agente va solo con piel opaca** (graphite,

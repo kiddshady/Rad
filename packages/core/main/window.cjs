@@ -19,6 +19,7 @@
 const { BrowserWindow, screen, ipcMain, shell } = require('electron');
 const path = require('node:path');
 const { ORIGIN } = require('./protocol.cjs');
+const { mantenerViva } = require('./recuperar.cjs');
 
 const MOVE_DELAY_MS = 200;
 const SAVE_DEBOUNCE_MS = 400;
@@ -159,6 +160,7 @@ function createWindow({ skin, window: opts = {}, entry = 'index.html', store, ap
     return { action: 'deny' };
   });
 
+  mantenerViva(win);
   win.loadURL(`${ORIGIN}/${entry}`);
   return win;
 }

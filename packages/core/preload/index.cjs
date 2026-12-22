@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('rad', {
     read: (name) => ipcRenderer.invoke('rad:store:read', name),
     write: (name, value) => ipcRenderer.send('rad:store:write', name, value),
     remove: (name) => ipcRenderer.invoke('rad:store:remove', name),
+    onFailed: (fn) => { ipcRenderer.on('rad:store:failed', (_e, name) => fn(name)); },
     // quien baja lo pendiente al salir: uno solo, el de renderer/store.js
     onFlush: (fn) => { alVaciar = typeof fn === 'function' ? fn : null; },
   },

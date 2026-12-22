@@ -11,7 +11,8 @@ import { whenReleased } from './ready.js';
 import { wireControls } from './controls.js';
 // Los tooltips se activan solos: cualquier elemento con data-rad-tip los tiene.
 import './tooltip.js';
-import { lang } from './strings.js';
+import { lang, t } from './strings.js';
+import { toast } from './toast.js';
 
 // El idioma de la app (rad.start({ lang })) también es el del documento.
 document.documentElement.lang = lang;
@@ -79,6 +80,14 @@ async function reveal() {
 async function boot() {
   wireAll(document);
   wireControls(document);
+  // Un guardado que falló y no entró ni reintentando: se dice una vez, no en cada
+  // cambio. Al cerrar se vuelve a intentar.
+  let avisado = false;
+  window.rad?.store?.onFailed?.(() => {
+    if (avisado) return;
+    avisado = true;
+    toast({ text: t.saveFailed, kind: 'danger', duration: 0 });
+  });
   const bridge = window.rad?.window;
   if (!bridge) return reveal();
   // Primero se escucha y después se pregunta: si el aviso llega entre las dos

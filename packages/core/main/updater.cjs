@@ -92,6 +92,8 @@ async function descartar(file) {
  * Pone la verificación en el updater. Exportada para el test
  * (tools/test-core-firma.mjs), que le pasa un updater de mentira.
  */
+let ofrecida = null;   // la última versión que se ofreció
+
 function wire(u, opts = {}) {
   updater = u;
   if (opts.appId !== undefined) identidad.appId = opts.appId;
@@ -105,6 +107,7 @@ function wire(u, opts = {}) {
       return;
     }
     sinFirma = null;
+    ofrecida = info.version;
     broadcast({
       state: 'available',
       version: info.version,
@@ -183,6 +186,9 @@ const firstLine = (err) => String(err?.message || err).split('\n')[0];
 
 async function check() {
   if (!updater) return { supported: false, reason: unsupported };
+  // Con una bajando o lista no se vuelve a preguntar: el aviso «Reiniciar»
+  // volvía a «Descargar», y install() se negaba porque ya no estaba «ready».
+  if (last?.state === 'downloading' || last?.state === 'ready') return { supported: true, available: true, version: ofrecida, error: null };
   try {
     const r = await updater.checkForUpdates();
     const version = r?.updateInfo?.version ?? null;

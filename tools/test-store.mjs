@@ -138,6 +138,34 @@ const onDisk = (dir, name) => {
   check(leftovers(dir).length === 0, 'DAT-3: quedó un temporal tirado');
 }
 
+// 6c. Uno que falla al cerrar no deja a los otros a medio escribir, y el que se
+//     quedó sin reintentos se avisa una sola vez.
+{
+  const dir = fresh();
+  const avisos = [];
+  const s = new Store(dir, { debounceMs: 5000, log: () => {}, onFailed: (n) => avisos.push(n) });
+  const real = s.writeAtomic.bind(s);
+  let lento = false;
+  s.writeAtomic = async (file, json) => {
+    if (file.includes('roto')) throw new Error('disco lleno');
+    await sleep(150);
+    lento = true;
+    return real(file, json);
+  };
+  s.write('roto', { v: 1 }).catch(() => {});
+  s.write('sano', { v: 1 }).catch(() => {});
+  let tiro = false;
+  try { await s.flushAll(); } catch { tiro = true; }
+  check(tiro, 'flushAll: el que falló no se informó');
+  check(lento && onDisk(dir, 'sano').v === 1, 'flushAll: no esperó al que sí se podía guardar');
+  check(avisos.length === 0, 'onFailed: avisó cuando todavía quedaban reintentos');
+  for (let i = 0; i < 8; i++) {
+    clearTimeout(s.pending.get('roto')?.timer);
+    await s.flush('roto')?.catch(() => {});
+  }
+  check(avisos.join() === 'roto', `onFailed: tenía que avisar una vez, avisó ${avisos.length}`);
+}
+
 // 7. Nombres: nada de rutas.
 {
   const s = new Store(fresh());

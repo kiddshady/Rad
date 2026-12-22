@@ -49,10 +49,11 @@ let readFile = (file) => fs.readFileSync(file, 'utf8');
 function setReadFile(fn) { const before = readFile; readFile = fn; return before; }
 
 class Store {
-  constructor(dir, { debounceMs = DEBOUNCE_MS, log = () => {} } = {}) {
+  constructor(dir, { debounceMs = DEBOUNCE_MS, log = () => {}, onFailed = () => {} } = {}) {
     this.dir = dir;
     this.debounceMs = debounceMs;
     this.log = log;
+    this.onFailed = onFailed;   // un documento que no se pudo guardar ni reintentando
     this.cache = new Map();   // name -> value (lo último que se pidió guardar)
     this.pending = new Map(); // name -> timer del debounce
     this.queues = new Map();  // name -> promesa de la última escritura
@@ -168,6 +169,7 @@ class Store {
         const intentos = (job.intentos ?? 0) + 1;
         const timer = intentos <= RETRY_LATER_TRIES ? setTimeout(() => this.flush(name).catch(() => {}), RETRY_LATER_MS) : null;
         timer?.unref?.();
+        if (!timer && intentos === RETRY_LATER_TRIES + 1) this.onFailed(name, err);
         this.pending.set(name, { timer, file: job.file, waiters: [], intentos });
       },
     );
@@ -200,8 +202,12 @@ class Store {
   }
 
   async flushAll() {
-    await Promise.all([...this.pending.keys()].map((n) => this.flush(n)));
-    await Promise.all([...this.queues.values()].map((q) => q.catch(() => {})));
+    // Todos hasta el final: con Promise.all, uno que fallaba dejaba a los otros
+    // escribiendo mientras la app ya se cerraba.
+    const r = await Promise.allSettled([...this.pending.keys()].map((n) => this.flush(n)));
+    await Promise.allSettled([...this.queues.values()]);
+    const mal = r.find((x) => x.status === 'rejected');
+    if (mal) throw mal.reason;
   }
 
   async writeAtomic(file, json) {

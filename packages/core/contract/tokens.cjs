@@ -49,7 +49,7 @@ const TOKENS = [
   ...group('text', 'Escalera de énfasis del texto.', [
     ['text-1', 'color', 'Texto primario.', { contrastMin: 7 }],
     ['text-2', 'color', 'Texto secundario.', { contrastMin: 4.5 }],
-    ['text-3', 'color', 'Texto apagado: pistas, metadatos, deshabilitado.', { contrastMin: 3 }],
+    ['text-3', 'color', 'Texto apagado: pistas, metadatos, deshabilitado.', { contrastMin: 4.5 }],
   ]),
   ...group('accent', 'El acento es un bisturí: la acción primaria, lo activo y el foco. No decora.', [
     ['accent', 'color', 'El color del acento.'],

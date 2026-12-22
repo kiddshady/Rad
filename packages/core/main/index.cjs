@@ -104,7 +104,13 @@ let store = null;
 function getStore() {
   if (!store) {
     const dir = process.env.RAD_DATA ? path.join(process.env.RAD_DATA, 'data') : path.join(app.getPath('userData'), 'data');
-    store = new Store(dir, { log: (m) => console.warn(`[rad:store] ${m}`) });
+    store = new Store(dir, {
+      log: (m) => console.warn(`[rad:store] ${m}`),
+      onFailed: (name) => {
+        if (name.startsWith('_')) return;   // el lugar de la ventana: no es de nadie
+        for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('rad:store:failed', name);
+      },
+    });
   }
   return store;
 }

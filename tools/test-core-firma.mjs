@@ -200,6 +200,17 @@ const estados = () => enviados.map((e) => e.state);
   u.checkForUpdates = async () => ({ isUpdateAvailable: true, updateInfo: buena.info });
   const c2 = await updaterMod.check();
   ok('buscar: firmada está disponible', c2.available === true && c2.error === null, JSON.stringify(c2));
+
+  // Con una lista, la búsqueda de cada seis horas no pregunta: devolvía el aviso a «Descargar».
+  u.emit('update-available', buena.info);
+  await u.bajar(buena);
+  let preguntas = 0;
+  u.checkForUpdates = async () => { preguntas++; u.emit('update-available', buena.info); return { isUpdateAvailable: true, updateInfo: buena.info }; };
+  const c3 = await updaterMod.check();
+  ok('buscar: con una lista no se vuelve a preguntar', preguntas === 0 && c3.version === buena.info.version && estados().at(-1) === 'ready', JSON.stringify([preguntas, c3, estados().at(-1)]));
+  u.emit('error', new Error('x'));
+  await updaterMod.check();
+  ok('buscar: después de un error sí', preguntas === 1, String(preguntas));
 }
 
 // ===== 3. Una app sin clave pública no instala nada =====
