@@ -25,6 +25,8 @@ export const on = (tipo, fn) => {
   return () => eventos.removeEventListener(tipo, l);
 };
 
+const limpio = (e) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
 let entradas = [];
 let glosario = { texto: '', escrito: null, datos: '', archivo: '', agentes: '', version: '' };
 // id -> { timer, cola: Promise, sucias: boolean }
@@ -42,7 +44,8 @@ export async function abrir() {
   const [lista, g] = await Promise.all([window.rad.invoke('entradas:listar'), window.rad.invoke('glosario:info')]);
   entradas = lista;
   glosario = g;
-  window.rad.on('entradas:cambio', () => recargar());
+  window.rad.on('entradas:cambio', () => recargar().catch((err) => console.error('[idiolect] recargar:', err)));
+  window.rad.on('entradas:ilegible', (x) => emitir('ilegible', x));
 }
 
 async function recargar() {
@@ -53,7 +56,9 @@ async function recargar() {
   const nuevaLista = lista.map((disco) => {
     vistas.add(disco.id);
     const local = locales.get(disco.id);
-    return local && pendientes.get(disco.id)?.sucias ? local : disco;
+    const p = pendientes.get(disco.id);
+    // (también mientras viaja: lo leído del disco puede ser lo de antes)
+    return local && (p?.sucias || p?.viajando) ? local : disco;
   });
   // La nueva sin guardar no está en disco, pero sigue.
   if (nueva && !vistas.has(nueva) && locales.get(nueva)) nuevaLista.unshift(locales.get(nueva));
@@ -76,14 +81,14 @@ export function editar(id, cambios) {
 }
 
 function pendiente(id) {
-  if (!pendientes.has(id)) pendientes.set(id, { timer: null, cola: Promise.resolve(), sucias: false });
+  if (!pendientes.has(id)) pendientes.set(id, { timer: null, cola: Promise.resolve(true), sucias: false, viajando: 0 });
   return pendientes.get(id);
 }
 
-/** Guarda ya lo que haya sin guardar de esa entrada. */
+/** Guarda ya lo que haya sin guardar de esa entrada. Da false si no se pudo. */
 export function guardar(id) {
   const p = pendientes.get(id);
-  if (!p) return Promise.resolve();
+  if (!p) return Promise.resolve(true);
   clearTimeout(p.timer);
   p.timer = null;
   if (!p.sucias) return p.cola;
@@ -92,6 +97,7 @@ export function guardar(id) {
   if (!e || !limpia(e).expresion) return p.cola;
   p.sucias = false;
   if (nueva === id) nueva = null;
+  p.viajando++;
   p.cola = p.cola.then(async () => {
     const r = await window.rad.invoke('entradas:guardar', { ...e });
     glosario = r.glosario;
@@ -101,10 +107,15 @@ export function guardar(id) {
       const local = una(id);
       if (local) Object.assign(local, { createdAt: r.entrada.createdAt, updatedAt: r.entrada.updatedAt, origen: r.entrada.origen });
     }
+    p.viajando--;
+    emitir('guardado', { id });
     emitir('cambio', { origen: 'guardado', id });
+    return true;
   }).catch((err) => {
+    p.viajando = Math.max(0, p.viajando - 1);
     p.sucias = true;
-    emitir('error', { id, error: err?.message || String(err) });
+    emitir('error', { id, error: limpio(err) });
+    return false;
   });
   return p.cola;
 }
@@ -159,18 +170,21 @@ export function descartarNueva(salvo) {
   return false;
 }
 
+/** Borra del disco y, solo si se pudo, de la lista. Devuelve una copia para
+    deshacer. Si falla, tira el error y la entrada sigue donde estaba. */
 export async function borrar(id) {
+  const copia = { ...una(id) };
   const p = pendientes.get(id);
   if (p) { clearTimeout(p.timer); p.sucias = false; await p.cola; }
-  pendientes.delete(id);
-  const estaba = nueva === id;
-  if (estaba) nueva = null;
-  entradas = entradas.filter((x) => x.id !== id);
-  if (!estaba) {
-    const r = await window.rad.invoke('entradas:borrar', id);
+  if (nueva === id) nueva = null;
+  else {
+    const r = await window.rad.invoke('entradas:borrar', id).catch((err) => { throw new Error(limpio(err)); });
     glosario = r.glosario;
   }
+  pendientes.delete(id);
+  entradas = entradas.filter((x) => x.id !== id);
   emitir('cambio', { origen: 'borrado', id });
+  return copia;
 }
 
 window.addEventListener('beforeunload', () => { guardarTodo(); });

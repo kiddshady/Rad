@@ -27,11 +27,17 @@ export const aNumero = (texto) => {
 
 // Los números van en un campo de texto (con teclado decimal): el de tipo
 // number de Chromium se traga la coma y devuelve vacío.
+// Los pesos: «50.000» son cincuenta mil, no cincuenta.
+export const aPesos = (texto) => {
+  const t = String(texto ?? '').replace(/[\s$]/g, '');
+  return /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : aNumero(t);
+};
+
 function campo(k, etiqueta, { tipo = 'text', valor = '', pista = '', ancho = '' } = {}) {
   const numero = tipo === 'number';
   const input = h('input', 'rad-input', { type: numero ? 'text' : tipo, 'data-k': k, value: valor, inputmode: numero ? 'decimal' : null, autocomplete: 'off', spellcheck: 'false' });
   const el = h('label', `rad-field${ancho ? ` kr-campo-${ancho}` : ''}`, {}, h('span', 'rad-field-label', {}, etiqueta), input, pista ? h('span', 'rad-field-hint', {}, pista) : null);
-  return { k, el, input, leer: () => (numero ? aNumero(input.value) : input.value.trim()) };
+  return { k, el, input, leer: () => (numero ? (k === 'monto_ars' ? aPesos : aNumero)(input.value) : input.value.trim()) };
 }
 
 function selector(k, etiqueta, opciones, valor) {
@@ -57,14 +63,21 @@ const FORMULARIOS = {
   movimientos: {
     titulo: 'Agregar un movimiento de la billetera',
     campos: () => [
-      selector('accion', 'Qué pasó', ['Recibido', 'Staking en Venice', 'Swap ETH a DIEM', 'Envío'].map((v) => ({ value: v, label: v })), 'Recibido'),
+      selector('accion', 'Qué pasó', ['Recibido', 'Staking en Venice', 'Swap ETH a DIEM', 'Enviado'].map((v) => ({ value: v, label: v })), 'Recibido'),
       campo('fecha', 'Fecha', { tipo: 'date', valor: hoyLocal(), ancho: 'medio' }),
       campo('orden', 'Orden en el día', { tipo: 'number', valor: '1', ancho: 'medio' }),
       campo('eth', 'ETH', { tipo: 'number', valor: '0', pista: 'Negativo si salió.', ancho: 'medio' }),
       campo('diem', 'DIEM', { tipo: 'number', valor: '0', pista: 'Negativo si salió (el staking resta).', ancho: 'medio' }),
       campo('nota', 'Nota'),
     ],
-    validar: (f) => (Number(f.eth) || Number(f.diem) ? null : ['eth', 'Poné cuánto ETH o cuánto DIEM se movió.']),
+    validar: (f) => {
+      const mal = ['eth', 'diem'].find((k) => Number.isNaN(Number(f[k])));
+      if (mal) return [mal, 'Tiene que ser un número.'];
+      if (!Number(f.eth) && !Number(f.diem)) return ['eth', 'Poné cuánto ETH o cuánto DIEM se movió.'];
+      const signo = { Recibido: 1, Enviado: -1 }[f.accion];
+      const k = signo && ['eth', 'diem'].find((x) => Number(f[x]) * signo < 0);
+      return k ? [k, signo > 0 ? 'Lo recibido va en positivo.' : 'Lo enviado va en negativo.'] : null;
+    },
   },
   bitcoin: {
     titulo: 'Agregar un movimiento de la billetera de Bitcoin',
@@ -141,9 +154,11 @@ const menuBorrar = (tabla, nombre) => (item) => [{
   label: `Borrar ${nombre}`,
   danger: true,
   onSelect: async () => {
-    const ok = await confirm({ title: `¿Borrar ${nombre}?`, text: 'Se saca de la carpeta de datos. Se puede volver a cargar a mano.', confirmLabel: 'Borrar', danger: true });
+    const ok = await confirm({ title: `¿Borrar ${nombre}?`, text: item.tx || item.ref || item.nota === 'API de Venice'
+        ? 'Se saca de la carpeta de datos. Se leyó solo, así que puede volver a aparecer en la próxima lectura.'
+        : 'Se saca de la carpeta de datos. Se puede volver a cargar a mano.', confirmLabel: 'Borrar', danger: true });
     if (!ok) return;
-    estado.borrar(tabla, item._i).catch((e) => toast({ text: `No se pudo borrar: ${limpio(e)}`, kind: 'danger', duration: 0 }));
+    estado.borrar(tabla, item).catch((e) => toast({ text: `No se pudo borrar: ${limpio(e)}`, kind: 'danger', duration: 0 }));
   },
 }];
 

@@ -1,5 +1,41 @@
 # Changelog
 
+## Idiolect 0.7.0 y Krums 0.7.0 (2026-12-22): nada se pisa, nada se calla
+
+De la auditoría del 22/12/2026. Las dos traen además el núcleo 0.33.0.
+
+**Idiolect**
+
+- **Una entrada nueva ya no puede pisar a otra**: la app pedía el id al empezar a
+  escribirla y la guardaba después; si en el medio Claude anotaba una desde el
+  chat, salían con el mismo id. Ahora el id queda reservado.
+- **Descartar y borrar se pueden deshacer** desde el aviso.
+- Un borrado que falla se dice y la entrada sigue en la lista (desaparecía y
+  volvía después). Un guardado que falla ofrece «Reintentar», y «confirmada» se
+  anuncia recién cuando se guardó.
+- Un JSON editado a mano con un error se aparta con aviso; con BOM se lee, y uno
+  a medio guardar ya no se toma por roto.
+- El panel avisa si una expresión está dos veces.
+- `anotar.cjs` rechaza una opción mal escrita o sin valor (la ignoraba) y acepta
+  `--clave="…"`.
+
+**Krums**
+
+- **«50.000» en pesos son cincuenta mil**: el formulario lo leía como 50.
+- **Borrar saca la fila elegida** aunque con la pregunta abierta entre otra más
+  arriba.
+- **Se pone al día sola cada hora**, también los saldos y los movimientos: con la
+  app en la bandeja quedaban como al abrirla, y los precios podían tener dos horas.
+- **Los movimientos de Base no se saltean**: se leía hasta el último bloque, y un
+  nodo atrasado contestaba «nada nuevo». Los últimos 15 quedan para la próxima.
+- Cambiar la dirección con una lectura en curso lee la nueva.
+- Un consumo de Venice muy largo se lee entero (cortaba a las 50 páginas y
+  guardaba lo que hubiera).
+- Un «Envío» cargado a mano se reconoce en la red y no se duplica.
+- El informe que se está leyendo no vuelve arriba cuando cambia un CSV.
+- Ajustes dice si lo guardado no se pudo leer, el Resumen dice si al total le
+  falta Binance, y un CSV abierto en otro programa se explica.
+
 ## BlackCode 1.62.0 (2026-12-22): permisos que se leen, contraseñas que no se guardan y nada que se pierda
 
 De la auditoría del 22/12/2026.

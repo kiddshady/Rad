@@ -40,42 +40,32 @@ const path = require('path');
    vive acá. Queda fuera de AppData a propósito: el sandbox de Claude
    virtualiza el perfil de usuario y las dos partes verían carpetas distintas. */
 const ROOT = path.resolve(process.env.IDIOLECT_DATA || 'S:/tools/Idiolect/data');
-const SETTINGS_FILE = path.join(ROOT, 'settings.json');
-
-/* ── Ajustes de tu app ───────────────────────────────────────────────────────
-   Editá esto: es el único lugar donde se declara qué guarda tu app. Lo que
-   agregues acá aparece solo en instalaciones viejas gracias a withDefaults. */
-const SCHEMA = 1;
-
-const DEFAULT_SETTINGS = {
-  schema: SCHEMA,
-  ultimaVista: null,
-};
-
-/** Migraciones: cada función lleva el archivo de la versión N a la N+1.
-    Se ejecutan en cadena, así que un archivo de v0 llega a la actual solo. */
-const MIGRATIONS = {
-  // 0: (data) => ({ ...data, campoNuevo: valorDerivado(data), schema: 1 }),
-};
-
 /* ── Primitivas ──────────────────────────────────────────────────────────── */
 
-async function ensureDirs(...extra) {
-  await fsp.mkdir(ROOT, { recursive: true });
-  for (const d of extra) await fsp.mkdir(path.join(ROOT, d), { recursive: true });
-}
+// A quién avisarle de un archivo ilegible (la app lo muestra en la ventana).
+let alApartar = null;
+const avisarIlegible = (fn) => { alApartar = fn; };
+
+const leerJSON = async (file) => JSON.parse((await fsp.readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
 
 async function readJSON(file, fallback = null) {
   try {
-    return JSON.parse(await fsp.readFile(file, 'utf8'));
+    return await leerJSON(file).catch(async (err) => {
+      if (!(err instanceof SyntaxError)) throw err;
+      // Un editor guarda en dos tiempos (vacía y escribe): puede ser eso y no
+      // un archivo roto. Se mira de nuevo antes de apartarlo.
+      await new Promise((ok) => setTimeout(ok, 200));
+      return leerJSON(file);
+    });
   } catch (err) {
     if (err.code === 'ENOENT') return fallback;
     // Un JSON corrupto no puede hacer desaparecer los datos en silencio: se
     // aparta con marca de tiempo (queda para recuperar a mano) y se sigue.
     if (err instanceof SyntaxError) {
       const dead = `${file}.corrupto-${Date.now()}`;
-      await fsp.rename(file, dead).catch(() => {});
+      const movido = await fsp.rename(file, dead).then(() => true, () => false);
       console.error(`[store] ${path.basename(file)} ilegible → ${path.basename(dead)}`);
+      if (movido) alApartar?.(path.basename(file), path.basename(dead));
       return fallback;
     }
     throw err;
@@ -88,9 +78,18 @@ async function readJSON(file, fallback = null) {
 const writeQueues = new Map();
 let tmpCounter = 0;
 
-function writeJSON(file, data) {
+const writeJSON = (file, data) => enCola(file, () => writeJSONNow(file, data));
+
+/** Borra un archivo, detrás de lo que se esté escribiendo en él. Que ya no
+    esté es lo que se pidió; cualquier otro fallo se dice (antes se callaba, y
+    la entrada «borrada» volvía a aparecer). */
+const removeFile = (file) => enCola(file, () => conReintento(() => fsp.unlink(file)).catch((err) => {
+  if (err.code !== 'ENOENT') throw err;
+}));
+
+function enCola(file, fn) {
   const prev = writeQueues.get(file) || Promise.resolve();
-  const next = prev.catch(() => {}).then(() => writeJSONNow(file, data));
+  const next = prev.catch(() => {}).then(fn);
   writeQueues.set(file, next);
   // Limpiar la cola cuando se vacía, para no acumular una entrada por archivo.
   next.catch(() => {}).finally(() => {
@@ -119,18 +118,23 @@ async function writeJSONNow(file, data) {
 
 const TRANSIENT = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
-async function renameWithRetry(tmp, file, intentos = 5) {
+async function conReintento(fn, intentos = 5) {
   for (let i = 0; ; i++) {
     try {
-      await fsp.rename(tmp, file);
-      return;
+      return await fn();
     } catch (err) {
-      if (i >= intentos - 1 || !TRANSIENT.has(err.code)) {
-        await fsp.unlink(tmp).catch(() => {});   // no dejar basura si no hay vuelta
-        throw err;
-      }
+      if (i >= intentos - 1 || !TRANSIENT.has(err.code)) throw err;
       await new Promise((r) => setTimeout(r, 30 * 2 ** i));   // 30, 60, 120, 240 ms
     }
+  }
+}
+
+async function renameWithRetry(tmp, file) {
+  try {
+    await conReintento(() => fsp.rename(tmp, file));
+  } catch (err) {
+    await fsp.unlink(tmp).catch(() => {});   // no dejar basura si no hay vuelta
+    throw err;
   }
 }
 
@@ -144,54 +148,6 @@ function assertId(id) {
   return String(id);
 }
 
-/* ── Ajustes ─────────────────────────────────────────────────────────────── */
-
-function migrate(data) {
-  let out = data;
-  let v = out.schema ?? 0;
-  while (v < SCHEMA) {
-    const step = MIGRATIONS[v];
-    if (!step) break;
-    out = step(out);
-    v = out.schema ?? v + 1;
-  }
-  return out;
-}
-
-/** Completa claves nuevas sin pisar lo que el usuario ya configuró. */
-function withDefaults(cfg) {
-  return { ...DEFAULT_SETTINGS, ...cfg, schema: SCHEMA };
-}
-
-async function loadSettings() {
-  await ensureDirs();
-  const raw = await readJSON(SETTINGS_FILE, null);
-  if (!raw) {
-    await writeJSON(SETTINGS_FILE, DEFAULT_SETTINGS);
-    return structuredClone(DEFAULT_SETTINGS);
-  }
-  return withDefaults(migrate(raw));
-}
-
-/** Guarda un parche: solo las claves que mandás, el resto queda como estaba. */
-async function saveSettings(patch) {
-  const merged = withDefaults({ ...(await loadSettings()), ...patch });
-  await writeJSON(SETTINGS_FILE, merged);
-  return merged;
-}
-
-/* ── Documento suelto ────────────────────────────────────────────────────────
-   Para lo que es uno solo: un borrador, un caché, el último estado de la UI. */
-function doc(name, fallback = null) {
-  const file = path.join(ROOT, `${assertId(name)}.json`);
-  return {
-    file,
-    read: () => readJSON(file, fallback),
-    write: (data) => writeJSON(file, data),
-    remove: () => fsp.unlink(file).catch(() => {}),
-  };
-}
-
 /* ── Colección ───────────────────────────────────────────────────────────────
    Una carpeta con un archivo por ítem. Es el patrón que sirve para el 90% de
    lo que guarda una app de escritorio: notas, proyectos, perfiles, presets.
@@ -200,6 +156,7 @@ function doc(name, fallback = null) {
 function collection(name) {
   const dir = path.join(ROOT, assertId(name));
   const fileOf = (id) => path.join(dir, `${assertId(id)}.json`);
+  const reservaDe = (id) => path.join(dir, `${assertId(id)}.reserva`);
 
   return {
     dir,
@@ -220,26 +177,44 @@ function collection(name) {
     async save(item) {
       if (!item?.id) throw new Error('El ítem no tiene id.');
       await writeJSON(fileOf(item.id), item);
+      await fsp.unlink(reservaDe(item.id)).catch(() => {});   // ya tiene su archivo
       return item;
     },
 
-    remove: (id) => fsp.unlink(fileOf(id)).catch(() => {}),
+    remove: (id) => removeFile(fileOf(id)),
 
-    /** Id incremental legible (n-0001), derivado de lo que ya hay en disco. */
+    /** Id incremental legible (n-0001), derivado de lo que ya hay en disco.
+        Queda RESERVADO con un archivo vacío al lado: la app pide el id al
+        empezar una entrada y la guarda recién cuando tiene expresión, y si en
+        el medio el CLI anotaba otra, las dos salían con el mismo id y una
+        pisaba a la otra. */
     async nextId(prefix = 'n') {
-      const items = await this.list();
-      const max = items.reduce((m, it) => {
-        const n = Number(String(it.id).replace(new RegExp(`^${prefix}-`), ''));
-        return Number.isFinite(n) ? Math.max(m, n) : m;
-      }, 0);
-      return `${prefix}-${String(max + 1).padStart(4, '0')}`;
+      await fsp.mkdir(dir, { recursive: true });
+      const forma = new RegExp(`^${prefix}-(\\d+)\\.(json|reserva)$`);
+      let max = 0;
+      for (const f of await fsp.readdir(dir)) {
+        const m = forma.exec(f);
+        if (!m) continue;
+        // Una reserva de otro día quedó de una entrada que nunca se escribió.
+        if (m[2] === 'reserva') {
+          const st = await fsp.stat(path.join(dir, f)).catch(() => null);
+          if (!st || Date.now() - st.mtimeMs > 864e5) { await fsp.unlink(path.join(dir, f)).catch(() => {}); continue; }
+        }
+        max = Math.max(max, Number(m[1]));
+      }
+      for (let n = max + 1; ; n++) {
+        const id = `${prefix}-${String(n).padStart(4, '0')}`;
+        try {
+          await fsp.writeFile(reservaDe(id), '', { flag: 'wx' });
+          return id;
+        } catch (err) {
+          if (err.code !== 'EEXIST') throw err;
+        }
+      }
     },
   };
 }
 
 module.exports = {
-  ROOT, SETTINGS_FILE, SCHEMA, DEFAULT_SETTINGS,
-  ensureDirs, readJSON, writeJSON, renameWithRetry, assertId,
-  loadSettings, saveSettings,
-  doc, collection,
+  ROOT, readJSON, writeJSON, removeFile, renameWithRetry, assertId, avisarIlegible, collection,
 };

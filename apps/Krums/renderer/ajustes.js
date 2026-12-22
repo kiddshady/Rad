@@ -25,7 +25,7 @@ function grupo(titulo, ...hijos) {
 const TIPOS = { admin: 'llave Admin', inferencia: 'llave de inferencia' };
 
 // Un campo con su estado al lado y dos botones (guardar y sacar).
-function tarjeta({ etiqueta, tipo, placeholder, pista, estadoTexto, guardar, sacar, k }) {
+function tarjeta({ etiqueta, tipo, placeholder, pista, estadoTexto, guardar, sacar, fallo, k }) {
   const input = h('input', 'rad-input', { type: tipo, placeholder, autocomplete: 'off', spellcheck: 'false', 'data-k': k });
   const campo = h('label', 'rad-field', {}, h('span', 'rad-field-label', {}, etiqueta), input, h('span', 'rad-field-hint', {}, pista));
   const est = h('span', 'kr-aj-estado rad-swap');
@@ -39,14 +39,21 @@ function tarjeta({ etiqueta, tipo, placeholder, pista, estadoTexto, guardar, sac
     try {
       await guardar(input.value);
       input.value = '';
-      toast({ text: 'Guardado', kind: 'success' });
+      // Guardarla no quiere decir que sirva: si la primera lectura falló, se dice acá.
+      const f = fallo?.();
+      if (f) setFieldError(campo, `Guardada, pero no se pudo leer: ${f}`);
+      else toast({ text: 'Guardado', kind: 'success' });
     } catch (e) {
       setFieldError(campo, limpio(e));
     }
     setBusy(bGuardar, false);
     poner();
   });
-  bSacar.addEventListener('click', async () => { await sacar(); poner(); });
+  bSacar.addEventListener('click', async () => {
+    setFieldError(campo, null);
+    try { await sacar(); } catch (e) { toast({ text: `No se pudo sacar: ${limpio(e)}`, kind: 'danger', duration: 0 }); }
+    poner();
+  });
   poner();
   return { el: h('div', 'kr-aj-tarjeta', {}, campo, h('div', 'kr-aj-fila', {}, bGuardar, bSacar, est)), poner };
 }
@@ -101,6 +108,7 @@ export function abrirAjustes() {
     },
     guardar: (x) => estado.guardarVenice(x),
     sacar: () => estado.borrarVenice(),
+    fallo: () => estado.errores().venice,
   });
 
   const billetera = tarjeta({
@@ -115,6 +123,7 @@ export function abrirAjustes() {
     },
     guardar: (x) => estado.guardarBilletera(x),
     sacar: () => estado.borrarBilletera(),
+    fallo: () => estado.errores().billetera ?? estado.errores().movimientos,
   });
 
   const btc = tarjeta({
@@ -129,6 +138,7 @@ export function abrirAjustes() {
     },
     guardar: (x) => estado.guardarBitcoin(x),
     sacar: () => estado.borrarBitcoin(),
+    fallo: () => estado.errores().bitcoin ?? estado.errores().movimientosBtc,
   });
 
   // Binance: las llaves van en las variables de usuario (no se pegan acá).

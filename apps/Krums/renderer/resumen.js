@@ -71,7 +71,9 @@ export function montarResumen(el) {
       T.vale.poner('-', estado.cargando('precios') ? 'bajando los precios…' : 'sin precios todavía');
       T.dif.poner('-', '');
     } else {
-      T.vale.poner(ars(c.totalArs), `${usd(c.totalUsd)} a precio de hoy`);
+      // Si lo de Binance falta, el total (y la diferencia) no lo cuentan: se dice ahí mismo.
+      const falta = c.binanceLeido ? '' : estado.cargando('binance') ? ' · leyendo Binance…' : estado.errores().binance || estado.binance().errorSaldos ? ' · sin lo de Binance' : '';
+      T.vale.poner(ars(c.totalArs), `${usd(c.totalUsd)} a precio de hoy${falta}`);
       T.dif.poner(conSigno(c.difArs, ars), c.puestoCripto ? `${conSigno(c.difUsd, (x) => usd(x))} · ${conSigno(c.difArs / c.puestoCripto, (x) => pct(x))}` : '');
     }
 

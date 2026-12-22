@@ -37,15 +37,22 @@ Uso: node S:\\tools\\Rad\\apps\\Idiolect\\tools\\anotar.cjs [opciones]
 Datos en: ${store.ROOT}
 `;
 
+const CON_VALOR = new Set(['expresion', 'significa', 'ejemplo', 'notas', 'etiquetas', 'borrar']);
+const SUELTAS = new Set(['confirmada', 'forzar', 'listar', 'exportar', 'ayuda']);
+
+// Una opción mal escrita o sin su valor se dice: antes se ignoraba, y la
+// entrada quedaba anotada sin ese campo como si nada.
 function leerArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith('--')) continue;
-    const clave = a.slice(2);
-    const sig = argv[i + 1];
-    if (sig === undefined || sig.startsWith('--')) out[clave] = true;
-    else { out[clave] = sig; i++; }
+    const m = /^--([a-z]+)(?:=([\s\S]*))?$/.exec(argv[i]);
+    if (!m) throw new Error(`No entiendo «${argv[i]}». Un texto con espacios va entre comillas (--ayuda muestra las opciones).`);
+    const [, clave, pegado] = m;
+    if (SUELTAS.has(clave)) { out[clave] = true; continue; }
+    if (!CON_VALOR.has(clave)) throw new Error(`No existe la opción --${clave} (--ayuda muestra las que hay).`);
+    const valor = pegado ?? argv[++i];
+    if (valor === undefined || (pegado === undefined && /^--[a-z]+(=|$)/.test(valor))) throw new Error(`--${clave} necesita un valor (si empieza con guiones: --${clave}="…").`);
+    out[clave] = valor;
   }
   return out;
 }
@@ -80,7 +87,6 @@ async function main() {
   }
 
   if (args.expresion) {
-    if (typeof args.expresion !== 'string') throw new Error('--expresion necesita un valor.');
     const clave = plegar(args.expresion);
     const previa = (await col.list()).find((e) => plegar(e.expresion) === clave);
     if (!previa && typeof args.significa !== 'string') {

@@ -177,14 +177,21 @@ function juntar(filas, nuevos) {
 }
 
 // Uno a la vez: el arranque y el botón de actualizar pueden pedirlo juntos.
+// (de las MISMAS direcciones: si cambiaron en el medio, las nuevas esperan)
 let enCurso = null;
+let deQuien = null;
 function sincronizar(store, { desde, poner }) {
-  enCurso ??= (async () => {
-    const dirs = direcciones(store);
-    if (!dirs.length) return null;
+  const dirs = direcciones(store);
+  if (!dirs.length) return Promise.resolve(null);
+  if (enCurso && deQuien === dirs.join()) return enCurso;
+  const antes = enCurso?.catch(() => {});
+  deQuien = dirs.join();
+  const p = (async () => {
+    await antes;
     return poner(await leer({ direcciones: dirs, desde }));
-  })().finally(() => { enCurso = null; });
-  return enCurso;
+  })().finally(() => { if (enCurso === p) enCurso = null; });
+  enCurso = p;
+  return p;
 }
 
 module.exports = { validar, guardar, borrar, direcciones, estado, saldos, leer, juntar, sincronizar, neto, aMovimiento, aTexto };

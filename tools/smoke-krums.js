@@ -224,6 +224,20 @@ if (PASADA === 1) {
     if (!alive(cuerpo.querySelectorAll('h3')).some((x) => x.textContent.includes('29/11'))) fail('no se ve el informe del 29/11');
   }
 
+  /* 4b. Un cambio en los CSV no toca el informe que se está leyendo. */
+  {
+    const leido = alive(vista('informes').querySelector('.kr-inf-cuerpo').children)[0];
+    await estado.agregar('consumo', { fecha: '2026-12-03', consumo_usd: '0.1', credito_diem_usd: '0', nota: 'humo' });
+    await sleep(900); // el vigía espera 300 ms
+    if (!leido?.isConnected || leido.hasAttribute('data-rad-leaving')) fail('un cambio en los CSV rehízo el informe que se estaba leyendo');
+    const i = estado.tablas().consumo.findIndex((x) => x.nota === 'humo');
+    await estado.borrar('consumo', { ...estado.tablas().consumo[i], _i: i });
+    if (estado.tablas().consumo.some((x) => x.nota === 'humo')) fail('no se borró la fila de prueba');
+    const { aPesos } = await import(new URL('/registro.js', location.href).href);
+    const casos = { '50.000': '50000', '1.234.567': '1234567', '12.345,67': '12345.67', '0,5': '0.5', '1500.5': '1500.5', '$ 900': '900' };
+    for (const [t, v] of Object.entries(casos)) if (aPesos(t) !== v) fail(`«${t}» en pesos se leyó ${aPesos(t)}, no ${v}`);
+  }
+
   /* 5. Ajustes: la clave privada se rechaza; la dirección y la llave se guardan y se leen. */
   const vistaAntes = document.querySelector('.rad-tab[aria-current="page"]')?.dataset.view;
   pestaña('ajustes').click();

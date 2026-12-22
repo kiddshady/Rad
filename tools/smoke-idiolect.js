@@ -147,6 +147,27 @@ if (PASADA === 1) {
     data.confirmada = primero;
   }
 
+  /* 6b. Descartar un borrador ofrece deshacer, y vuelve igual. */
+  const otro = ficha('revisar')?.querySelector('.id-ficha-titulo')?.textContent;
+  const descartar = [...(ficha('revisar')?.querySelectorAll('.id-borrador .rad-button') ?? [])].find((b) => b.textContent === 'Descartar');
+  if (!descartar) fail('no quedó un borrador para descartar');
+  else {
+    const era = { ...estado.todas().find((e) => e.expresion === otro) };
+    descartar.click();
+    if (!(await until(async () => !(await leerMd()).includes(`- **${otro}**`), 4000))) fail(`«${otro}» descartado sigue en glosario.md`);
+    const deshacer = () => [...document.querySelectorAll('.rad-toast:not([data-rad-leaving]) .rad-toast-action')].find((b) => b.textContent === 'Deshacer');
+    await until(deshacer, 2000);
+    if (!deshacer()) fail('descartar no ofrece deshacer');
+    else {
+      deshacer().click();
+      if (!(await until(async () => (await leerMd()).includes(`- **${otro}**`), 4000))) fail(`deshacer no devolvió «${otro}»`);
+      await settle();
+      const es = estado.todas().find((e) => e.expresion === otro);
+      if (!es || es.significa !== era.significa || es.confirmada !== era.confirmada || es.origen !== era.origen || es.createdAt !== era.createdAt) fail(`«${otro}» no volvió igual: ${JSON.stringify(es)}`);
+      if (ficha('revisar')?.querySelector('.id-ficha-titulo')?.textContent !== otro) fail('la ficha no muestra la que volvió');
+    }
+  }
+
   /* 7. Ajustes es un modal: abre sobre la vista, y la vista no cambia. */
   document.querySelector('.rad-tab[data-view="ajustes"]').click();
   await until(() => document.querySelector('.rad-overlays .id-ajustes'), 2000);

@@ -122,8 +122,11 @@ assert.equal((await datos.todo()).registro[1].monto_ars, '12345.67', 'con coma, 
 await datos.borrar('registro', 1, (await datos.todo()).registro[1]);
 await assert.rejects(() => datos.agregar('registro', { fecha: '2/12/2026', monto_ars: '1' }), /AAAA-MM-DD/);
 await assert.rejects(() => datos.agregar('registro', { fecha: '2026-12-02', monto_ars: 'mucho' }), /número/);
-await assert.rejects(() => datos.borrar('registro', 0, { ...todo.registro[1] }), /cambió/, 'no borra otra fila');
-await datos.borrar('registro', 0, todo.registro[0]);
+await assert.rejects(() => datos.borrar('registro', 0, { ...todo.registro[0], monto_ars: '1' }), /ya no está así/, 'no borra otra fila');
+assert.equal((await datos.todo()).registro.length, todo.registro.length, 'el rechazo no toca el archivo');
+// El lugar quedó viejo (entró otra fila más arriba): se borra la elegida, no la que está ahora ahí.
+await datos.borrar('registro', todo.registro.length - 1, todo.registro[0]);
+assert.ok(!(await datos.todo()).registro.some((f) => JSON.stringify(f) === JSON.stringify(todo.registro[0])), 'borró la elegida');
 todo = await datos.todo();
 assert.deepEqual(todo.registro.map((r) => r.fecha), ['2026-12-05']);
 await datos.agregar('consumo', { fecha: '2026-12-01', consumo_usd: '1.20', credito_diem_usd: '0', nota: 'a mano' });
@@ -270,6 +273,41 @@ todo = await datos.todo();
 assert.equal(todo.bitcoin.length, 1, 'movimientos_bitcoin.csv sin duplicados');
 assert.ok(fs.readFileSync(path.join(tmp, 'movimientos_bitcoin.csv'), 'utf8').startsWith('fecha,hora,accion,btc,nota,tx'));
 n++; console.log('  ok  movimientos_bitcoin.csv en disco');
+
+// La red de Base: la punta se deja para la próxima, y el cursor no la saltea.
+{
+  const onchain = require('../apps/Krums/main/onchain.cjs');
+  const pedidos = [];
+  const rpc = async (m, p) => {
+    if (m === 'eth_blockNumber') return '0x3e8'; // 1000
+    if (m === 'eth_getLogs') { pedidos.push(parseInt(p[0].toBlock, 16)); return []; }
+    return '0x1';
+  };
+  const dir = `0x${'1'.repeat(40)}`;
+  const r = await onchain.leer({ rpc, direccion: dir, desde: 900, fechaInicio: '2026-12-01' });
+  assert.ok(r.hasta < 1000 && Math.max(...pedidos) === r.hasta, 'el cursor queda donde se leyó de verdad');
+  assert.equal((await onchain.leer({ rpc, direccion: dir, desde: 995, fechaInicio: '2026-12-01' })).hasta, 995, 'el cursor no vuelve atrás');
+  const j = onchain.juntar([{ fecha: '2026-12-09', orden: '1', accion: 'Envío', eth: '-0.01', diem: '0' }], [{ fecha: '2026-12-09', hora: '10:00', accion: 'Enviado', eth: '-0.01', diem: '0', tx: '0xaa' }]);
+  assert.deepEqual([j.sumadas, j.completadas], [0, 1], 'un «Envío» a mano es el «Enviado» de la red');
+  n++; console.log('  ok  la punta de la cadena, el cursor y los envíos a mano');
+}
+
+// Cambiar la dirección con una lectura en curso: la nueva se lee, no recibe la de antes.
+{
+  const antes = globalThis.fetch;
+  const vistas = [];
+  globalThis.fetch = async (url) => { vistas.push(String(url)); await new Promise((ok) => setTimeout(ok, 30)); return { ok: true, json: async () => [] }; };
+  let dirs = ['bc1qaaaaaaaaaaaaaaa'];
+  const store = { read: () => ({ direcciones: dirs }) };
+  const poner = async () => ({ sumadas: 0 });
+  const a = bitcoin.sincronizar(store, { desde: '2026-12-01', poner });
+  assert.equal(bitcoin.sincronizar(store, { desde: '2026-12-01', poner }), a, 'la misma dirección comparte la lectura');
+  dirs = ['bc1qcccccccccccccccc'];
+  await Promise.all([a, bitcoin.sincronizar(store, { desde: '2026-12-01', poner })]);
+  globalThis.fetch = antes;
+  assert.ok(vistas.some((u) => u.includes('bc1qccc')), 'leyó la dirección nueva');
+  n++; console.log('  ok  cambiar la dirección en plena lectura');
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`test de Krums: ${n} en verde`);

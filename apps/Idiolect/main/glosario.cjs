@@ -91,10 +91,12 @@ function renderizar(entradas, { para = 'claude-code' } = {}) {
   ].join('\n');
 }
 
+let cuenta = 0;
+
 /** Escribe por el camino atómico de siempre: el CLI y la app pueden exportar a la vez, y un glosario truncado se leería tal cual. */
 async function escribir(archivo, texto) {
   await fsp.mkdir(path.dirname(archivo), { recursive: true });
-  const tmp = `${archivo}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = `${archivo}.${process.pid}.${++cuenta}.tmp`;
   await fsp.writeFile(tmp, texto, 'utf8');
   await store.renameWithRetry(tmp, archivo);
 }
@@ -104,7 +106,14 @@ async function escribir(archivo, texto) {
  * importa el CLAUDE.md global) y glosario-agentes.md (el que leen los agentes
  * de BlackCode). Devuelve la ruta del primero y cuántas entradas escribió.
  */
-async function exportar() {
+let enCurso = Promise.resolve();
+// De a una: dos a la vez podían terminar al revés, y quedaba el glosario viejo.
+function exportar() {
+  const p = enCurso.catch(() => {}).then(exportarYa);
+  enCurso = p;
+  return p;
+}
+async function exportarYa() {
   const entradas = await store.collection(COLECCION).list();
   await escribir(ARCHIVO, renderizar(entradas));
   await escribir(ARCHIVO_AGENTES, renderizar(entradas, { para: 'agentes' }));

@@ -15,18 +15,20 @@ export function montarInformes(el) {
   lista.style.setProperty('--rad-a-scroll-inset', 'var(--rad-space-2)');
   el.append(lista, lector);
   let elegido = null;
+  let mostrado = null; // lo que se está leyendo: si no cambió, no se toca
   let informes = [];
 
   async function elegir(archivo) {
     elegido = archivo;
     for (const b of lista.querySelectorAll('.kr-inf-item')) b.setAttribute('aria-current', String(b.dataset.archivo === archivo));
-    let nodo;
-    try {
-      nodo = markdown(await window.rad.invoke('informes:leer', archivo));
-    } catch {
-      nodo = h('p', 'kr-nota', {}, 'No se pudo leer el informe.');
-    }
-    if (elegido === archivo) relay(celda, nodo, { scroller: lector });
+    const texto = await window.rad.invoke('informes:leer', archivo).catch(() => null);
+    if (elegido !== archivo) return;
+    // El aviso llega con cualquier cambio de la carpeta (los CSV también): el
+    // informe parpadeaba y volvía arriba en plena lectura.
+    const clave = `${archivo}\n${texto}`;
+    if (clave === mostrado) return;
+    mostrado = clave;
+    relay(celda, texto == null ? h('p', 'kr-nota', {}, 'No se pudo leer el informe.') : markdown(texto), { scroller: lector });
   }
 
   async function cargar() {
@@ -40,7 +42,7 @@ export function montarInformes(el) {
         return b;
       },
     });
-    if (!informes.length) { elegido = null; relay(celda, h('div', 'kr-inf-nada', {}, h('p', 'kr-nota', {}, 'Cuando haya un informe, se lee acá.')), { alone: false }); return; }
+    if (!informes.length) { elegido = null; mostrado = null; relay(celda, h('div', 'kr-inf-nada', {}, h('p', 'kr-nota', {}, 'Cuando haya un informe, se lee acá.')), { alone: false }); return; }
     if (!informes.some((x) => x.archivo === elegido)) elegir(informes[0].archivo);
     else if (elegido) elegir(elegido);
   }

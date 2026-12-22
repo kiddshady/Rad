@@ -53,15 +53,24 @@ function barra() {
     partes.push(leyendoBtc ? 'Bitcoin: leyendo…' : falloBtc ? 'Bitcoin: error' : 'Bitcoin: al día');
   }
   const bn = estado.binance();
-  if (bn.estado !== 'falta') partes.push(estado.cargando('binance') ? 'Binance: leyendo…' : estado.errores().binance || bn.estado !== 'lista' ? 'Binance: error' : 'Binance: al día');
+  if (bn.estado !== 'falta' || estado.errores().binance) partes.push(estado.cargando('binance') ? 'Binance: leyendo…' : estado.errores().binance || bn.estado !== 'lista' ? 'Binance: error' : 'Binance: al día');
   shell.status.set('right', partes.join(' · '));
 }
 estado.on('cambio', barra);
 setInterval(barra, 30_000);
 barra();
 
-// Cada hora, los precios de nuevo (la caché del main dura eso).
-setInterval(() => estado.recargarPrecios(), 60 * 60 * 1000);
+// La app vive en la bandeja: cada hora se pone al día sola, los precios y
+// también los saldos y movimientos (quedaban como al abrirla, y la barra decía
+// «al día» igual). Se mira cada cinco minutos y por reloj: así no la saltea la
+// caché de una hora de los precios, ni la PC que estuvo suspendida.
+const HORA = 60 * 60 * 1000;
+let leido = Date.now();
+setInterval(() => {
+  const p = estado.precios();
+  if (Date.now() - leido >= HORA) { leido = Date.now(); estado.recargarTodo(); }
+  else if (!estado.cargando('precios') && (!p || p.error || Date.now() - p.actualizado >= HORA)) estado.recargarPrecios();
+}, 5 * 60 * 1000);
 
 // Si hay una versión nueva en kiddshady/krums-releases, un aviso para bajarla
 // (solo la instalada: la de desarrollo no busca).

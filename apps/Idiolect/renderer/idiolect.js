@@ -57,7 +57,21 @@ function contadores() {
   pestaña?.setAttribute('data-rad-tip', p ? `Por revisar · ${plural(p, 'borrador', 'borradores')}` : 'Por revisar');
 }
 estado.on('cambio', contadores);
-estado.on('error', ({ error }) => toast({ text: `No se pudo guardar: ${error}`, kind: 'danger', duration: 0 }));
+// Un solo aviso por entrada, que se va cuando por fin se guarda.
+const fallidas = new Map();
+estado.on('error', ({ id, error }) => {
+  fallidas.get(id)?.close();
+  const e = estado.una(id);
+  fallidas.set(id, toast({
+    text: `No se pudo guardar${e?.expresion ? ` «${e.expresion.trim()}»` : ''}: ${error}`,
+    kind: 'danger', duration: 0, action: { label: 'Reintentar', onClick: () => estado.guardar(id) },
+  }));
+});
+estado.on('guardado', ({ id }) => { fallidas.get(id)?.close(); fallidas.delete(id); });
+estado.on('ilegible', ({ archivo, apartado }) => toast({
+  text: `${archivo} tiene un error y no se pudo leer. Quedó al lado como ${apartado}: hasta que lo arregles, esa expresión no le llega a Claude.`,
+  kind: 'warning', duration: 0,
+}));
 setInterval(contadores, 30_000);
 contadores();
 

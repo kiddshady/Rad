@@ -34,13 +34,21 @@ async function info() {
 // la ventana medio segundo después de la última tecla.
 const enVuelo = new Set();
 const escribiendo = (p) => { enVuelo.add(p); p.finally(() => enVuelo.delete(p)).catch(() => {}); return p; };
-let saliendo = false;
-app.on('before-quit', (e) => {
-  if (!enVuelo.size || saliendo) return;
-  e.preventDefault();
-  saliendo = true;
-  Promise.allSettled([...enVuelo]).then(() => app.quit());
-});
+// (en los dos: al salir por app.quit(), before-quit llega ANTES de que la
+// ventana mande lo último que se tecleó; will-quit, después)
+for (const evento of ['before-quit', 'will-quit']) {
+  let esperado = false;
+  app.on(evento, (e) => {
+    if (!enVuelo.size || esperado) return;
+    e.preventDefault();
+    esperado = true;
+    Promise.allSettled([...enVuelo]).then(() => app.quit());
+  });
+}
+
+// Un JSON que no se pudo leer (editado a mano con un error) se aparta: que se
+// sepa, porque esa expresión deja de llegarle a Claude.
+store.avisarIlegible((archivo, apartado) => rad.send('entradas:ilegible', { archivo, apartado }));
 
 rad.handle('entradas:listar', async () => (await col().list()).map(glosario.normalizar));
 
@@ -81,6 +89,7 @@ function vigilar() {
         rad.send('entradas:cambio');
       }, 250);
     });
+    vigia.on('error', (err) => console.error('[idiolect] vigía:', err));
     app.on('will-quit', () => vigia.close());
   } catch (err) {
     // Sin vigía la app sigue sirviendo: solo no se entera de lo que escribe otro.

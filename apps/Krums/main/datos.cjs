@@ -78,9 +78,24 @@ async function leerTabla(tabla) {
 async function escribirTabla(tabla, columnas, filas) {
   await fsp.mkdir(ROOT, { recursive: true });
   const destino = ruta(tabla);
+  const texto = csv.stringify(columnas, filas);
+  // Igual a lo que hay: no se toca (cada escritura despierta al vigía).
+  if (await fsp.readFile(destino, 'utf8').catch(() => null) === texto) return;
   const tmp = `${destino}.${process.pid}.tmp`;
-  await fsp.writeFile(tmp, csv.stringify(columnas, filas), 'utf8');
-  await fsp.rename(tmp, destino);
+  try {
+    await fsp.writeFile(tmp, texto, 'utf8');
+    // El antivirus o alguien leyendo lo tienen tomado un instante: se insiste.
+    for (let i = 0; ; i++) {
+      try { await fsp.rename(tmp, destino); break; } catch (err) {
+        if (i >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err;
+        await new Promise((ok) => setTimeout(ok, 40 * 2 ** i));
+      }
+    }
+  } catch (err) {
+    await fsp.unlink(tmp).catch(() => {});
+    if (['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw new Error(`${TABLAS[tabla].archivo} está abierto en otro programa: cerralo y probá de nuevo`);
+    throw err;
+  }
 }
 
 async function todo() {
@@ -137,16 +152,15 @@ async function agregarYa(tabla, fila) {
   return nueva;
 }
 
-// Borra la fila `indice` solo si sigue siendo la que el renderer vio: si
-// alguien escribió el archivo en el medio, no se borra otra por error.
+// Borra la fila que el renderer vio. `indice` es dónde estaba: si en el medio
+// entró otra más arriba, se la busca por lo que dice; si ya no está, se avisa.
 const borrar = (tabla, indice, esperada) => enFila(tabla, () => borrarYa(tabla, indice, esperada));
 async function borrarYa(tabla, indice, esperada) {
   const { columnas, filas } = await leerTabla(tabla);
-  const actual = filas[indice];
-  if (!actual || TABLAS[tabla].columnas.some((c) => (actual[c] ?? '') !== (esperada?.[c] ?? ''))) {
-    throw new Error('el archivo cambió mientras tanto: volvé a intentar');
-  }
-  filas.splice(indice, 1);
+  const es = (f) => f && TABLAS[tabla].columnas.every((c) => (f[c] ?? '') === (esperada?.[c] ?? ''));
+  const donde = es(filas[indice]) ? indice : filas.findIndex(es);
+  if (donde < 0) throw new Error('esa fila ya no está así en el archivo: volvé a intentar');
+  filas.splice(donde, 1);
   await escribirTabla(tabla, columnas, filas);
 }
 
@@ -156,7 +170,7 @@ const ponerConsumo = (dias) => enFila('consumo', () => ponerConsumoYa(dias));
 async function ponerConsumoYa(dias) {
   const { columnas, filas } = await leerTabla('consumo');
   const porFecha = new Map(filas.map((f) => [f.fecha, f]));
-  for (const d of dias) porFecha.set(d.fecha, limpiar('consumo', d));
+  for (const d of dias) porFecha.set(d.fecha, { ...porFecha.get(d.fecha), ...limpiar('consumo', d) });
   const nuevas = [...porFecha.values()].sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
   await escribirTabla('consumo', columnas, nuevas);
   return nuevas;
@@ -221,6 +235,8 @@ function vigilar(alCambiar) {
     clearTimeout(espera);
     espera = setTimeout(alCambiar, 300);
   });
+  // (sin quien lo escuche, un error del vigía tira la app)
+  vigia.on('error', (err) => console.error('[krums] vigía:', err));
   return () => { clearTimeout(espera); vigia.close(); };
 }
 

@@ -150,7 +150,9 @@ async function consumo(store, desde) {
   const inicio = new Date(`${desde}T03:00:00.000Z`).toISOString();
   const entradas = [];
   let cursor = null;
-  for (let pagina = 0; pagina < 50; pagina++) {
+  for (let pagina = 0; ; pagina++) {
+    // A medias no se guarda: un día incompleto pisaría al bueno.
+    if (pagina === 500) throw new Error('el consumo de Venice es demasiado largo para leerlo entero');
     const q = cursor ? `cursor=${encodeURIComponent(cursor)}` : `startTimestamp=${encodeURIComponent(inicio)}&pageSize=1000`;
     const r = await facturacion(l.key, `/billing/usage-history?${q}`);
     entradas.push(...(r.data ?? []));

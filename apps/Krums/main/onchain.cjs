@@ -38,6 +38,11 @@ const wei = (h) => BigInt(h ?? '0x0');
 const aEth = (w) => Number(w) / 1e18;
 const sinCeros = (x) => (x === 0 ? '0' : x.toFixed(8).replace(/0+$/, '').replace(/\.$/, ''));
 
+// Los últimos bloques se dejan para la próxima: atrás de la dirección pública
+// hay varios nodos, y el que contesta puede ir unos bloques atrasado. Leer la
+// punta daba «nada nuevo», el cursor avanzaba y ese movimiento no se veía más.
+const MARGEN = 15; // unos 30 segundos
+
 /** Un cliente JSON-RPC con reintento ante el límite del nodo. */
 function crearRpc(url, { intentos = 4 } = {}) {
   let id = 0;
@@ -165,15 +170,15 @@ function accionDe({ eth, diem, diemDe, diemA, router }) {
  * arranca en la medianoche de `fechaInicio` en Argentina). Devuelve los
  * movimientos nuevos y hasta qué bloque se miró.
  */
-async function leer({ rpc, direccion, desde = null, fechaInicio }) {
+async function leer({ rpc, direccion, desde = null, fechaInicio, margen = MARGEN }) {
   const dir = direccion.toLowerCase();
-  const cabeza = num(await rpc('eth_blockNumber', []));
+  const cabeza = Math.max(0, num(await rpc('eth_blockNumber', [])) - margen);
   if (desde == null) {
     // Medianoche de Argentina (UTC-3, sin horario de verano).
     const inicio = Date.parse(`${fechaInicio}T03:00:00.000Z`) / 1000;
     desde = (await bloqueDesde(rpc, inicio, cabeza)) - 1;
   }
-  if (desde >= cabeza) return { hasta: cabeza, movimientos: [] };
+  if (desde >= cabeza) return { hasta: desde, movimientos: [] };
 
   const [eths, diems] = await Promise.all([cambiosDeEth(rpc, dir, desde, cabeza), transferenciasDiem(rpc, dir, desde, cabeza)]);
 
@@ -245,7 +250,8 @@ async function leer({ rpc, direccion, desde = null, fechaInicio }) {
 
 // ---- Juntar con lo que ya hay ----
 
-const familia = (accion) => String(accion ?? '').split(/[\s:(]/)[0].toLowerCase();
+// (el formulario decía «Envío» y la red dice «Enviado»: es lo mismo)
+const familia = (accion) => String(accion ?? '').split(/[\s:(]/)[0].toLowerCase().replace(/^env[ií]o$/, 'enviado');
 const parecido = (a, b) => {
   const x = Number(a) || 0;
   const y = Number(b) || 0;

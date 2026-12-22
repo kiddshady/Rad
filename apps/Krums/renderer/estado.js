@@ -152,8 +152,10 @@ export async function agregar(tabla, fila) {
   await recargarDatos();
 }
 
-export async function borrar(tabla, indice) {
-  await rad.invoke('datos:borrar', tabla, indice, s.tablas[tabla][indice]);
+// `fila` es la que se eligió (con su lugar en _i), no la que esté ahora en ese
+// lugar: con la pregunta abierta pudo entrar otra más arriba.
+export async function borrar(tabla, { _i: indice, ...fila }) {
+  await rad.invoke('datos:borrar', tabla, indice, fila);
   await recargarDatos();
 }
 

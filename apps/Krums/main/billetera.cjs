@@ -62,11 +62,18 @@ async function saldos(store) {
 
 // Los movimientos nuevos de la red, sumados a movimientos_onchain.csv. Uno a
 // la vez: el arranque y el botón de actualizar pueden pedirlo juntos.
+// (de la MISMA dirección: si cambió en el medio, la nueva espera su turno en
+// vez de recibir lo de la anterior)
 let enCurso = null;
+let deQuien = null;
 function sincronizar(store, { desde, poner }) {
-  enCurso ??= (async () => {
-    const dir = direccion(store);
-    if (!dir) return null;
+  const dir = direccion(store);
+  if (!dir) return Promise.resolve(null);
+  if (enCurso && deQuien === dir) return enCurso;
+  const antes = enCurso?.catch(() => {});
+  deQuien = dir;
+  const p = (async () => {
+    await antes;
     const c = store.read(CURSOR);
     const mismo = c?.direccion?.toLowerCase() === dir.toLowerCase();
     const r = await onchain.leer({ rpc: onchain.crearRpc(RPC_MOVS()), direccion: dir, desde: mismo ? c.bloque : null, fechaInicio: desde });
@@ -74,8 +81,9 @@ function sincronizar(store, { desde, poner }) {
     // El cursor avanza solo con los movimientos ya escritos.
     store.write(CURSOR, { direccion: dir, bloque: r.hasta });
     return { ...hecho, bloque: r.hasta };
-  })().finally(() => { enCurso = null; });
-  return enCurso;
+  })().finally(() => { if (enCurso === p) enCurso = null; });
+  enCurso = p;
+  return p;
 }
 
 /** Lo que el renderer puede ver: si hay una y cómo empieza y termina. */

@@ -8,7 +8,7 @@
 import * as estado from './estado.js';
 import { ICONOS } from './iconos.js';
 import {
-  plegar, renglon, renglonHTML, cabecera, cabeceraHTML, llega, orden, tokens,
+  limpia, plegar, renglon, renglonHTML, cabecera, cabeceraHTML, llega, orden, tokens,
   haceCuanto, plural, esc,
 } from './formato.js';
 import { reconcile } from '/@core/list.js';
@@ -209,7 +209,11 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     const e = estado.una(S.sel);
     let aviso = '';
     if (e && !llega(e)) {
-      aviso = !e.expresion.trim() ? 'La nueva todavía no llega: le falta la expresión.' : `«${e.expresion.trim()}» todavía no llega: le falta el significado.`;
+      aviso = !e.expresion.trim() ? (estado.esNueva(e.id) ? 'La nueva todavía no llega: le falta la expresión.' : 'Sin la expresión no se guarda: sigue la de antes.') : `«${e.expresion.trim()}» todavía no llega: le falta el significado.`;
+    }
+    if (!aviso && e) {
+      const clave = plegar(e.expresion);
+      if (estado.todas().some((x) => x.id !== e.id && plegar(x.expresion) === clave)) aviso = `«${limpia(e).expresion}» está dos veces en el glosario.`;
     }
     swapText(mdAviso, aviso);
     if (centrar) centrarMd();
@@ -389,7 +393,7 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     const e = estado.una(id);
     if (!e) return;
     if (!e.expresion.trim()) { toast({ text: 'Primero poné la expresión.', kind: 'warning' }); renderFicha({ misma: true, anim: false }); return; }
-    await estado.confirmar(id, si);
+    if (!(await estado.confirmar(id, si))) return; // el fallo ya lo dice el aviso, con «Reintentar»
     toast({ text: si ? `«${e.expresion}» confirmada` : `«${e.expresion}» volvió a borrador`, kind: si ? 'success' : 'info' });
     if (!revisar || !si) renderFicha({ misma: true });
   }
@@ -397,8 +401,32 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
   async function descartar(id) {
     const e = estado.una(id);
     if (!e) return;
-    await estado.borrar(id);
-    toast({ text: `Se descartó «${e.expresion}»`, kind: 'danger' });
+    const copia = await sacar(id);
+    if (copia) avisarBorrada(`Se descartó «${e.expresion}»`, copia);
+  }
+
+  async function sacar(id) {
+    try { return await estado.borrar(id); }
+    catch (err) { toast({ text: `No se pudo borrar: ${err.message}`, kind: 'danger', duration: 0 }); return null; }
+  }
+
+  // «Deshacer» la vuelve a crear igual, con un id nuevo (el de antes pudo
+  // tomarlo otra en el medio).
+  function avisarBorrada(text, { id: _id, ...copia }) {
+    if (!copia.expresion?.trim()) { toast({ text, kind: 'danger' }); return; }
+    toast({
+      text, kind: 'danger', duration: 8000,
+      action: {
+        label: 'Deshacer',
+        onClick: async () => {
+          const e = await estado.crear(copia);
+          S.sel = e.id;
+          renderLista();
+          renderFicha();
+          renderMd({ centrar: true });
+        },
+      },
+    });
   }
 
   async function borrar(id) {
@@ -406,19 +434,20 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     if (!e) return;
     const ok = await confirm({
       title: `¿Borrar «${e.expresion || 'la expresión nueva'}»?`,
-      text: 'Se saca del glosario y de glosario.md. No se puede deshacer.',
+      text: 'Se saca del glosario y de glosario.md: Claude deja de leerla.',
       confirmLabel: 'Borrar', cancelLabel: 'Cancelar', danger: true,
     });
     if (!ok) return;
     const lista = visibles().map((x) => x.id);
     const i = lista.indexOf(id);
-    await estado.borrar(id);
+    const copia = await sacar(id);
+    if (!copia) return;
     const resto = visibles().map((x) => x.id);
     S.sel = resto[Math.min(Math.max(i, 0), resto.length - 1)] ?? null;
     renderFicha();
     renderMd({ centrar: true });
     marcarElegida();
-    toast({ text: `Se borró «${e.expresion}»`, kind: 'danger' });
+    avisarBorrada(e.expresion.trim() ? `Se borró «${e.expresion}»` : 'Se borró la nueva', copia);
   }
 
   async function duplicar(id) {
