@@ -182,7 +182,9 @@ function crear({ leer, escribir, leerBandeja, escribirBandeja, correr, ocupado =
     // un título nuevo no tiene que correr el reloj de una tarea «cada 6 horas»)
     const mismo = JSON.stringify(tarea.spec) === JSON.stringify(r.datos.spec);
     Object.assign(tarea, r.datos);
-    if (!mismo || tarea.proxima === null) { tarea.proxima = proxima(tarea.spec, ahora()); tarea.activa = true; }
+    // (una de una sola vez que ya corrió no revive por cambiarle el título: para
+    // que corra de nuevo se le cambia la hora o se la prende)
+    if (!mismo || (tarea.proxima === null && tarea.spec.kind !== 'once')) { tarea.proxima = proxima(tarea.spec, ahora()); tarea.activa = true; }
     await guardar();
     return { ok: true, tarea };
   }
@@ -203,6 +205,7 @@ function crear({ leer, escribir, leerBandeja, escribirBandeja, correr, ocupado =
     if (i < 0) return { ok: false };
     if (enCurso?.id === id) enCurso.ac.abort();
     const [tarea] = l.splice(i, 1);
+    delete tarea.enMarcha; // (al deshacer, figuraba como cortada por un cierre)
     papelera = [...papelera.filter((p) => p.hasta > ahora()), { tarea, hasta: ahora() + PAPELERA_MS }];
     await guardar();
     return { ok: true, tarea };

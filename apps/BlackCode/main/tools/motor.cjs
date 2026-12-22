@@ -183,8 +183,10 @@ const SALEN = new Set(['fetch', 'web_search', 'http_request', 'browser_navigate'
 const desatendida = (run) => Boolean(run?.tarea || run?.telefono || run?.enlace);
 /** ¿Esa llamada sale a internet después de que el turno leyó algo local, en una
  *  corrida sin nadie mirando? Devuelve la tool que leyó, o null. */
-function salidaDespuesDeLeer(run, name) {
-  return desatendida(run) && SALEN.has(name) && run._leyoLocal ? run._leyoLocal : null;
+function salidaDespuesDeLeer(run, name, args = null) {
+  // (os_open sale cuando abre una dirección web: lo que lleva la URL llega al sitio)
+  const sale = SALEN.has(name) || (name === 'os_open' && /^\s*https?:/i.test(String(args?.target ?? '')));
+  return desatendida(run) && sale && run._leyoLocal ? run._leyoLocal : null;
 }
 
 // ¿La ronda fue toda de lectura? Las skills de instrucciones también cuentan:
@@ -599,7 +601,7 @@ async function runTool(run, name, args) {
     step.outCut = completo.length > step.out.length;
     run._callId = null;
     notifyOriginal.call(run, 'tool:result', {
-      reqId: run.reqId, callId, status: step.status, ms: step.ms, out: step.out, outCut: step.outCut, ...argsParaFila(args),
+      reqId: run.reqId, callId, status: step.status, ms: step.ms, out: step.out, outCut: step.outCut, ...argsParaFila(args, name),
     });
     return out;
   };
@@ -635,7 +637,7 @@ async function runTool(run, name, args) {
     return settle('blocked', `error: this touches ${sensible}, which needs the user's approval on screen, and a scheduled task has nobody to ask. It did not run. Do not try to reach that data another way; say in your result that it needs the user.`);
   }
   // PERM-1: salir a internet después de leer algo de esta PC, sin nadie mirando.
-  const leyo = salidaDespuesDeLeer(run, name);
+  const leyo = salidaDespuesDeLeer(run, name, args);
   if (leyo && run.tarea) {
     run.notify('tool:activity', { reqId: run.reqId, callId, kind: name, label: step.args });
     return settle('blocked', `error: this run already read data from this computer (${leyo}), and a scheduled task does not go to the internet after that: nobody is watching what would be sent. It did not run. Finish with what you have, or say in your result that this step needs the user.`);
@@ -687,15 +689,20 @@ const DELEGATE_CHIP_CHARS = 4000;
 // la fila del chat: el export para analizar un chat los muestra (BlackCode
 // 1.45.0). No viajan al modelo. Van con tope, y lo que parece una clave
 // (una contraseña, un token, la de una URL) sale tapado: la fila queda en el
-// documento del chat, en claro.
+// documento del chat, en claro. Lo que browser_type escribe en una página va
+// tapado siempre: desde acá no se sabe si el campo era una contraseña, y hasta
+// la 1.61.1 quedaban guardadas (auditoría del 22/12/2026).
 const ARGS_FILA_CHARS = 4000;
 const CLAVE_DE_ARG = /pass(word)?|pwd|secret|token|api[_-]?key|authorization|cookie/i;
-function argsParaFila(args) {
+function argsParaFila(args, name = '') {
   let json;
   try {
-    json = JSON.stringify(args ?? {}, (k, v) => {
+    const que = name === 'browser_type' && args && typeof args === 'object' && args.text != null ? { ...args, text: `<hidden: ${String(args.text).length} characters>` } : args;
+    json = JSON.stringify(que ?? {}, (k, v) => {
       if (k && CLAVE_DE_ARG.test(k) && v != null && typeof v !== 'object') return '<hidden>';
-      if (typeof v === 'string') return v.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+@/gi, '$1<hidden>@').replace(/\b(password|pwd)\s*=\s*([^;&\s]+)/gi, '$1=<hidden>');
+      if (typeof v === 'string') return v.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+@/gi, '$1<hidden>@').replace(/\b(password|pwd)\s*=\s*([^;&\s]+)/gi, '$1=<hidden>')
+        // (y un JSON adentro de un texto: el cuerpo de un http_request)
+        .replace(/("[\w-]*(?:password|passwd|pwd|secret|token|api[_-]?key)[\w-]*"\s*:\s*)"(?:[^"\\]|\\.)*"/gi, '$1"<hidden>"');
       return v;
     });
   } catch { return { args: '', argsCut: false }; }
@@ -718,7 +725,7 @@ function anotarRechazo(run, name, args, out) {
   };
   run.steps.push(step);
   run.notify('tool:activity', { reqId: run.reqId, callId, kind: name, label: step.args });
-  run.notify('tool:result', { reqId: run.reqId, callId, status: 'error', ms: 0, out: step.out, outCut: step.outCut, ...argsParaFila(args) });
+  run.notify('tool:result', { reqId: run.reqId, callId, status: 'error', ms: 0, out: step.out, outCut: step.outCut, ...argsParaFila(args, name) });
   thrashRecord(thrashOf(run), name, args, 'error', completo);
   return completo;
 }

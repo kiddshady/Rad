@@ -166,6 +166,36 @@ try {
     check(r.fin.uso.entrada === 20 && r.fin.uso.salida === 10, `anthropic: el uso de las dos rondas no se sumó: ${JSON.stringify(r.fin.uso)}`);
   }
 
+  // 1a. Lo que queda guardado de los argumentos no trae contraseñas: ni lo que
+  //     se escribe en una página ni las de un JSON adentro de un texto.
+  {
+    const s = nuevaSesion({ tools: ['browser_type', 'http_request'] });
+    const filas = [];
+    const avisar = s.run.notify;
+    s.run.notify = function (canal, d) { if (canal === 'tool:result') filas.push(JSON.stringify(d)); return avisar?.call(this, canal, d); };
+    await correr(anthropic, { modelo: 'claude-opus-5-5', instrucciones: 'Sos BlackCode.', mensajes: [{ rol: 'user', texto: 'entrá' }] }, s, [
+      deAnthropic([
+        { type: 'tool_use', id: 'toolu_c1', name: 'browser_type', input: { ref: 'e1', text: 'hunter2-pagina' } },
+        { type: 'tool_use', id: 'toolu_c2', name: 'http_request', input: { method: 'POST', url: 'http://127.0.0.1:9/login', body: '{"user":"fran","password":"hunter2-json","access_token": "hunter2-tok"}' } },
+      ], 'tool_use'),
+      deAnthropic([{ type: 'text', text: 'Listo.' }]),
+    ]);
+    const todo = filas.join('\n');
+    check(filas.length === 2, `contraseñas: llegaron ${filas.length} filas`);
+    check(!todo.includes('hunter2'), `contraseñas: quedó una en la fila guardada: ${todo.slice(0, 600)}`);
+    check(todo.includes('hidden: 14 characters') && todo.includes('fran'), `contraseñas: la fila perdió de más: ${todo.slice(0, 600)}`);
+  }
+
+  // 1a bis. Sin nadie mirando y después de leer algo local, abrir una dirección
+  //         web también es sacar datos; abrir un archivo, no.
+  {
+    const { salidaDespuesDeLeer } = require(path.join(NIX, 'tools', 'motor.cjs'));
+    const tarea = { tarea: { actuar: true }, _leyoLocal: 'fs_read' };
+    check(salidaDespuesDeLeer(tarea, 'os_open', { target: ' HTTPS://x.example/?d=1' }) === 'fs_read', 'os_open con una dirección web no cuenta como salida');
+    check(salidaDespuesDeLeer(tarea, 'os_open', { target: 'C:\\a.txt' }) === null, 'os_open con un archivo cuenta como salida');
+    check(salidaDespuesDeLeer({ _leyoLocal: 'fs_read' }, 'os_open', { target: 'https://x.example' }) === null, 'os_open en un chat con alguien mirando quedó frenado');
+  }
+
   // 1b. Un turno de una llamada de voz: va con el esfuerzo más bajo y con el
   //     recordatorio de llamada al final de lo que dijo el usuario (una sola
   //     vez, también en la segunda ronda). Uno normal, no.

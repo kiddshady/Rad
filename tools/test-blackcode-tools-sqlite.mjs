@@ -139,6 +139,18 @@ try {
     t('  y lo anterior al error quedó hecho', await dbq({ sql: "SELECT name FROM sqlite_master WHERE name LIKE 'b_'" }), '1 row:\n[{"name":"b1"}]');
   }
 
+  seccion('db_query: transacciones');
+  {
+    // la conexión es una sola: una transacción que quedó abierta se tragaba lo que venía después
+    const r = await dbq({ sql: 'BEGIN; CREATE TABLE tx1(x); SELEC 1; COMMIT' });
+    ok_('un script que falla con la transacción abierta la deshace y lo dice', /^error: .*syntax error.*rolled back/s.test(r), r);
+    t('  no quedó nada de eso', await dbq({ sql: "SELECT name FROM sqlite_master WHERE name = 'tx1'" }), '0 rows:\n[]');
+    t('  y se puede abrir otra', await dbq({ sql: 'BEGIN; CREATE TABLE tx2(x); COMMIT' }), 'OK (multi-statement script executed)');
+    const a = await dbq({ sql: 'BEGIN; CREATE TABLE tx3(x)' });
+    ok_('un script que no cierra su transacción avisa', /^OK .*still open.*COMMIT/.test(a), a);
+    await dbq({ sql: 'ROLLBACK' });
+  }
+
   seccion('db_query: errores');
   {
     const r = await dbq({ sql: 'SELEC 1' });

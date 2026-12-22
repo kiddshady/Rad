@@ -31,8 +31,14 @@ const ESTADOS = {
 // con muchas imágenes no las carga todas al abrir). Un clic la abre en el
 // visor (visor.js) y el clic derecho, su menú: el mismo adentro del visor.
 const vistas = new Map(); // archivo -> Promise<dataUrl | null>
+const VISTAS_MAX = 60;
 const verArchivo = (archivo) => {
-  if (!vistas.has(archivo)) vistas.set(archivo, window.rad.invoke('imagenes:ver', archivo).catch(() => null));
+  if (!vistas.has(archivo)) {
+    // (un fallo no se recuerda: la próxima vez se vuelve a pedir)
+    const pedida = window.rad.invoke('imagenes:ver', archivo).catch(() => null).then((url) => { if (!url) vistas.delete(archivo); return url; });
+    vistas.set(archivo, pedida);
+    if (vistas.size > VISTAS_MAX) vistas.delete(vistas.keys().next().value);
+  }
   return vistas.get(archivo);
 };
 async function cargarGenerada(caja) {
@@ -192,12 +198,17 @@ export function abrirPermiso(chatId, pide) {
     body: cuerpo,
     actions: [
       { id: 'no', label: 'Decline' },
-      // (entre los dos: el primario, con el foco, sigue siendo «Allow», que aprueba solo esta)
+      // (entre los dos: el primario sigue siendo «Allow», que aprueba solo esta)
       ...(porLlamada ? [{ id: 'llamada', label: 'Allow for this call' }] : []),
       { id: 'si', label: 'Allow', variant: 'primary' },
     ],
   });
   modal.el.dataset.permiso = pide.callId;
+  // El foco va al panel y no a «Allow»: la tarjeta aparece sola, muchas veces
+  // mientras el usuario escribe, y con el foco en el botón el Enter o la barra
+  // de lo que venía tecleando la aprobaba sin que la leyera (auditoría del
+  // 22/12/2026). Con Tab se llega a los botones.
+  modal.el.focus({ preventScroll: true });
   // (el núcleo no marca los botones de un modal: este se busca por su lugar, el del medio)
   if (porLlamada) modal.el.querySelectorAll('.rad-modal-actions > .rad-button')[1]?.setAttribute('data-accion', 'permiso-llamada');
   modal.closed.then((r) => { if (!porLaApp) datos.confirmar(chatId, r === 'si' || r === 'llamada', r === 'si' && confiar.checked, r === 'llamada'); });

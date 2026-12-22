@@ -1260,6 +1260,8 @@ else {
     if (nuevos.join() !== 'mas:one,mas:two') fail(`la tarjeta de un archivo nuevo no muestra su contenido: ${nuevos.join(' | ')}`);
     if (!p1.querySelector('.rad-check')) fail('la tarjeta de una tool común perdió «Don’t ask again in this chat»');
     if (tools().length) fail('la tool dejó su fila antes de que se contestara la tarjeta');
+    // [1.62] el foco no puede quedar en «Allow»: el Enter de lo que se venía escribiendo la aprobaba
+    if (document.activeElement !== p1) fail(`la tarjeta de permiso abrió con el foco en «${document.activeElement?.textContent?.slice(0, 40)}», no en el panel`);
     enIngles('con la tarjeta de permiso');
     primary().click();
     await closed();
@@ -1498,7 +1500,19 @@ else {
   // Modo automático: Settings lo dice, y una escritura corre sin tarjeta.
   const preguntar = tarjetaTools.querySelector('[data-campo="preguntar"]');
   if (!preguntar.checked) fail('de fábrica las tools no piden permiso');
+  // [1.62] apagarlo se confirma; si se cancela, queda como estaba
+  const botonModal = (dice) => [...(modal()?.querySelectorAll('.rad-modal-actions .rad-button') ?? [])].find((b) => b.textContent === dice);
   preguntar.click();
+  await until(() => botonModal('Stop asking'), 2000);
+  botonModal('Cancel')?.click();
+  await closed();
+  await settle();
+  if (!preguntar.checked || tarjetaTools.dataset.modo !== 'manual') fail('cancelar «Stop asking before each tool?» igual lo apagó');
+  preguntar.click();
+  await until(() => botonModal('Stop asking'), 2000);
+  enIngles('al confirmar que las tools no pregunten');
+  botonModal('Stop asking')?.click();
+  await closed();
   await settle();
   if (tarjetaTools.dataset.modo !== 'auto' || !shown(tarjetaTools.querySelector('.dm-tarjeta-instr.rad-swap')).includes('without asking')) fail('Settings no dice que las tools corren sin preguntar');
   enIngles('en Settings con tools');
@@ -1513,6 +1527,28 @@ else {
   preguntar.click();
   await settle();
   if (tarjetaTools.dataset.modo !== 'manual') fail('el modo manual no volvió');
+  // [1.62] lo escrito sin mandar es de SU chat: no pasa a otro, y vuelve con él
+  {
+    const datosB = await import('/datos.js');
+    await go('chat');
+    const suyo = datosB.chatActual().id;
+    type(area, 'draft of this chat');
+    chatView.querySelector('[data-accion="nuevo-chat"]').click();
+    await settle();
+    if (area.value !== '') fail('borrador: lo escrito en un chat pasó a uno nuevo: «' + area.value + '»');
+    type(area, 'draft of the new one');
+    datosB.elegirChat(suyo);
+    await settle();
+    if (area.value !== 'draft of this chat') fail('borrador: al volver al chat no estaba lo escrito: «' + area.value + '»');
+    type(area, '');
+    chatView.querySelector('[data-accion="nuevo-chat"]').click();
+    await settle();
+    if (area.value !== 'draft of the new one') fail('borrador: el del chat nuevo no volvió: «' + area.value + '»');
+    type(area, '');
+    datosB.elegirChat(suyo);
+    await settle();
+    if (area.value !== '') fail('borrador: un campo vaciado volvió con texto: «' + area.value + '»');
+  }
   // Las tools también se prenden desde la conversación: el botón de la
   // cabecera dice cuántas lleva el agente y su menú las cambia por grupo.
   {
@@ -5610,6 +5646,10 @@ else {
     // Con «Let voice act», corre como en automático.
     await go('ajustes', 'voice');
     campoV('voz-actua').click();
+    await until(() => primary()?.textContent === 'Let voice act', 2000);
+    if (primary()?.textContent !== 'Let voice act' || tarjetaV.dataset.actua === 'si') fail('voz: prender «Let voice act» no pidió confirmación');
+    primary()?.click();
+    await closed();
     await until(() => tarjetaV.dataset.actua === 'si', 2000);
     await settle();
     if (!shown(campoV('voz-actua').closest('.dm-tarjeta').querySelector('[data-estado="voz-actua-nota"]')).includes('automatic mode')) fail('voz: prender «Let voice act» no cambia lo que explica la tarjeta');

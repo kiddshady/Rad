@@ -177,11 +177,14 @@ async function runHttpRequest(run, { method = 'GET', url, headers, body, timeout
   const finalHeaders = {};
   // qué headers llevan un secreto YA resuelto adentro. Es lo que no puede cruzar
   // a otro origen si el servidor nos manda a pasear (ver seguirRedirects).
+  // (los que llevan una credencial, venga de un {{secret}} o escrita a mano por
+  // el modelo: ninguno cruza a otro sitio en un redirect)
   const headersConSecreto = new Set();
+  const DE_CREDENCIAL = /^(proxy-)?authorization$|^cookie$|api[-_]?key|token|secret|auth/i;
   if (hdrIn && typeof hdrIn === 'object') {
     for (const [k, v] of Object.entries(hdrIn)) {
       finalHeaders[k] = resolveSecrets(String(v), missing, used);
-      if (String(v) !== finalHeaders[k]) headersConSecreto.add(k.toLowerCase());
+      if (String(v) !== finalHeaders[k] || DE_CREDENCIAL.test(k)) headersConSecreto.add(k.toLowerCase());
     }
   }
   const finalBody = (HTTP_WRITE.has(m) && body != null) ? resolveSecrets(String(body), missing, used) : undefined;

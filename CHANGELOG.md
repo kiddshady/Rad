@@ -1,5 +1,35 @@
 # Changelog
 
+## BlackCode 1.62.0 (2026-12-22): permisos que se leen, contraseñas que no se guardan y nada que se pierda
+
+De la auditoría del 22/12/2026.
+
+- **La tarjeta de permiso ya no abre con el foco en «Allow»**: el Enter o la
+  barra de lo que se venía escribiendo aprobaba la tool sin leerla. Y apagar
+  «Ask before each tool call», o dejar que la voz o Telegram actúen solos, pide
+  confirmación.
+- **Las contraseñas no quedan en el chat**: lo que `browser_type` escribe en una
+  página y las del cuerpo de un `http_request` se guardan tapadas. Los chats de
+  antes no se tocan.
+- **Una credencial no cruza a otro sitio en un redirect**, aunque la haya escrito
+  el modelo. Y una tarea sin nadie mirando que leyó archivos ya no puede sacar
+  datos abriendo una dirección con `os_open`.
+- **Cada chat tiene su borrador**: lo escrito sin mandar pasaba al chat siguiente.
+- **Telegram no pierde mensajes**: se guardan hasta que el agente los recibe (se
+  perdían los que llegaban con la app abriendo o cerrándose), una imagen que no
+  sale no se lleva la respuesta, y si la respuesta no pudo salir se avisa.
+- **Bases de datos**: un script que falla a mitad de una transacción la deshace y
+  lo dice; antes quedaba abierta y lo siguiente se perdía con un «OK».
+- **Notas, memoria y canvas**: si algo no se pudo guardar se pregunta antes de
+  dejarlo, y un canvas borrado con cambios los devuelve al restaurarlo.
+- **Tareas**: un chat que espera un permiso no las frena, un comando largo no se
+  toma por un proveedor mudo, y renombrar una de una sola vez no la repite.
+- **MCP**: el error incluye lo que el servidor dijo por stderr, y los secretos
+  que Windows no puede descifrar no se borran al guardar.
+- De paso: si el micrófono falla al iniciar una llamada se suelta y se avisa, dos
+  celus a la vez no abren dos llamadas, Supr cierra la pestaña del navegador con
+  el foco, y los textos de Settings dicen dónde está cada llave.
+
 ## BlackCode 1.61.1, @rad/fonts 0.6.0 y vitrina 0.18.1 (2026-12-17): el modal del agente según la piel y Google Sans Code
 
 - **La sombra del modal del agente va solo con piel opaca** (graphite,

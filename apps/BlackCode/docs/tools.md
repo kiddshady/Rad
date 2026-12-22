@@ -327,6 +327,11 @@ Dos modos, en Settings: **manual** (pregunta antes de cada llamada; es el de
 fábrica) y **automático** (no pregunta nunca). En manual, la tarjeta tiene «no
 preguntar más en este chat», que dura hasta cerrar la app.
 
+La tarjeta abre con el foco en el panel, no en «Allow» (1.62.0): aparece sola,
+muchas veces mientras el usuario escribe, y el Enter o la barra que venía
+tecleando la aprobaba sin que la leyera. Con Tab se llega a los botones. Pasar a
+automático, y prender «Let it act» en la voz o en Telegram, piden confirmación.
+
 La excepción son las tools de un servidor MCP con «Ask before each call»
 prendido (así nace cada servidor): preguntan también en automático. «No
 preguntar más en este chat» vale también para ellas.
@@ -339,6 +344,12 @@ En una llamada de voz la regla es otra: lo que actúa lo decide
 Allow), la tarjeta va sin «no preguntar más» pero con «Allow for this call»
 (que vale para todo el grupo hasta que la llamada termina), vence a los 20 s,
 y una llamada del celu no muestra ninguna (ver «La llamada de voz»).
+
+Lo que queda guardado de los argumentos en la fila va sin contraseñas
+(`argsParaFila` en `motor.cjs`): las claves con nombre de secreto, las de una
+URL o una cadena de conexión, las de un JSON adentro de un texto y, siempre, el
+`text` de `browser_type` (desde acá no se sabe si el campo era de contraseña).
+La salida de una tool no se tapa: si una la imprime, queda.
 
 **No hay más rejas que esa.** No hay límite de carpetas ni filtro de comandos:
 una tool puede leer o escribir cualquier ruta que pueda el usuario de Windows y
@@ -1144,7 +1155,7 @@ para cada caso (`runTool` en `motor.cjs`: `'timeout'` y `'remote'` quedan
 `declined`, con la orden de no reintentar).
 
 **«Allow for this call»** (1.44.0): un tercer botón en la tarjeta, entre
-«Decline» y «Allow» (que sigue siendo el primario, con el foco), con una línea
+«Decline» y «Allow» (que sigue siendo el primario), con una línea
 encima que dice a qué alcanza («Stops asking for Files until this call
 ends.»). Un clic aprueba esa tool Y deja de preguntar por TODO su grupo hasta
 que la llamada termina: en los turnos siguientes y en lo que quede de este

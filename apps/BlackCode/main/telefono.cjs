@@ -352,6 +352,7 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
   function terminar(t, { colgar = false } = {}) {
     if (t.fin) return;
     t.fin = { colgar: colgar === true };
+    t.finEn = ahora();
     clearTimeout(t.reloj);
     clearTimeout(t.respiro);
     clearInterval(t.vigia);
@@ -536,7 +537,7 @@ function crear({ config, alTurno = () => {}, alCortado = () => {}, alMedir = () 
     const s = sesiones.get(String(conversacion ?? ''));
     if (!s) return null;
     let ultima = s.nace;
-    for (const t of s.turnos.values()) ultima = Math.max(ultima, t.nace ?? 0, t.ultimo ?? 0, t.fin ?? 0);
+    for (const t of s.turnos.values()) ultima = Math.max(ultima, t.nace ?? 0, t.ultimo ?? 0, t.finEn ?? 0);
     return ultima;
   }
 
@@ -930,6 +931,7 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
   // …y una sin ningún turno en este rato se puede reemplazar por una nueva
   const REMOTA_QUIETA_MS = 90e3;
   let remota = null; // { conversacion, reloj }
+  let pidiendoRemota = false; // (mientras se pide la dirección: dos celus a la vez no entran los dos)
   const terminarRemota = () => {
     if (!remota) return false;
     clearTimeout(remota.reloj);
@@ -956,8 +958,11 @@ function wire(rad, { cifrar, descifrar, taller = null, voz = null, llaveElevenla
       if (Date.now() - ultima < REMOTA_QUIETA_MS) return { ok: false, error: 'There is a call from a phone right now. End it there first.' };
       terminarRemota();
     }
+    if (pidiendoRemota) return { ok: false, error: 'There is a call from a phone right now. End it there first.' };
     ultimoAgenteEl = agenteEl;
-    const u = await ll.urlFirmada({ agente: agenteEl });
+    pidiendoRemota = true;
+    let u;
+    try { u = await ll.urlFirmada({ agente: agenteEl }); } finally { pidiendoRemota = false; }
     if (!u.ok) return { ok: false, error: u.error };
     const id = `bc-${nuevaClave().slice(0, 16)}`;
     const s = tel.abrirSesion({ conversacion: id, agente });

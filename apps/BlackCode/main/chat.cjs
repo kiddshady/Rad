@@ -517,7 +517,9 @@ function wire(rad, { llave, enlace = null }) {
     escribirBandeja: (doc) => rad.store.write('_tareas_bandeja', doc),
     correr: (tarea, o) => correrTarea(tarea, o),
     // una tarea no compite con un turno de chat en curso
-    ocupado: () => activos.size > 0,
+    // (uno que espera un permiso no está trabajando: sin contestar, frenaba
+    // todas las tareas hasta que alguien volviera a la PC)
+    ocupado: () => activos.size > new Set([...pendientes.values()].map((p) => p.chat)).size,
     existeAgente: (id) => losAgentes().some((a) => a.id === id),
     ahora: () => Date.now() + corrimiento,
     alCambiar: (que) => rad.send('tareas:evento', { que }),
@@ -1293,6 +1295,7 @@ function wire(rad, { llave, enlace = null }) {
   // las tareas hasta reiniciar la app (le pasó a NeonCode). Es de inactividad
   // y no de duración: una búsqueda larga es legítima.
   const TAREA_MUDA_MS = 5 * 60 * 1000;
+  const TAREA_TOOL_MS = 30 * 60 * 1000;
   async function correrTarea(tarea, { signal }) {
     const agente = (rad.store.read('agentes')?.lista ?? []).find((a) => a.id === tarea.agente);
     if (!agente) return { error: 'The agent of this task no longer exists.' };
@@ -1305,7 +1308,10 @@ function wire(rad, { llave, enlace = null }) {
     if (signal.aborted) control.abort(); else signal.addEventListener('abort', alFrenar, { once: true });
     let reloj = null;
     let muda = false;
-    const toque = () => { clearTimeout(reloj); reloj = setTimeout(() => { muda = true; control.abort(); }, TAREA_MUDA_MS); };
+    // (con una tool corriendo la espera es más larga: un comando de diez minutos
+    // no manda señales, y no es el proveedor el que está mudo)
+    const corriendo = new Set();
+    const toque = () => { clearTimeout(reloj); reloj = setTimeout(() => { muda = true; control.abort(); }, corriendo.size ? TAREA_TOOL_MS : TAREA_MUDA_MS); };
     const id = 'task-' + tarea.id + '-' + Date.now().toString(36);
     const actuar = tarea.actuar === true;
     const pedido = { id, chat: '', proveedor: agente.proveedor, modelo: agente.modelo, instrucciones: String(agente.instrucciones ?? '').trim(), mensajes: [{ rol: 'user', texto: tarea.prompt, t: Date.now() }], tools: [], modo: 'auto' };
@@ -1323,7 +1329,12 @@ function wire(rad, { llave, enlace = null }) {
         tarea: { actuar },
         confirma: false,
         // (sin interfaz que mostrar filas: cada aviso cuenta como señal de vida)
-        notify() { toque(); },
+        notify(canal, d) {
+          const callId = d?.callId ?? this._callId;
+          if (canal === 'tool:activity' && callId) corriendo.add(callId);
+          else if (canal === 'tool:result') corriendo.delete(callId);
+          toque();
+        },
       });
       sesion.run.ve = ve;
       // (de qué agente es la corrida: chat_search y chat_read buscan solo en sus chats)

@@ -115,7 +115,8 @@ async function correrSubagente(padre, { brief, i, n, padreCall, destino, access 
       ac,
       // un modelo sin ojos no puede usar una captura (ver chat.cjs)
       tools: (padre.tools ?? []).filter((t) => destino.ve || !CON_OJOS.has(t)),
-      confirma: () => padre.needsConfirm?.() === true,
+      // (con el nombre: sin él, el padre no podía mirar «no preguntar más»)
+      confirma: (name, args) => padre.needsConfirm?.(name, args) === true,
       callPrefix: `${padreCall || padre.reqId}.${i + 1}`,
       subagente: { access, parentCall: padreCall, n: i + 1, paralelo: n > 1 },
       cwd: cwdDe(padre),

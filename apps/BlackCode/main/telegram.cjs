@@ -335,6 +335,30 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
   let candidato = null; // quien le escribió al bot antes de vincular (solo en memoria)
   let avisar = () => {};
   let enFila = Promise.resolve();
+  // Lo que llegó y la interfaz todavía no le pasó al agente. Se guarda en disco
+  // ANTES de avisarle a Telegram que se leyó (el offset): hasta la 1.61.1 un
+  // mensaje que llegaba con la interfaz cargando, o que esperaba a que el chat
+  // terminara cuando se cerró la app, se perdía sin aviso (auditoría del
+  // 22/12/2026). `ultimoMensaje` evita que uno repetido entre dos veces: los
+  // números de una charla de Telegram siempre crecen.
+  const PENDIENTES_MAX = 100;
+  const enProceso = new Set();
+  const pendientes = () => { const p = leer().pendientes; return Array.isArray(p) ? p.filter((m) => m && Number.isSafeInteger(m.id)) : []; };
+  const soltarPendiente = (id) => {
+    const quedan = pendientes().filter((m) => m.id !== id);
+    const d = leer();
+    if (!Array.isArray(d.pendientes) || quedan.length === d.pendientes.length) return;
+    if (quedan.length) d.pendientes = quedan; else delete d.pendientes;
+    escribir(d);
+  };
+  // (de a uno y en orden: una foto que tarda en bajar no queda detrás del texto que se mandó después)
+  const encolar = (m) => {
+    enProceso.add(m.id);
+    enFila = enFila.then(() => recibir(m))
+      .catch((err) => { console.warn('[telegram]', err?.message ?? err); return false; })
+      // (lo que no va al agente —un sticker, un archivo que no se lee— ya se contestó)
+      .then((paso) => { enProceso.delete(m.id); if (!paso) soltarPendiente(m.id); });
+  };
 
   const tg = crear({
     fetch: simulado?.fetch ?? globalThis.fetch,
@@ -342,8 +366,14 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
     config: () => { const c = config(); return { activo: c.activo, token: elToken(), dueno: c.dueno, offset: leer().offset }; },
     guardarOffset: (n) => { const d = leer(); d.offset = n; escribir(d); },
     alCandidato: (q) => { candidato = q; avisar(); },
-    // (de a uno y en orden: una foto que tarda en bajar no queda detrás del texto que se mandó después)
-    alMensaje: (m) => { enFila = enFila.then(() => recibir(m)).catch((err) => console.warn('[telegram]', err?.message ?? err)); },
+    alMensaje: (m) => {
+      const d = leer();
+      if (Number.isSafeInteger(d.ultimoMensaje) && m.id <= d.ultimoMensaje) return;
+      d.ultimoMensaje = m.id;
+      if (!m.comando) d.pendientes = [...pendientes(), m].slice(-PENDIENTES_MAX);
+      escribir(d);
+      encolar(m);
+    },
     alBoton: (b) => alBoton(b),
     alCambiar: (s) => {
       // (el nombre del bot queda guardado: Settings lo muestra aunque esté desconectado)
@@ -386,6 +416,8 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
       delete d.offset;
       // (otro bot es otra charla: la vinculación era con este)
       delete d.dueno;
+      delete d.pendientes;
+      delete d.ultimoMensaje;
       candidato = null;
       escribir(d);
       tg.arrancar();
@@ -405,7 +437,7 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
     const otro = d.bot?.id !== bot.id;
     d.token = blob;
     d.bot = bot;
-    if (otro) { delete d.offset; delete d.dueno; candidato = null; }
+    if (otro) { delete d.offset; delete d.dueno; delete d.pendientes; delete d.ultimoMensaje; candidato = null; }
     escribir(d);
     tg.arrancar();
     avisar();
@@ -415,6 +447,8 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
   rad.handle('telegram:vincular', async (que) => {
     if (!candidato || Number(que?.id) !== candidato.id) return { ok: false, error: 'Send a message to the bot again, then press “This is me”.' };
     const d = leer();
+    delete d.pendientes;
+    delete d.ultimoMensaje; // (es otra charla: sus números arrancan de nuevo)
     d.dueno = { id: candidato.id, nombre: candidato.nombre, usuario: candidato.usuario };
     escribir(d);
     candidato = null;
@@ -427,6 +461,8 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
     const d = leer();
     const antes = normalDueno(d.dueno);
     delete d.dueno;
+    delete d.pendientes;
+    delete d.ultimoMensaje;
     escribir(d);
     avisar();
     if (antes) tg.mandarHtml(antes.id, 'This chat was unlinked from BlackCode. The bot no longer answers here.').catch(() => {});
@@ -490,8 +526,19 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
       return;
     }
     if (!texto.trim() && !imagenes.length && !archivos.length) return;
-    rad.send('telegram:mensaje', { n: ++cuenta, texto, imagenes, archivos, audio, agente: c.agente, actua: c.actua, conVoz: c.conVoz });
+    rad.send('telegram:mensaje', { n: ++cuenta, id: m.id, texto, imagenes, archivos, audio, agente: c.agente, actua: c.actua, conVoz: c.conVoz });
+    return true;
   }
+  // La interfaz ya se lo pasó al agente (o avisó que no pudo).
+  rad.handle('telegram:recibido', (x) => { if (Number.isSafeInteger(x?.id)) soltarPendiente(x.id); return true; });
+  // La interfaz está lista para recibir: recién ahora se le pregunta a Telegram,
+  // y antes va lo que haya quedado de la vez pasada (también si se recargó).
+  let arrancado = false;
+  rad.handle('telegram:listo', () => {
+    for (const m of pendientes()) if (!enProceso.has(m.id)) encolar(m);
+    if (!arrancado) { arrancado = true; tg.arrancar(); }
+    return true;
+  });
 
   // ---------- «Escribiendo…» ----------
   let escribiendo = null;
@@ -530,15 +577,20 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
     pararEscribiendo();
     const chat = chatDelDueno();
     if (chat === null) return { ok: false, error: 'not linked' };
-    const texto = String(r?.texto ?? '').trim();
+    let texto = String(r?.texto ?? '').trim();
+    let perdidas = 0;
     const hecho = { fotos: 0, voz: false, texto: false, error: '' };
     try {
       for (const im of (Array.isArray(r?.imagenes) ? r.imagenes : []).slice(0, 10)) {
-        const b = await bytesDe(im);
-        if (!b) continue;
-        await tg.mandarFoto(chat, b.datos, { nombre: String(im.name ?? 'image.png').slice(0, 80), tipo: b.tipo });
-        hecho.fotos++;
+        // (una imagen que no sale no se lleva a las demás ni al texto)
+        try {
+          const b = await bytesDe(im);
+          if (!b) { perdidas++; continue; }
+          await tg.mandarFoto(chat, b.datos, { nombre: String(im.name ?? 'image.png').slice(0, 80), tipo: b.tipo });
+          hecho.fotos++;
+        } catch (err) { perdidas++; hecho.error = err.message; }
       }
+      if (perdidas) texto = [texto, `_(${perdidas === 1 ? 'An image' : `${perdidas} images`} could not be sent. You can see ${perdidas === 1 ? 'it' : 'them'} in BlackCode on the PC.)_`].filter(Boolean).join('\n\n');
       if (texto && r?.hablar === true) {
         try {
           tg.accion(chat, 'record_voice').catch(() => {});
@@ -628,8 +680,6 @@ function wire(rad, { cifrar, descifrar, voz, taller = null, simulado = null, ffm
   }
 
   electron.app.on('before-quit', () => { pararEscribiendo(); tg.parar({ silencio: true }); });
-  // (recién con la app lista: antes, safeStorage no descifra el token)
-  electron.app.whenReady().then(() => tg.arrancar());
   return { tg, vista };
 }
 

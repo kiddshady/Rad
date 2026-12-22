@@ -1084,6 +1084,34 @@ export function montarChat(el, { router }) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'u' && router.current === 'chat') { e.preventDefault(); if (!mirando()) selectorArchivos.click(); }
   });
 
+  // ---------- El borrador de cada chat ----------
+  // Lo escrito y lo adjuntado sin mandar es de SU chat: hasta la 1.61.1 el
+  // campo era uno solo, y al cambiar de chat el mensaje para un agente quedaba
+  // listo para salirle a otro (auditoría del 22/12/2026). El de un chat nuevo
+  // se guarda por agente: ese chat se descarta al salir sin mandar nada.
+  const borradores = new Map(); // clave -> { texto, adjuntos }
+  const claveBorrador = (c, agenteId) => (!c || datos.esBorrador(c) ? `nuevo:${agenteId}` : c.id);
+  let enRedactor = { chat: datos.chatActual()?.id ?? null, agente: datos.agenteActual()?.id ?? '' };
+  function turnarBorrador() {
+    const c = datos.chatActual();
+    const ahora = { chat: c?.id ?? null, agente: datos.agenteActual()?.id ?? '' };
+    if (ahora.chat === enRedactor.chat && ahora.agente === enRedactor.agente) return;
+    const antes = enRedactor.chat ? datos.chat(enRedactor.chat) : null;
+    // (si el de antes se borró, lo suyo se va con él)
+    if (antes || !enRedactor.chat) {
+      const clave = claveBorrador(antes, enRedactor.agente);
+      if (area.value.trim() || adjuntos.hay()) borradores.set(clave, { texto: area.value, adjuntos: adjuntos.guardar() });
+      else borradores.delete(clave);
+    }
+    enRedactor = ahora;
+    const clave = claveBorrador(c, ahora.agente);
+    const suyo = borradores.get(clave);
+    borradores.delete(clave);
+    area.value = suyo?.texto ?? '';
+    if (suyo?.adjuntos.length || adjuntos.hay()) adjuntos.restaurar(suyo?.adjuntos ?? []);
+    ajustarAlto();
+  }
+
   async function mandar() {
     const texto = area.value;
     if (mirando()) return;
@@ -1105,6 +1133,10 @@ export function montarChat(el, { router }) {
       if (!area.value.trim()) { area.value = texto; ajustarAlto(); }
       if (!adjuntos.hay()) adjuntos.restaurar(guardados);
       ponerRedactor();
+    } else if (!salio && datos.chat(c.id)) {
+      // (ya se pasó a otro chat: lo espera en el suyo)
+      const clave = claveBorrador(datos.chat(c.id), c.agente);
+      if (!borradores.has(clave)) borradores.set(clave, { texto, adjuntos: guardados });
     }
   }
 
@@ -1174,7 +1206,7 @@ export function montarChat(el, { router }) {
   datos.on('chats', () => lienzo.alCambiarDeChat());
   lienzo.alCambiarDeChat();
   datos.on('chats', () => { ponerCabeza(); dibujarLista(); ponerInicio(); ponerAviso(); });
-  datos.on('seleccion', () => { ponerInicio(); ponerCabeza(); ponerAviso(); dibujarLista(); mostrarHilo(); ponerRedactor(); });
+  datos.on('seleccion', () => { turnarBorrador(); ponerInicio(); ponerCabeza(); ponerAviso(); dibujarLista(); mostrarHilo(); ponerRedactor(); });
   ponerInicio();
   datos.on('mensajes', ({ chat }) => { if (hilo?.chatId === chat) dibujarMensajes(); });
   datos.on('texto', alTexto);

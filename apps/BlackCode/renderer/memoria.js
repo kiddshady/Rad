@@ -286,6 +286,12 @@ export function montarMemoria(el) {
     if (sucio()) guardarCore();
     await cola;
     if (t !== turno) return;
+    // (si no se pudo guardar, irse lo perdía: auditoría del 22/12/2026)
+    if (sucio() && !(await confirm({ title: 'Leave without saving?', text: `The text you wrote for ${nombreDe(agente)} could not be saved. If you leave now, it is lost.`, confirmLabel: 'Leave anyway', danger: true }))) {
+      if (select) select.value = agente;
+      return;
+    }
+    if (t !== turno) return;
     const llega = pedir('memoria:leer', { agente: id }).catch(() => null);
     cajon.setAttribute('data-relevo', '');
     const [traido] = await Promise.all([llega, new Promise((listo) => setTimeout(listo, ms('dur-fast')))]);

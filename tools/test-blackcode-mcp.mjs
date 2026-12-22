@@ -239,7 +239,24 @@ ok('…y una variable con un NUL, también', M.revisar({ nombre: 'a', tipo: 'loc
   await m.guardar({ nombre: 'Nada', tipo: 'local', comando: 'esto-no-existe-blackcode' });
   await listo(m, 'Nada');
   ok('un comando que no existe, también', de(m, 'Nada').estado === 'error');
+  await m.guardar({ nombre: 'Queja', tipo: 'local', comando: 'node', args: ['-e', "console.error('missing FOO_KEY'); setTimeout(() => process.exit(3), 200)"] });
+  await listo(m, 'Queja');
+  ok('lo que el servidor dijo por stderr va en el error', /missing FOO_KEY/.test(de(m, 'Queja').error ?? ''), de(m, 'Queja').error);
   await m.cerrar();
+
+  // Windows no puede descifrar lo guardado: conservarlo es imposible, y no se borra en silencio
+  {
+    let roto = false;
+    const x = nuevo({ descifrar: (b) => { if (roto) throw new Error('no'); return Buffer.from(String(b).replace(/^CIFRADO:/, ''), 'hex').toString(); } });
+    const g = await x.m.guardar({ nombre: 'L', tipo: 'local', comando: 'node', args: ['-e', '0'], env: { K: 'v' }, activo: false });
+    const antes = JSON.stringify(x.disco.doc);
+    roto = true;
+    const con = await x.m.guardar({ id: g.id, nombre: 'L2', tipo: 'local', comando: 'node', args: ['-e', '0'], env: { K: null }, activo: false });
+    ok('un secreto que no se puede descifrar no se pierde al guardar', con.ok === false && /cannot read the saved values/.test(con.error) && JSON.stringify(x.disco.doc) === antes, JSON.stringify(con));
+    const nuevoValor = await x.m.guardar({ id: g.id, nombre: 'L2', tipo: 'local', comando: 'node', args: ['-e', '0'], env: { K: 'w' }, activo: false });
+    ok('…y escrito de nuevo, sí se guarda', nuevoValor.ok === true, JSON.stringify(nuevoValor));
+    await x.m.cerrar();
+  }
 
   // sin cifrado, un servidor con secretos no se guarda
   const sin = nuevo({ cifrar: () => null });

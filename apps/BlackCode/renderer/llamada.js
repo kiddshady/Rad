@@ -70,8 +70,17 @@ async function abrirMic() {
     return false;
   }
   if (mio !== pedidoMic) { for (const t of stream.getTracks()) t.stop(); return false; }
-  const ctx = new AudioContext({ sampleRate: 16000 });
-  await ctx.audioWorklet.addModule(new URL('./micro-worklet.js', import.meta.url));
+  let ctx = null;
+  try {
+    ctx = new AudioContext({ sampleRate: 16000 });
+    await ctx.audioWorklet.addModule(new URL('./micro-worklet.js', import.meta.url));
+  } catch (err) {
+    // (sin esto el micrófono quedaba tomado y la llamada, muda)
+    ctx?.close().catch(() => {});
+    for (const t of stream.getTracks()) t.stop();
+    toast({ text: `The microphone could not be opened: ${err?.message ?? err}`, kind: 'danger' });
+    return false;
+  }
   if (mio !== pedidoMic) { ctx.close().catch(() => {}); for (const t of stream.getTracks()) t.stop(); return false; }
   const fuente = ctx.createMediaStreamSource(stream);
   const nodo = new AudioWorkletNode(ctx, 'blackcode-micro', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1 });

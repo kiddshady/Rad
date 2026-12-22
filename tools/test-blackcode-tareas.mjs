@@ -443,7 +443,13 @@ ok('cada cuánto, en palabras', T.describir({ kind: 'daily', a: '09:00' }) === '
     const datos = fs.readFileSync(path.join(ROOT, 'apps', 'BlackCode', 'renderer', 'datos.js'), 'utf8');
     ok('…ni en la PC ni en Telegram', tarjeta.includes("pide.sinConfiar ? null : h('label', 'rad-check dm-permiso-confiar'") && tg.includes("...(p?.sinConfiar === true || cortado ? [] : [{ text: 'Always allow this tool'") && datos.includes('sinConfiar: ev.sinConfiar === true'));
   }
-  ok('una tarea no compite con un turno de chat', chat.includes('ocupado: () => activos.size > 0,'));
+  {
+    // (se corre la expresión de verdad: un chat que contesta frena; uno que espera un permiso, no)
+    const expr = /\n\s*ocupado: (\(\) => activos\.size[^\n]*),\n/.exec(chat)?.[1];
+    const ocupado = (activos, pendientes) => new Function('activos', 'pendientes', `return (${expr})()`)(new Map(activos.map((c) => [c, 1])), new Map(pendientes.map((c, i) => [i, { chat: c }])));
+    ok('una tarea no compite con un turno de chat', Boolean(expr) && ocupado(['a'], []) === true && ocupado([], []) === false);
+    ok('…pero un chat que espera un permiso no las frena', Boolean(expr) && ocupado(['a'], ['a', 'a']) === false && ocupado(['a', 'b'], ['a']) === true);
+  }
   ok('la corrida no pide permiso, y un servidor MCP que pregunta queda afuera', chat.includes('confirma: false,') && chat.includes('.filter((n) => !mcp.pregunta(n));'));
   ok('las tareas y su bandeja van en documentos que la interfaz no lee', chat.includes("rad.store.read('_tareas')") && chat.includes("rad.store.write('_tareas_bandeja', doc)"));
   ok('en el humo no se manda un aviso de Windows de verdad', /if \(taller\) return;[^\n]*\n\s*const \{ Notification \}/.test(chat));
@@ -473,6 +479,17 @@ ok('cada cuánto, en palabras', T.describir({ kind: 'daily', a: '09:00' }) === '
   ok('un «Run now» mientras la anterior guarda su resultado espera su turno', enLaVentana?.ocupado === true, JSON.stringify(enLaVentana));
 }
 {
+  // una de una sola vez que ya corrió: cambiarle el título no la revive; cambiarle la hora, sí
+  {
+    const x = mundo();
+    const una = (await x.T.agregar(nueva({ titulo: 'Una', spec: { kind: 'once', minutos: 30 } }))).tarea;
+    x.t += 31 * MIN;
+    await x.T.tic();
+    await x.T.cambiar(una.id, nueva({ titulo: 'Renombrada', spec: { kind: 'once', minutos: 30 } }));
+    ok('renombrar una que ya corrió no la programa otra vez', x.T.buscar(una.id).titulo === 'Renombrada' && x.T.buscar(una.id).proxima === null, String(x.T.buscar(una.id).proxima));
+    await x.T.cambiar(una.id, nueva({ titulo: 'Renombrada', spec: { kind: 'once', minutos: 45 } }));
+    ok('…y cambiarle cuándo corre, sí', x.T.buscar(una.id).proxima === x.t + 45 * MIN);
+  }
   // la app se cierra a mitad de una corrida: al abrir no la vuelve a correr entera
   const w = mundo();
   w.responde = () => new Promise(() => {}); // (no termina nunca: se cerró la app)

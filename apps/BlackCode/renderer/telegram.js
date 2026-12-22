@@ -11,12 +11,17 @@
 // pide permiso llega al celu como un mensaje con botones, y también se puede
 // contestar en la PC (entonces los botones se van).
 
+import { toast } from '/@core/toast.js';
 import * as datos from './datos.js';
 
 const cola = [];              // mensajes que esperan su turno (el chat estaba contestando)
 let mandando = false;
 const enCurso = new Map();    // chat → { hablar } (el turno que corre vino de Telegram)
 const tarjetas = new Map();   // chat → callId de la tarjeta que ya se mandó al celu
+
+const vistos = new Set();     // los mensajes que ya entraron (uno puede llegar dos veces)
+// Hasta que se le confirma, el proceso principal lo tiene guardado en disco.
+const recibido = (id) => { if (Number.isSafeInteger(id)) window.rad.invoke('telegram:recibido', { id }).catch(() => {}); };
 
 const avisar = (texto) => window.rad.invoke('telegram:avisar', { texto }).catch(() => {});
 const elAgente = (id) => datos.agente(id) ?? datos.listaAgentes()[0];
@@ -31,7 +36,7 @@ async function atender() {
   if (mandando || !cola.length) return;
   const m = cola[0];
   const a = elAgente(m.agente);
-  if (!a) { cola.shift(); return; }
+  if (!a) { cola.shift(); recibido(m.id); return; }
   const c = datos.chatDeTelegram(a.id);
   // ese chat todavía contesta (lo anterior, o algo tipeado en la PC): esto sale cuando termine
   if (datos.respondiendo(c.id)) return;
@@ -48,7 +53,7 @@ async function atender() {
   try {
     enCurso.set(c.id, { hablar });
     mando = await datos.enviar(c.id, m.texto, { imagenes: m.imagenes ?? [], archivos: m.archivos ?? [] }, { modo: m.actua && !sinDueño ? 'auto' : 'manual', telegram: { audio: m.audio === true, hablar } });
-  } finally { mandando = false; }
+  } finally { mandando = false; recibido(m.id); }
   if (mando) window.rad.invoke('telegram:escribiendo', { activo: true, accion: hablar ? 'record_voice' : 'typing' }).catch(() => {});
   else { enCurso.delete(c.id); avisar('That could not be sent to the agent.'); }
   if (cola.length) atender();
@@ -76,11 +81,12 @@ async function delTurno(chatId) {
 export function montarTelegram() {
   window.rad.on('telegram:mensaje', (m) => {
     if (!m || typeof m !== 'object') return;
+    if (Number.isSafeInteger(m.id)) { if (vistos.has(m.id)) return; vistos.add(m.id); }
     const texto = typeof m.texto === 'string' ? m.texto.trim() : '';
     const imagenes = Array.isArray(m.imagenes) ? m.imagenes.filter((x) => typeof x === 'string' && x.startsWith('data:image/')) : [];
     const archivos = Array.isArray(m.archivos) ? m.archivos.filter((x) => x && typeof x.content === 'string') : [];
-    if (!texto && !imagenes.length && !archivos.length) return;
-    cola.push({ texto, imagenes, archivos, audio: m.audio === true, agente: String(m.agente ?? ''), actua: m.actua === true, conVoz: m.conVoz !== false });
+    if (!texto && !imagenes.length && !archivos.length) { recibido(m.id); return; }
+    cola.push({ id: m.id, texto, imagenes, archivos, audio: m.audio === true, agente: String(m.agente ?? ''), actua: m.actua === true, conVoz: m.conVoz !== false });
     atender();
   });
   // /new y /stop
@@ -136,8 +142,11 @@ export function montarTelegram() {
         : t.estado === 'largo' ? `${dicho}\n\n_(The answer was cut: it got too long.)_`
         : t.estado === 'rechazo' ? 'The model declined to answer.'
         : (dicho || (imagenes.length ? '' : 'Done.'));
-      await window.rad.invoke('telegram:responder', { texto, imagenes, hablar }).catch(() => {});
+      const r = await window.rad.invoke('telegram:responder', { texto, imagenes, hablar }).catch((err) => ({ ok: false, error: String(err?.message ?? err) }));
+      // (si el texto no salió, la respuesta está solo acá: se dice)
+      if (r && !r.ok && !r.texto && !r.voz) toast({ text: `The answer could not be sent to Telegram: ${r.error || 'no connection'}. It is in the chat.`, kind: 'warning' });
     }
     atender();
   });
+  window.rad.invoke('telegram:listo').catch(() => {});
 }

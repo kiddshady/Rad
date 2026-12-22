@@ -161,10 +161,10 @@ export function montarNotas(el, { router }) {
   function guardar() {
     clearTimeout(reloj);
     cola = cola.then(async () => {
-      if (!abierta || !editando) return;
+      if (!abierta || !editando) return true;
       const contenido = texto();
       // una nota vacía no se guarda (y borrar el texto no borra la nota)
-      if (!contenido.trim() || contenido === guardado) return;
+      if (!contenido.trim() || contenido === guardado) return true;
       decir('Saving…');
       try {
         let ok = false;
@@ -187,17 +187,23 @@ export function montarNotas(el, { router }) {
         abierta.content = contenido;
         guardado = contenido;
         decir('Saved');
-        await cargar();
       } catch {
         // no se dice «Saved» por las dudas: el texto sigue en el editor
         decir('Not saved');
+        return false;
       }
+      await cargar().catch(() => {}); // (ya se guardó: que falle la lista no lo cambia)
+      return true;
     });
     return cola;
   }
   const alEscribir = () => { decir(texto() === guardado ? 'Saved' : ''); clearTimeout(reloj); reloj = setTimeout(guardar, GUARDAR_MS); };
   /** Lo pendiente baja al disco antes de seguir (abrir otra, mover, cerrar). */
   const asentar = () => guardar();
+  /** Lo mismo antes de DEJAR la nota: si no se pudo guardar, pregunta. Antes
+   *  se pasaba a la otra y lo escrito se perdía (auditoría del 22/12/2026). */
+  const dejar = async () => (await asentar()) !== false
+    || confirm({ title: 'Leave without saving?', text: 'This note could not be saved. If you leave it now, your last changes are lost.', confirmLabel: 'Leave anyway', danger: true });
 
   // ---------- Pintar la hoja ----------
   function pintarHoja() {
@@ -233,7 +239,7 @@ export function montarNotas(el, { router }) {
   function editar() { if (!abierta || editando) return; editando = true; pintarHoja(); }
   async function terminar() {
     if (!editando) return;
-    await asentar();
+    if ((await asentar()) === false) { toast({ text: 'The note could not be saved, so it stays open for editing.', kind: 'danger' }); return; }
     // una nota nueva que quedó vacía no existe: se cierra
     if (!abierta?.id && !texto().trim()) { abierta = null; editando = false; pintarHoja(); pintarLista(); return; }
     if (abierta) abierta.content = texto();
@@ -244,7 +250,7 @@ export function montarNotas(el, { router }) {
   // ---------- Abrir ----------
   async function abrir(id) {
     if (abierta?.id === id) return;
-    await asentar();
+    if (!(await dejar())) return;
     const n = notas.find((x) => x.id === id);
     if (!n) return;
     abierta = { id: n.id, content: n.content, folder_id: n.folder_id ?? null, pinned: Boolean(n.pinned) };
@@ -255,7 +261,7 @@ export function montarNotas(el, { router }) {
     pintarLista();
   }
   async function notaNueva(folderId = null) {
-    await asentar();
+    if (!(await dejar())) return;
     abierta = { id: null, content: '', folder_id: folderId, pinned: false };
     guardado = '';
     editando = true;

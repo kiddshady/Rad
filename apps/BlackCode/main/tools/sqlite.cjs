@@ -430,6 +430,18 @@ function cerrar() {
   try { db.close(); } catch { /* nada que hacer si ya se cerró */ }
 }
 
+// Un script que falla después de su BEGIN dejaba la transacción abierta en la
+// conexión, que es una sola para toda la app: lo que se guardaba después
+// contestaba «OK» y se perdía al cerrar (auditoría del 22/12/2026).
+const SIN_CERRAR = ' — a transaction is still open: nothing is saved until you run COMMIT';
+function deshacerAbierta() {
+  try {
+    if (!agentDb?.db.isTransaction) return '';
+    agentDb.db.exec('ROLLBACK');
+    return ' (the open transaction was rolled back: none of its changes were saved)';
+  } catch { return ''; }
+}
+
 async function runDbQuery(run, { sql, params } = {}) {
   const q = String(sql || '').trim();
   if (!q) return 'error: sql is required';
@@ -443,7 +455,7 @@ async function runDbQuery(run, { sql, params } = {}) {
       // scripts DDL de varias sentencias: exec (sin params ni resultados)
       if (/more than one statement/i.test(String(e.message))) {
         db.exec(q);
-        return 'OK (multi-statement script executed)';
+        return `OK (multi-statement script executed)${db.db.isTransaction ? SIN_CERRAR : ''}`;
       }
       throw e;
     }
@@ -458,7 +470,7 @@ async function runDbQuery(run, { sql, params } = {}) {
     const info = stmt.run(...p);
     return `OK — ${info.changes} change${info.changes !== 1 ? 's' : ''}${info.lastInsertRowid ? `, last insert id ${info.lastInsertRowid}` : ''}`;
   } catch (err) {
-    return `error: ${String(err?.message || err)}`;
+    return `error: ${String(err?.message || err)}${deshacerAbierta()}`;
   }
 }
 

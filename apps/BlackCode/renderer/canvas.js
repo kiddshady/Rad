@@ -305,11 +305,13 @@ export function montarCanvas({ escena, turnos }) {
   window.rad.on('canvas:evento', (ev) => {
     if (ev?.tipo !== 'borrado' || !ev.canvas) return;
     const era = ev.canvas;
-    if (activo?.id === era.id) { editando = false; cerrar(); }
+    // (con cambios sin guardar, quedan para cuando se lo restaure)
+    const habia = activo?.id === era.id && sucio();
+    if (activo?.id === era.id) cerrar({ rescatar: true });
     items = items.filter((x) => x.id !== era.id);
     pintarBarra();
     toast({
-      text: `The agent deleted “${era.title}”. It stays in the trash for a week.`,
+      text: `The agent deleted “${era.title}”. It stays in the trash for a week.${habia ? ' Restore it to get your unsaved draft back.' : ''}`,
       duration: 9000,
       action: { label: 'Restore', onClick: async () => { await pedir('canvas:restaurar', era.id); await cargarBarra(); } },
     });

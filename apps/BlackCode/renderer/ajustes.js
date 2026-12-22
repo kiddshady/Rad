@@ -526,7 +526,7 @@ function tarjetaSubagentes() {
     const nombre = datosApp.nombreProveedor(prov);
     if (llave.de(prov).estado !== 'lista') {
       estado.dataset.tono = 'warning';
-      swapText(texto, `There is no ${nombre} key saved: delegate will fail until you add one above, or pick another.`);
+      swapText(texto, `There is no ${nombre} key saved: delegate will fail until you add one in Settings › Providers, or pick another.`);
     } else if (!elegido) {
       estado.dataset.tono = 'warning';
       swapText(texto, `${nombre} has no models to choose from yet.`);
@@ -601,7 +601,13 @@ function tarjetaTools() {
     nota.toggleAttribute('data-vacio', false);
     tarjeta.dataset.modo = manual ? 'manual' : 'auto';
   };
-  input.addEventListener('change', () => datosApp.ponerModoTools(input.checked ? 'manual' : 'auto'));
+  input.addEventListener('change', async () => {
+    if (!input.checked) {
+      const si = await confirm({ title: 'Stop asking before each tool?', text: 'Agents will run commands and change files on this PC without a permission card. A command can delete or change files with no way back.', confirmLabel: 'Stop asking' });
+      if (!si) { poner(); return; }
+    }
+    datosApp.ponerModoTools(input.checked ? 'manual' : 'auto');
+  });
   poner();
   datosApp.on('ajustes', poner);
   return tarjeta;
@@ -651,7 +657,7 @@ function tarjetaTitulos() {
     const si = datosApp.titulosConModelo();
     input.checked = si;
     swapText(nota, si
-      ? 'One small extra request for each new chat: Claude Haiku for Anthropic agents, the agent’s own model for Venice agents. A chat you rename yourself keeps your name.'
+      ? 'One small extra request for each new chat: Claude Haiku for Anthropic agents, the agent’s own model for the others. A chat you rename yourself keeps your name.'
       : 'A new chat is named with the beginning of its first message.');
   };
   input.addEventListener('change', () => datosApp.ponerTitulosConModelo(input.checked));
@@ -675,7 +681,7 @@ function tarjetaImagenes() {
   const nota = h('p', 'dm-tarjeta-instr rad-swap');
   const tarjeta = h('section', 'dm-tarjeta', { 'data-tarjeta': 'imagenes' },
     h('h2', 'dm-tarjeta-nombre', {}, 'Image generation'),
-    h('p', 'dm-tarjeta-instr', {}, 'An agent with the Images tool makes and edits images with Venice, using the Venice key above, and shows them in the chat. Every image is paid from your Venice balance, so the tool is off on every agent until you turn it on for that agent.'),
+    h('p', 'dm-tarjeta-instr', {}, 'An agent with the Images tool makes and edits images with Venice, using the Venice key from Settings › Providers, and shows them in the chat. Every image is paid from your Venice balance, so the tool is off on every agent until you turn it on for that agent.'),
     hueco, huecoE, estado,
     h('label', 'rad-switch', {}, filtro, h('span', 'rad-switch-track'), 'Blur adult content'),
     nota);
@@ -725,7 +731,7 @@ function tarjetaImagenes() {
     tarjeta.dataset.modelos = String(lista.length);
     tarjeta.dataset.edicion = String(listaE.length);
     if (r?.ok && lista.length) { estado.dataset.tono = 'success'; swapText(texto, `Venice offers ${lista.length} image model${lista.length === 1 ? '' : 's'} with your key.`); }
-    else if (llave.de('venice').estado !== 'lista') { estado.dataset.tono = 'warning'; swapText(texto, 'There is no Venice key saved: add one above to generate images.'); }
+    else if (llave.de('venice').estado !== 'lista') { estado.dataset.tono = 'warning'; swapText(texto, 'There is no Venice key saved: add one in Settings › Providers to generate images.'); }
     else { estado.dataset.tono = 'danger'; swapText(texto, `Could not load the image models: ${r?.error ?? 'Venice lists none for this key'}.`); }
   };
   const poner = () => {
@@ -743,7 +749,11 @@ function tarjetaImagenes() {
   poner();
   cargar();
   datosApp.on('ajustes', poner);
-  llave.on(cargar);
+  // (solo si cambió la llave de Venice: cada aviso de cualquier otra volvía a
+  // pedirle a Venice las dos listas de modelos)
+  const deVenice = () => JSON.stringify([llave.de('venice').estado, llave.de('venice').pista ?? '']);
+  let conLlave = deVenice();
+  llave.on(() => { const x = deVenice(); if (x === conLlave) return; conLlave = x; cargar(); });
   return tarjeta;
 }
 
@@ -1531,7 +1541,14 @@ function tarjetaVoz() {
     const r = await datosApp.guardarVoz({ activa: activa.checked, ...(sinElegir ? { agente: datosApp.agenteDeVoz()?.id ?? '' } : {}) });
     if (!r?.ok) toast({ text: r?.error ?? 'It could not be saved.', kind: 'danger' });
   });
-  actua.addEventListener('change', () => datosApp.guardarVoz({ actua: actua.checked }));
+  actua.addEventListener('change', async () => {
+    const quiere = actua.checked;
+    if (quiere) {
+      const si = await confirm({ title: 'Let voice act without asking?', text: 'What is said near the microphone will run tools on this PC without a permission card, terminal commands included. A command can delete or change files with no way back.', confirmLabel: 'Let voice act' });
+      if (!si) { poner(); return; }
+    }
+    datosApp.guardarVoz({ actua: quiere });
+  });
   const guardarHost = async () => {
     if (host.value.trim() === datosApp.voz().host) { setFieldError(cajaHost, null); return; }
     const r = await datosApp.guardarVoz({ host: host.value });
@@ -2129,7 +2146,14 @@ function tarjetaTelegram() {
     const sinElegir = activa.checked && !datosApp.agente(v?.agente);
     guardarT({ activo: activa.checked, ...(sinElegir ? { agente: agenteDe()?.id ?? '' } : {}) });
   });
-  actua.addEventListener('change', () => guardarT({ actua: actua.checked }));
+  actua.addEventListener('change', async () => {
+    const quiere = actua.checked;
+    if (quiere) {
+      const si = await confirm({ title: 'Let Telegram act without asking?', text: 'What you write to the bot will run tools on this PC without a permission card, terminal commands included. A command can delete or change files with no way back.', confirmLabel: 'Let Telegram act' });
+      if (!si) { actua.checked = false; return; }
+    }
+    guardarT({ actua: quiere });
+  });
   conVoz.addEventListener('change', () => guardarT({ conVoz: conVoz.checked }));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

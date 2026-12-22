@@ -309,8 +309,9 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
     if (!s?.secreto) return { env: {}, headers: {}, url: null };
     try {
       const j = JSON.parse(descifrar(s.secreto) ?? 'null');
+      if (!j) return { env: {}, headers: {}, url: null, ilegible: true };
       return { env: mapa(j?.env, NOMBRE_VAR), headers: mapa(j?.headers, NOMBRE_ENCABEZADO), url: typeof j?.url === 'string' ? j.url : null };
-    } catch { return { env: {}, headers: {}, url: null }; }
+    } catch { return { env: {}, headers: {}, url: null, ilegible: true }; }
   }
 
   // Los que se guardaron antes de la 1.39.4 con la llave en claro en la URL: se
@@ -356,6 +357,7 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
     let client = null;
     let transport = null;
     let secretos = null;
+    let quejas = '';
     try {
       secretos = secretosDe(s);
       const cliente = () => new Client({ name: 'blackcode', version: '1.0.0' });
@@ -383,6 +385,9 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
         if (!spec.command) throw new Error('no command set for this server');
         client = cliente();
         transport = new StdioClientTransport({ command: spec.command, args: spec.args, env, cwd: os.homedir(), stderr: 'pipe' });
+        // Hay que leer su stderr: sin nadie leyendo, un servidor que escribe mucho
+        // ahí se queda trabado con la tubería llena. El final sirve de explicación.
+        transport.stderr?.on('data', (d) => { quejas = (quejas + String(d)).slice(-1000); });
         await client.connect(transport, { timeout: ESPERA_LOCAL_MS });
       }
       // La lista se pagina. Solo «no implementa tools» (-32601) cuenta como lista
@@ -429,7 +434,7 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
       if (client) { try { await client.close(); } catch { /* ya cerrado */ } }
       if (transport) { try { await transport.close(); } catch { /* ya cerrado */ } }
       if (!vigente()) return;
-      conns.set(id, { epoch, client: null, transport: null, status: 'error', tools: [], cortadas: 0, error: sinSecretos(String((err && err.message) || err), secretos).slice(0, 400), name: s.nombre });
+      conns.set(id, { epoch, client: null, transport: null, status: 'error', tools: [], cortadas: 0, error: sinSecretos(`${String((err && err.message) || err)}${quejas.trim() ? ` · ${quejas.trim().slice(-250)}` : ''}`, secretos).slice(0, 400), name: s.nombre });
     }
     avisar();
   }
@@ -499,7 +504,7 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
       return resultToText(res);
     } catch (err) {
       if (signal?.aborted) return 'error: stopped by the user';
-      return `error: ${String((err && err.message) || err)}`;
+      return `error: ${sinSecretos(String((err && err.message) || err), secretosDe(cargar().find((s) => s.id === spec.serverId)))}`;
     }
   }
 
@@ -562,6 +567,10 @@ function crear({ leer, escribir, cifrar, descifrar, alCambiar = () => {}, nuevoI
     if (l.some((s) => s !== previo && s.nombre.toLowerCase() === r.entrada.nombre.toLowerCase())) return { ok: false, error: 'There is already a server with that name.', campo: 'nombre' };
     // Los secretos: lo que llega en `null` es «el que ya estaba»; lo demás lo pisa.
     const viejos = secretosDe(previo);
+    // (si Windows no los puede descifrar, «el que ya estaba» no se puede copiar:
+    // guardar así los borraba sin decirlo)
+    const conserva = [...Object.values(r.secretos.env), ...Object.values(r.secretos.headers)].includes(null) || (r.secretos.url === null && r.entrada.url === previo?.url && String(previo?.url ?? '') !== '');
+    if (viejos.ilegible && conserva) return { ok: false, error: 'Windows cannot read the saved values of this server, so they cannot be kept. Type them again, or remove them.' };
     const mezclar = (nuevos, de) => Object.fromEntries(Object.entries(nuevos).map(([k, v]) => [k, v === null ? de[k] : v]).filter(([, v]) => typeof v === 'string'));
     const secretos = { env: mezclar(r.secretos.env, viejos.env), headers: mezclar(r.secretos.headers, viejos.headers) };
     // la URL tapada que vuelve igual es la que ya estaba; con otra dirección, va como llegó

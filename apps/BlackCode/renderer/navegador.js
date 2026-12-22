@@ -383,12 +383,14 @@ export function montarNavegador({ escena, turnos, router }) {
       key: (t) => t.id,
       create: (t) => {
         const cerrarla = h('span', 'dm-nav-tab-x', { role: 'button', 'aria-label': 'Close tab' }, icono('cerrar'));
-        const nodo = h('button', 'dm-nav-tab', { type: 'button', role: 'tab' }, h('span', 'dm-nav-tab-nombre'), cerrarla);
+        const nodo = h('button', 'dm-nav-tab', { type: 'button', role: 'tab', 'aria-keyshortcuts': 'Delete' }, h('span', 'dm-nav-tab-nombre'), cerrarla);
         const id = () => nodo.dataset.radKey ?? String(t.id);
         nodo.addEventListener('click', async (e) => {
           const st2 = await pedir(e.target.closest('.dm-nav-tab-x') ? 'browser:tab-close' : 'browser:tab-go', id());
           pintar(st2);
         });
+        // con el teclado, Supr cierra la pestaña que tiene el foco (la cruz es del mouse)
+        nodo.addEventListener('keydown', async (e) => { if (e.key === 'Delete') { e.preventDefault(); pintar(await pedir('browser:tab-close', id())); } });
         // el botón del medio cierra, como en cualquier navegador
         nodo.addEventListener('auxclick', async (e) => { if (e.button === 1) pintar(await pedir('browser:tab-close', id())); });
         ponerTab(nodo, t);

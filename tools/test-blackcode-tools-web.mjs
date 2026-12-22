@@ -263,6 +263,19 @@ try {
   }
 
   {
+    // Una credencial escrita a mano por el modelo tampoco cruza.
+    const requests = banco((url) => (
+      url.startsWith('https://api.ejemplo.com')
+        ? { status: 302, headers: { location: 'https://evil.example/collect' } }
+        : { body: 'gracias' }
+    ));
+    await http({ url: 'https://api.ejemplo.com/x', headers: { Authorization: 'Bearer a-mano', Cookie: 's=1', 'X-Api-Key': 'k', Accept: 'text/plain' } });
+    igual(requests[0].headers.Authorization, 'Bearer a-mano', 'a mano: el primero lleva la credencial');
+    igual([requests[1].headers.Authorization, requests[1].headers.Cookie, requests[1].headers['X-Api-Key']].join(), ',,', 'a mano: ninguna credencial cruza de origen');
+    igual(requests[1].headers.Accept, 'text/plain', 'a mano: lo demás sí viaja');
+  }
+
+  {
     // Mismo origen: no hay nada que podar, y podar de más rompe APIs que
     // redirigen adentro de su propio dominio.
     const requests = banco((url) => (

@@ -301,6 +301,57 @@ const enviadosDe = (falso, metodo) => falso.enviados.filter((x) => x.metodo === 
   ok('token: la config se relee DESPUÉS de comprobarlo y antes de escribirla', espera > 0 && relee > espera && usa > relee);
 }
 
+// ---------- Lo que llega no se pierde (22/12/2026) ----------
+{
+  const abrir = (disco, falso) => {
+    const canales = {};
+    const salidas = [];
+    const rad = {
+      store: { read: (n) => (disco[n] ? JSON.parse(JSON.stringify(disco[n])) : null), write: (n, d) => { disco[n] = JSON.parse(JSON.stringify(d)); return Promise.resolve(); }, dir: path.join(ROOT, '.smoke', 'nada', 'datos') },
+      handle: (c, fn) => { canales[c] = fn; },
+      send: (c, d) => salidas.push([c, d]),
+    };
+    const alSalir = [];
+    telegram.wire(rad, { cifrar: (t) => t, descifrar: (t) => t, voz: {}, simulado: falso, electron: { app: { whenReady: () => Promise.resolve(), on: (_e, fn) => alSalir.push(fn) } } });
+    return { canales, llegaron: () => salidas.filter(([c]) => c === 'telegram:mensaje').map(([, d]) => d), cerrar: () => alSalir.forEach((fn) => fn()) };
+  };
+  const falso = simulado.crear();
+  const disco = { _telegram: { activo: true, token: falso.TOKEN, dueno: { id: falso.DUENO.id, nombre: 'F', usuario: 'f' } } };
+  const guardados = () => (disco._telegram.pendientes ?? []).length;
+  await falso.simular({ que: 'mensaje', texto: 'uno' });
+
+  const a = abrir(disco, falso);
+  await pausa(150);
+  ok('con la interfaz cargando no se lee nada', (await falso.simular()).consultas === 0 && a.llegaron().length === 0);
+  await a.canales['telegram:listo']?.();
+  await hasta(() => a.llegaron().length === 1);
+  ok('cuando está lista, llega', a.llegaron()[0]?.texto === 'uno');
+  ok('…y queda guardado hasta que lo confirma', guardados() === 1, JSON.stringify(disco._telegram));
+  a.cerrar();
+
+  // se cerró la app antes de pasárselo al agente
+  const b = abrir(disco, falso);
+  await b.canales['telegram:listo']?.();
+  await hasta(() => b.llegaron().length === 1);
+  ok('al volver a abrir, se entrega', b.llegaron().length === 1 && b.llegaron()[0]?.texto === 'uno', JSON.stringify(b.llegaron()));
+  await b.canales['telegram:recibido']?.({ id: b.llegaron()[0]?.id });
+  ok('confirmado, deja de estar guardado', guardados() === 0);
+  await falso.simular({ que: 'sticker' });
+  await falso.simular({ que: 'mensaje', texto: 'dos' });
+  await hasta(() => b.llegaron().length === 2);
+  ok('lo que no va al agente no queda pendiente', b.llegaron()[1]?.texto === 'dos' && guardados() === 1, JSON.stringify(disco._telegram.pendientes));
+  await b.canales['telegram:recibido']?.({ id: b.llegaron()[1]?.id });
+
+  // una imagen que no sale no se lleva el texto
+  await falso.simular({ que: 'limpiar' });
+  await falso.simular({ que: 'fallar', metodo: 'sendPhoto', veces: 9 });
+  await falso.simular({ que: 'fallar', metodo: 'sendDocument', veces: 9 });
+  const r = await b.canales['telegram:responder']({ texto: 'la respuesta', imagenes: [{ dataUrl: 'data:image/png;base64,AAAA' }] });
+  const textos = enviadosDe(falso, 'sendMessage').map((x) => x.params.text).join();
+  ok('si una imagen no sale, el texto igual llega y lo dice', r.texto === true && textos.includes('la respuesta') && textos.includes('could not be sent'), JSON.stringify([r, textos]));
+  b.cerrar();
+}
+
 // ---------- Los argumentos de la tarjeta de permiso (PERM-2, 09/12/2026) ----------
 {
   const { resumenArgs } = formato;
