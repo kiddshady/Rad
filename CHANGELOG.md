@@ -1,5 +1,25 @@
 # Changelog
 
+## Pieles: apagado se ve apagado (2026-12-22): núcleo 0.33.1, classic 0.7.3, glass 0.3.2, mono 0.1.6, violeta 0.1.3, graphite 0.1.3, vitrina 0.18.3
+
+Repaso entero del CSS del núcleo y de las cinco pieles.
+
+- **Un control apagado se ve apagado** en todas las pieles: el botón de ícono, el
+  select y el botón callado quedaban iguales que prendidos (en BlackCode, atrás y
+  adelante del navegador sin a dónde ir), y encima respondían al mouse. Un check
+  o un switch marcado y apagado se atenúa.
+- **Mono y violeta: un campo con error sigue rojo al enfocarlo.** El foco de la
+  variante le ganaba por la capa al del error, y el rojo se iba justo al ir a
+  corregirlo. `verify-skins` ahora lo exige en toda piel que herede.
+- **Glass, mono y violeta: check, radio, switch y destructivo ya no cambian la
+  sombra de golpe.** Las dos listas no tenían la misma forma (inset contra de
+  afuera) y así no hay transición que valga.
+- **Graphite: el primario, el destructivo y el callado van sin contorno**, como en
+  la plantilla original.
+- Un select adentro de un campo con error también se marca en rojo.
+- La vitrina muestra los controles apagados, y el humo compara cada uno contra
+  su versión prendida y la forma de sus sombras.
+
 ## Idiolect 0.7.0 y Krums 0.7.0 (2026-12-22): nada se pisa, nada se calla
 
 De la auditoría del 22/12/2026. Las dos traen además el núcleo 0.33.0.

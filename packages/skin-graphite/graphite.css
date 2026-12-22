@@ -58,6 +58,10 @@
 /* ---------- Controles ---------- */
 
 .rad-button { box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong); }
+/* El contorno es del botón común: los que tienen relleno y el callado van sin
+   él, como en Graphite (la regla de arriba le gana por la capa al `none` de
+   classic, así que se repite). */
+.rad-button:is([data-variant='primary'], [data-variant='danger'], [data-variant='quiet']) { box-shadow: none; }
 .rad-button[data-variant='primary']:hover { background-color: var(--skin-accent-hover); }
 .rad-button[data-variant='danger'] {
   background-color: var(--skin-danger-fill);

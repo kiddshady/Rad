@@ -53,6 +53,7 @@ const SCENES = {
     await sleep(500);
     c.querySelector('.rad-select').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
     await sleep(600);`,
+  apagados: `await go('controles'); view('controles').querySelector('[data-demo="apagados"]').scrollIntoView({ block: 'center' }); await sleep(500);`,
   movimiento: `await go('movimiento'); view('movimiento').querySelector('[data-demo="toggle"]').click(); await sleep(600);`,
   pieles: `await go('pieles'); await sleep(300);`,
   cargando: `await go('movimiento');

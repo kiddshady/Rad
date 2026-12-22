@@ -1068,6 +1068,35 @@ await sleep(350);
 if (nombreField.hasAttribute('data-invalid') || errSlot().getBoundingClientRect().height > 1) fail('el error no se plegó al corregir el campo');
 data.error = `renglón ${Math.round(h0)} → ${Math.round(hMid)} → ${Math.round(h1)} px, y de vuelta a 0`;
 
+// 19. Apagado se ve apagado, y ninguna sombra cambia de golpe. Dos listas de
+// sombras interpolan solo si en cada lugar las dos son inset o las dos no; si
+// no, el cambio es de un cuadro para el otro y ninguna transición lo salva.
+{
+  const caja = ctl.querySelector('[data-demo="apagados"]');
+  const quieto = (el) => { el.style.setProperty('transition', 'none'); return getComputedStyle(el); };
+  const forma = (sombra) => (sombra === 'none' ? [] : sombra.split(/,(?![^(]*\))/).map((s) => /\binset\b/.test(s)));
+  const calzan = (a, b) => forma(a).every((x, i) => i >= forma(b).length || x === forma(b)[i]);
+  // el mismo control de un modo y del otro, sin transición de por medio
+  const comparar = (que, el, input, prop) => {
+    const antes = { sombra: quieto(el).boxShadow, color: getComputedStyle(el).color, op: getComputedStyle(el).opacity };
+    input[prop] = !input[prop];
+    const despues = { sombra: getComputedStyle(el).boxShadow, color: getComputedStyle(el).color, op: getComputedStyle(el).opacity };
+    input[prop] = !input[prop];
+    if (!calzan(antes.sombra, despues.sombra)) fail(`la sombra de ${que} no interpola al cambiar «${prop}»: ${antes.sombra} / ${despues.sombra}`);
+    if (prop === 'disabled' && antes.color === despues.color && antes.op === despues.op) fail(`${que} apagado se ve igual que prendido`);
+  };
+  for (const b of caja.querySelectorAll('.rad-button, .rad-iconbutton, .rad-select')) comparar(b.textContent.trim() || 'el botón de ícono', b, b, 'disabled');
+  for (const input of caja.querySelectorAll('input')) {
+    comparar(`«${input.parentElement.textContent}»`, input.nextElementSibling, input, 'disabled');
+    comparar(`«${input.parentElement.textContent}»`, input.nextElementSibling, input, 'checked');
+  }
+  const radio = ctl.querySelector('[data-demo="orden-nombre"]');
+  comparar('el radio', radio.nextElementSibling, radio, 'checked');
+  const callado = ctl.querySelector('.rad-button[data-variant="quiet"]');
+  if (quieto(callado).boxShadow !== 'none') fail(`el botón callado tiene contorno: ${getComputedStyle(callado).boxShadow}`);
+  data.apagados = `${caja.querySelectorAll('button, input').length} controles`;
+}
+
 // Para la captura: el formulario con un error y el select abierto.
 await sleep(300);
 nombreIn.value = '';

@@ -208,6 +208,4 @@
   }
   .sc-list-row:hover { background: var(--rad-tint-press); }
   .sc-list-row small { color: var(--rad-text-3); font-size: var(--rad-text-s); }
-
-  /* Pieles: una tarjeta por piel, con sus colores. */
 }

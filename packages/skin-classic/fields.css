@@ -24,7 +24,7 @@
   color: var(--rad-text-1);
   font-size: var(--rad-text-m);
   caret-color: var(--rad-accent);
-  transition: box-shadow var(--rad-dur-fast) var(--rad-ease-out), background-color var(--rad-dur-fast) var(--rad-ease-out);
+  transition: box-shadow var(--rad-dur-fast) var(--rad-ease-out), background-color var(--rad-dur-fast) var(--rad-ease-out), color var(--rad-dur-fast) var(--rad-ease-out);
 }
 textarea.rad-input { padding-block: var(--rad-space-2); line-height: 1.5; --rad-a-scroll-inset: var(--rad-space-1); }
 .rad-input::placeholder { color: var(--rad-text-3); }
@@ -32,9 +32,9 @@ textarea.rad-input { padding-block: var(--rad-space-2); line-height: 1.5; --rad-
 .rad-input:focus, .rad-select[aria-expanded='true'] {
   box-shadow: inset 0 0 0 calc(var(--rad-line-width) * 1.5) var(--rad-accent);
 }
-.rad-input:disabled { color: var(--rad-text-3); background-color: transparent; }
-.rad-field[data-invalid] .rad-input { box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-danger); }
-.rad-field[data-invalid] .rad-input:focus { box-shadow: inset 0 0 0 calc(var(--rad-line-width) * 1.5) var(--rad-danger); }
+.rad-input:disabled, .rad-select:disabled { color: var(--rad-text-3); background-color: transparent; box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong); }
+.rad-field[data-invalid] :is(.rad-input, .rad-select) { box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-danger); }
+.rad-field[data-invalid] :is(.rad-input:focus, .rad-select[aria-expanded='true']) { box-shadow: inset 0 0 0 calc(var(--rad-line-width) * 1.5) var(--rad-danger); }
 
 .rad-select[data-empty] .rad-select-value { color: var(--rad-text-3); }
 .rad-select-chevron { color: var(--rad-text-3); }
@@ -48,11 +48,11 @@ textarea.rad-input { padding-block: var(--rad-space-2); line-height: 1.5; --rad-
   background-color: var(--rad-surface-0);
   box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong);
   color: var(--rad-on-accent);
-  transition: background-color var(--rad-dur-fast) var(--rad-ease-out), box-shadow var(--rad-dur-fast) var(--rad-ease-out);
+  transition: background-color var(--rad-dur-fast) var(--rad-ease-out), box-shadow var(--rad-dur-fast) var(--rad-ease-out), opacity var(--rad-dur-fast) var(--rad-ease-out);
 }
 .rad-check-box { border-radius: var(--rad-radius-s); }
 .rad-radio-dot { border-radius: var(--rad-radius-pill); }
-.rad-check:hover .rad-check-box, .rad-radio:hover .rad-radio-dot {
+.rad-check:hover > input:enabled + .rad-check-box, .rad-radio:hover > input:enabled + .rad-radio-dot {
   box-shadow: inset 0 0 0 var(--rad-line-width) color-mix(in srgb, var(--rad-line-strong), var(--rad-text-1) 18%);
 }
 .rad-check > input:checked + .rad-check-box,
@@ -61,13 +61,15 @@ textarea.rad-input { padding-block: var(--rad-space-2); line-height: 1.5; --rad-
   box-shadow: none;
 }
 .rad-check:has(> input:disabled), .rad-radio:has(> input:disabled), .rad-switch:has(> input:disabled) { color: var(--rad-text-3); }
+/* Marcado y apagado: sigue diciendo que está marcado, sin parecer prendido. */
+.rad-check > input:checked:disabled + *, .rad-radio > input:checked:disabled + *, .rad-switch > input:checked:disabled + * { opacity: 0.5; }
 
 /* Switch */
 .rad-switch-track {
   border-radius: var(--rad-radius-pill);
   background-color: var(--rad-surface-0);
   box-shadow: inset 0 0 0 var(--rad-line-width) var(--rad-line-strong);
-  transition: background-color var(--rad-dur-base) var(--rad-ease-in-out), box-shadow var(--rad-dur-base) var(--rad-ease-in-out);
+  transition: background-color var(--rad-dur-base) var(--rad-ease-in-out), box-shadow var(--rad-dur-base) var(--rad-ease-in-out), opacity var(--rad-dur-base) var(--rad-ease-in-out);
 }
 .rad-switch-track::after {
   background-color: var(--rad-text-2);
@@ -83,8 +85,10 @@ textarea.rad-input { padding-block: var(--rad-space-2); line-height: 1.5; --rad-
 .rad-iconbutton {
   border-radius: var(--rad-radius-m);
   color: var(--rad-text-2);
-  transition: background-color var(--rad-dur-fast) var(--rad-ease-out), color var(--rad-dur-fast) var(--rad-ease-out), transform var(--rad-dur-fast) var(--rad-ease-out);
+  transition: background-color var(--rad-dur-fast) var(--rad-ease-out), color var(--rad-dur-fast) var(--rad-ease-out), opacity var(--rad-dur-fast) var(--rad-ease-out), transform var(--rad-dur-fast) var(--rad-ease-out);
 }
 .rad-iconbutton:hover { background-color: var(--rad-tint-hover); color: var(--rad-text-1); }
 .rad-iconbutton:active { background-color: var(--rad-tint-press); transform: scale(0.96); }
 .rad-iconbutton[aria-pressed='true'] { color: var(--rad-accent-strong); background-color: var(--rad-accent-soft); }
+/* Apagado: va al final, así le gana al hover y al fijado. */
+.rad-iconbutton:disabled { background-color: transparent; color: var(--rad-text-3); opacity: 0.5; transform: none; }

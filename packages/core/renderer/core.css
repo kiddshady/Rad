@@ -403,6 +403,8 @@
     width: var(--rad-control-height);
     height: var(--rad-control-height);
   }
+  /* Apagado no es un botón: ni la mano, ni el cursor de texto. */
+  .rad-iconbutton:disabled, .rad-select:disabled, .rad-input:disabled { cursor: default; }
 
   /* ---------- Campos ---------- */
 

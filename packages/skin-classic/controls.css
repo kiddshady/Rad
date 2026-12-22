@@ -50,3 +50,5 @@
   color: var(--rad-text-2);
 }
 .rad-button[data-variant='quiet']:hover { background-color: var(--rad-tint-hover); color: var(--rad-text-1); }
+/* (como arriba: apagado le gana a la variante) */
+.rad-button[data-variant='quiet']:disabled { background-color: transparent; color: var(--rad-text-3); }

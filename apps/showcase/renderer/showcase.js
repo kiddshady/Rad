@@ -145,6 +145,10 @@ const views = [
       el.querySelector('[data-demo="presentacion"]').replaceWith(presentacion.el);
       el._radSelectNarrow = presentacion; // para el humo
 
+      const apagado = createSelect({ label: 'Select apagado', options: [{ value: 'a', label: 'Un select' }], value: 'a' });
+      apagado.el.disabled = true;
+      el.querySelector('[data-demo="apagado-select"]').replaceWith(apagado.el);
+
       const nombre = el.querySelector('[data-demo="nombre"]');
       const correo = el.querySelector('[data-demo="correo"]');
       const check = () => {

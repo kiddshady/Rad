@@ -52,6 +52,7 @@ function resolveImport(from, href, extra) {
 function readCss(file, extra = {}, seen = new Set()) {
   if (seen.has(file)) return '';
   seen.add(file);
+  if (!fs.existsSync(file) && file.includes(`${path.sep}.no${path.sep}`)) return ''; // la base, cuando se mira solo lo propio
   const text = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const imports = [...text.matchAll(/@import\s+(?:url\()?\s*['"]?([^'")\s]+)['"]?\s*\)?/g)];
   return imports.map((m) => readCss(resolveImport(file, m[1], extra), extra, seen)).join('\n') + '\n' + text;
@@ -83,6 +84,17 @@ function checkSkin(dir) {
   for (const name of defined.keys()) {
     if (name.startsWith('--rad-a-')) continue; // perilla de anatomía del núcleo: se puede pisar
     if (name.startsWith('--rad-') && !known.has(name)) errors.push(`${name} no está en el contrato (lo propio de la piel va con --skin-)`);
+  }
+
+  // Una variante le gana a su base por la capa, no por la especificidad: si
+  // viste el foco de un campo, tapa también el del campo con error, y al
+  // enfocarlo se le va el rojo (pasaba en mono y en violeta). El humo no lo
+  // puede medir: su ventana no toma el foco.
+  if (skin.extends) {
+    const propio = readCss(entry, { '/@base/': path.join(dir, '.no') });
+    if (/(^|[,}\s])\.rad-input:focus\b[^{]*\{/.test(propio.replace(/\.rad-field\[data-invalid\][^{]*\{/g, '{')) && !/\.rad-field\[data-invalid\][^{]*:focus/.test(propio)) {
+      errors.push('viste .rad-input:focus y no repite el foco del campo con error (.rad-field[data-invalid]): lo tapa');
+    }
   }
 
   const value = (name) => defined.get(name);
