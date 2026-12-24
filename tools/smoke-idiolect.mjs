@@ -103,7 +103,8 @@ if (fs.readdirSync(path.join(GLOSARIO, 'entradas')).some((f) => f.endsWith('.tmp
 
 if (!UNA) {
   // Con la app abierta, Claude anota desde el chat: tiene que aparecer sola.
-  informar(2, await run(2, { durante: () => setTimeout(() => cli('--expresion', 'de afuera', '--significa', 'La anotó el CLI.'), 5000) }));
+  informar(2, await run(2, { durante: () => { setTimeout(() => cli('--expresion', 'de afuera', '--significa', 'La anotó el CLI.'), 5000);
+    setTimeout(() => cli('--evitar', 'al grano', '--mejor', 'ir directo a la respuesta'), 6000); } }));
 }
 
 if (!process.env.RAD_SMOKE_KEEP) fs.rmSync(BASE, { recursive: true, force: true });

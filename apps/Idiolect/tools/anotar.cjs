@@ -12,7 +12,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 const store = require('../main/store.cjs');
-const { COLECCION, plegar, normalizar, exportar } = require('../main/glosario.cjs');
+const { COLECCION, EVITAR, plegar, normalizar, normalizarEvitar, exportar } = require('../main/glosario.cjs');
 
 const AYUDA = `
 Uso: node S:\\tools\\Rad\\apps\\Idiolect\\tools\\anotar.cjs [opciones]
@@ -29,7 +29,15 @@ Uso: node S:\\tools\\Rad\\apps\\Idiolect\\tools\\anotar.cjs [opciones]
   los campos que pases. Si ya existe y está confirmada, sin --confirmada ni
   --forzar no se toca: se muestra lo que hay.
 
-  --listar           Muestra todas las entradas.
+  Expresiones a evitar (las que Fran no quiere leer de los agentes):
+
+  --evitar "…"       La frase o la costumbre. Con --notas "…" va el porqué.
+  --mejor "…"        Qué poner en su lugar (opcional).
+  --permitir "…"     La saca de las que hay que evitar.
+
+  Una que ya está no se cambia sin --forzar: se muestra lo que hay.
+
+  --listar           Muestra todas las entradas y las expresiones a evitar.
   --borrar "…"       Elimina la entrada con esa expresión.
   --exportar         Solo regenera glosario.md.
   --ayuda            Esto.
@@ -37,7 +45,7 @@ Uso: node S:\\tools\\Rad\\apps\\Idiolect\\tools\\anotar.cjs [opciones]
 Datos en: ${store.ROOT}
 `;
 
-const CON_VALOR = new Set(['expresion', 'significa', 'ejemplo', 'notas', 'etiquetas', 'borrar']);
+const CON_VALOR = new Set(['expresion', 'significa', 'ejemplo', 'notas', 'etiquetas', 'borrar', 'evitar', 'mejor', 'permitir']);
 const SUELTAS = new Set(['confirmada', 'forzar', 'listar', 'exportar', 'ayuda']);
 
 // Una opción mal escrita o sin su valor se dice: antes se ignoraba, y la
@@ -60,11 +68,19 @@ function leerArgs(argv) {
 async function main() {
   const args = leerArgs(process.argv.slice(2));
   const col = store.collection(COLECCION);
+  const colEvitar = store.collection(EVITAR);
 
   if (args.ayuda || !Object.keys(args).length) {
     console.log(AYUDA);
     return;
   }
+
+  // Son dos listas: mezclarlas en un comando dejaba afuera la mitad sin decirlo.
+  if (args.evitar !== undefined) {
+    const sobra = ['expresion', 'significa', 'ejemplo', 'etiquetas', 'confirmada', 'borrar', 'permitir'].find((k) => args[k] !== undefined);
+    if (sobra) throw new Error(`--${sobra} no va con --evitar (sí --mejor, --notas y --forzar).`);
+    if (!args.evitar.trim()) throw new Error('--evitar necesita la expresión.');
+  } else if (args.mejor !== undefined) throw new Error('--mejor va con --evitar.');
 
   if (args.listar) {
     const todas = (await col.list()).map(normalizar)
@@ -73,6 +89,41 @@ async function main() {
       console.log(`${e.confirmada ? ' ' : '?'} ${e.id}  ${e.expresion} — ${e.significa}`);
     }
     console.log(`\n${todas.length} entradas, ${todas.filter((e) => !e.confirmada).length} sin confirmar.`);
+    const evitar = (await colEvitar.list()).map(normalizarEvitar)
+      .sort((a, b) => a.expresion.localeCompare(b.expresion, 'es', { sensitivity: 'base' }));
+    if (evitar.length) console.log('\nA evitar:');
+    for (const e of evitar) console.log(`  ${e.id}  ${e.expresion}${e.mejor ? ` — mejor: ${e.mejor}` : ''}`);
+    return;
+  }
+
+  if (args.evitar) {
+    const clave = plegar(args.evitar);
+    const previa = (await colEvitar.list()).find((e) => plegar(e.expresion) === clave);
+    if (previa && !args.forzar) {
+      throw new Error(`«${previa.expresion}» ya está entre las que hay que evitar`
+        + `${previa.mejor ? ` (mejor: ${previa.mejor})` : ''}.\nNo se tocó. Para cambiarla: --forzar.`);
+    }
+    const cambios = {};
+    for (const campo of ['mejor', 'notas']) if (typeof args[campo] === 'string') cambios[campo] = args[campo];
+    const entrada = normalizarEvitar({
+      ...(previa || { id: await colEvitar.nextId('v'), createdAt: Date.now() }),
+      expresion: args.evitar,
+      ...cambios,
+      updatedAt: Date.now(),
+    });
+    await colEvitar.save(entrada);
+    const { archivo } = await exportar();
+    console.log(`${previa ? 'Actualizada' : 'Anotada'} ${entrada.id} «${entrada.expresion}» entre las que hay que evitar. Regenerado ${archivo}`);
+    return;
+  }
+
+  if (args.permitir) {
+    const clave = plegar(args.permitir);
+    const hit = (await colEvitar.list()).find((e) => plegar(e.expresion) === clave);
+    if (!hit) throw new Error(`«${args.permitir}» no está entre las que hay que evitar.`);
+    await colEvitar.remove(hit.id);
+    const { archivo } = await exportar();
+    console.log(`«${hit.expresion}» ya no está entre las que hay que evitar. Regenerado ${archivo}`);
     return;
   }
 
@@ -126,8 +177,8 @@ async function main() {
   }
 
   if (args.exportar) {
-    const { archivo, total } = await exportar();
-    console.log(`Regenerado ${archivo} (${total} entradas).`);
+    const { archivo, total, evitar } = await exportar();
+    console.log(`Regenerado ${archivo} (${total} entradas, ${evitar} a evitar).`);
     return;
   }
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## Idiolect 0.8.0 (2026-12-24): expresiones a evitar
+
+- **Pestaña Evitar**, pedida por Fran: las expresiones que no quiere leer de los
+  agentes, con qué poner en su lugar y por qué molestan. Se cargan, se editan y se
+  deshacen como las del glosario, pero son otra lista (`data/evitar`).
+- **Viajan en los mismos archivos**, en una sección al final de `glosario.md` y de
+  `glosario-agentes.md`: así les llegan a Claude Code y a BlackCode sin tocar nada
+  más. Sin ninguna cargada, la sección no existe.
+- El CLI suma `--evitar "…" --mejor "…"` y `--permitir "…"`.
+- La vista tiene un botón que copia la sección, para pegarla donde el archivo no
+  llega solo.
+
 ## La firma llega a las apps que no son de Rad (2026-12-22): solo herramientas
 
 `release.mjs` publica también Scrawl, Umbral y Calco, firmadas con la misma clave.

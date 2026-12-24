@@ -1,4 +1,4 @@
-// Idiolect: arma el shell de Rad con sus dos vistas de hojas y Ajustes.
+// Idiolect: arma el shell de Rad con sus tres vistas de hojas y Ajustes.
 
 import { createShell } from '/@core/shell.js';
 import { hold } from '/@core/ready.js';
@@ -25,6 +25,7 @@ function alCambiar({ ir, nueva }) {
 
 const views = [
   { id: 'glosario', label: 'Glosario', icon: ICONOS.libro, scroll: false, sheets: true, mount: (el) => paneles.set('glosario', montarPanel(el, { modo: 'todas', alCambiar })) },
+  { id: 'evitar', label: 'Evitar', icon: ICONOS.evitar, scroll: false, sheets: true, mount: (el) => paneles.set('evitar', montarPanel(el, { modo: 'evitar', alCambiar })) },
   { id: 'revisar', label: 'Por revisar', icon: ICONOS.revisar, scroll: false, sheets: true, mount: (el) => paneles.set('revisar', montarPanel(el, { modo: 'revisar', alCambiar })) },
   // (Ajustes no es una vista: es un modal que flota sobre la que esté)
   { id: 'ajustes', label: 'Ajustes', icon: ICONOS.ajustes, action: () => abrirAjustes() },
@@ -49,7 +50,8 @@ pestaña?.append(badge);
 function contadores() {
   const n = estado.todas().filter((e) => !estado.esNueva(e.id)).length;
   const p = estado.borradores().filter((e) => !estado.esNueva(e.id)).length;
-  shell.status.set('left', `${plural(n, 'expresión', 'expresiones')}${p ? ` · ${p} sin confirmar` : ''}`);
+  const v = estado.evitadas().filter((e) => !estado.esNueva(e.id)).length;
+  shell.status.set('left', `${plural(n, 'expresión', 'expresiones')}${v ? ` · ${v} a evitar` : ''}${p ? ` · ${p} sin confirmar` : ''}`);
   const g = estado.info();
   shell.status.set('right', g.escrito ? `glosario.md · ${haceCuanto(g.escrito)}` : 'glosario.md todavía no existe');
   if (p) swapText(badge, String(p));
@@ -75,15 +77,16 @@ estado.on('ilegible', ({ archivo, apartado }) => toast({
 setInterval(contadores, 30_000);
 contadores();
 
-// Atajos: Ctrl+N una nueva (en el Glosario), Ctrl+F buscar en la vista.
+// Atajos: Ctrl+N una nueva (en Evitar, otra para evitar; si no, en el Glosario), Ctrl+F buscar en la vista.
 window.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
   if (document.querySelector('.rad-modal')) return;
   const k = e.key.toLowerCase();
   if (k === 'n') {
     e.preventDefault();
-    if (shell.router.current !== 'glosario') shell.router.go('glosario');
-    paneles.get('glosario')?.nueva();
+    const donde = shell.router.current === 'evitar' ? 'evitar' : 'glosario';
+    if (shell.router.current !== donde) shell.router.go(donde);
+    paneles.get(donde)?.nueva();
   } else if (k === 'f') {
     e.preventDefault();
     paneles.get(shell.router.current)?.buscar();

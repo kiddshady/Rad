@@ -16,6 +16,12 @@ const store = require('./main/store.cjs');
 const glosario = require('./main/glosario.cjs');
 
 const col = () => store.collection(glosario.COLECCION);
+// Las expresiones a evitar son otra carpeta, con sus campos y sus ids (v-0001).
+// Por la puerta de la app van juntas: se distinguen por `clase`.
+const colEvitar = () => store.collection(glosario.EVITAR);
+const deClase = (clase) => (clase === 'evitar'
+  ? { col: colEvitar(), normalizar: glosario.normalizarEvitar, prefijo: 'v' }
+  : { col: col(), normalizar: glosario.normalizar, prefijo: 'e' });
 
 async function info() {
   const texto = await fsp.readFile(glosario.ARCHIVO, 'utf8').catch(() => '');
@@ -50,35 +56,45 @@ for (const evento of ['before-quit', 'will-quit']) {
 // sepa, porque esa expresión deja de llegarle a Claude.
 store.avisarIlegible((archivo, apartado) => rad.send('entradas:ilegible', { archivo, apartado }));
 
-rad.handle('entradas:listar', async () => (await col().list()).map(glosario.normalizar));
+rad.handle('entradas:listar', async () => [
+  ...(await col().list()).map(glosario.normalizar),
+  ...(await colEvitar().list()).map(glosario.normalizarEvitar),
+]);
 
 // Guarda una entrada y regenera los dos glosarios. Devuelve la entrada como
 // quedó en disco y el glosario nuevo, para que el panel «Así le llega a
 // Claude» muestre el archivo real.
 rad.handle('entradas:guardar', (entrada) => escribiendo((async () => {
   if (!entrada || typeof entrada.id !== 'string') throw new Error('entrada sin id');
-  const guardada = await col().save(glosario.normalizar({ ...entrada, updatedAt: Date.now() }));
+  const { col: donde, normalizar } = deClase(entrada.clase);
+  const guardada = await donde.save(normalizar({ ...entrada, updatedAt: Date.now() }));
   await glosario.exportar();
   return { entrada: guardada, glosario: await info() };
 })()));
 
-rad.handle('entradas:borrar', (id) => escribiendo((async () => {
-  await col().remove(id);
+rad.handle('entradas:borrar', ({ id, clase }) => escribiendo((async () => {
+  await deClase(clase).col.remove(id);
   await glosario.exportar();
   return { glosario: await info() };
 })()));
 
-rad.handle('entradas:nuevo-id', () => col().nextId('e'));
+rad.handle('entradas:nuevo-id', (clase) => {
+  const { col: donde, prefijo } = deClase(clase);
+  return donde.nextId(prefijo);
+});
 rad.handle('glosario:info', () => info());
 
 /* El vigía. Las entradas no las escribe solo la app: Claude anota con
    tools/anotar.cjs y Fran puede tocar un JSON a mano. Ante cualquier cambio
-   en la carpeta se regenera el glosario (así un JSON editado a mano también
+   en las carpetas se regenera el glosario (así un JSON editado a mano también
    llega a Claude) y se le avisa a la ventana para que se ponga al día. Con
    espera: una escritura atómica son varios eventos (el .tmp, el rename). */
 let espera = null;
 function vigilar() {
-  const dir = col().dir;
+  vigilarCarpeta(col().dir);
+  vigilarCarpeta(colEvitar().dir);
+}
+function vigilarCarpeta(dir) {
   fs.mkdirSync(dir, { recursive: true });
   try {
     const vigia = fs.watch(dir, (_tipo, archivo) => {

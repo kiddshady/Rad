@@ -258,6 +258,7 @@
   .id-md-hueco { height: 10px; }
   .id-md-renglones { display: flex; flex-direction: column; }
   .md-b { color: var(--rad-accent-strong); font-weight: 600; }
+  .md-v { color: var(--rad-text-1); font-weight: 600; }
   .md-d { color: var(--rad-text-3); }
   .md-q { color: var(--rad-text-1); }
   .md-t { color: var(--rad-accent); }

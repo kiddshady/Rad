@@ -138,6 +138,46 @@ ok('una opción sin su valor se dice', falla('--expresion', 'x', '--significa').
 cli('--expresion=--raro', '--significa=empieza con guiones');
 ok('un valor que empieza con guiones entra con =', fs.readFileSync(path.join(DIR, 'glosario.md'), 'utf8').includes('**--raro** — empieza con guiones.'));
 
+console.log('\n6. Expresiones a evitar');
+const TITULO = '# Expresiones a evitar';
+ok('sin ninguna, el archivo no habla de ellas', !g.renderizar(casos).includes(TITULO) && !g.renderizar(casos).includes('Al final están'));
+const aEvitar = [
+  { clase: 'evitar', expresion: 'sin vueltas', mejor: 'decirlo directo', notas: 'suena a vendedor' },
+  { clase: 'evitar', expresion: ' Al grano ' },
+  { clase: 'evitar', expresion: 'empezar con «Excelente pregunta»', mejor: 'contestar.' },
+  { clase: 'evitar', expresion: '  ', mejor: 'nada' },
+];
+for (const para of ['claude-code', 'agentes']) {
+  const t = g.renderizar(casos, { para, evitar: aEvitar });
+  const sec = t.slice(t.indexOf(TITULO)).split('\n').filter((l) => l.startsWith('- '));
+  ok(`${para}: la sección, en orden y sin la vacía`, JSON.stringify(sec) === JSON.stringify([
+    '- «Al grano»',
+    '- empezar con «Excelente pregunta»: mejor contestar.',
+    '- «sin vueltas»: mejor decirlo directo. (suena a vendedor)',
+  ]), JSON.stringify(sec));
+  ok(`${para}: va después del glosario y el principio lo avisa`, t.lastIndexOf('- **') < t.indexOf(TITULO) && t.indexOf('Al final están') < t.indexOf('- **') && t.includes('Al final están'));
+  ok(`${para}: el glosario queda igual`, JSON.stringify(t.split('\n').filter((l) => l.startsWith('- **'))) === JSON.stringify(delArchivo));
+  const armado = [...formato.CABEZA_EVITAR, ...aEvitar.filter(formato.llega).sort(formato.orden).map(formato.renglon), ''].join('\n');
+  ok(`${para}: la del renderer es la del archivo`, t.endsWith(armado), `\n${armado}`);
+}
+ok('el pintado de una a evitar dice lo mismo que el texto', aEvitar.filter(formato.llega).every((e) => sinEtiquetas(formato.renglonHTML(e)) === formato.renglon(e)));
+ok('con el glosario vacío, la cabecera no se come la sección', !formato.cabecera(g.renderizar([], { evitar: aEvitar })).includes(TITULO));
+
+const leerDos = () => ['glosario.md', 'glosario-agentes.md'].map((f) => fs.readFileSync(path.join(DIR, f), 'utf8'));
+const entradasAntes = fs.readdirSync(ENT).length;
+cli('--evitar', 'sin vueltas', '--mejor', 'decirlo directo');
+ok('--evitar llega a los dos archivos', leerDos().every((t) => t.includes('- «sin vueltas»: mejor decirlo directo.')));
+ok('y no se mezcla con las entradas', fs.readdirSync(ENT).length === entradasAntes && fs.readdirSync(path.join(DIR, 'evitar')).join() === 'v-0001.json');
+ok('una que ya está no se pisa sin --forzar', falla('--evitar', 'Sin Vueltas', '--mejor', 'otra').includes('ya está') && leerDos()[0].includes('decirlo directo'));
+cli('--evitar', 'sin vueltas', '--notas', 'cansa', '--forzar');
+ok('con --forzar cambia solo lo que se pasa', leerDos()[0].includes('- «sin vueltas»: mejor decirlo directo. (cansa)'));
+ok('--evitar con campos del glosario se rechaza', falla('--evitar', 'x', '--significa', 'y').includes('--significa'));
+ok('--mejor suelto se rechaza', falla('--mejor', 'y').includes('--evitar'));
+ok('--listar la muestra', cli('--listar').includes('v-0001  sin vueltas'));
+ok('--borrar no la toca', falla('--borrar', 'sin vueltas').includes('No hay ninguna'));
+cli('--permitir', 'sin vueltas');
+ok('--permitir la saca, y con ella la sección', leerDos().every((t) => !t.includes(TITULO) && !t.includes('sin vueltas')));
+
 fs.rmSync(DIR, { recursive: true, force: true });
 console.log(`\n═══ ${pass} ok · ${fail} fallas ═══`);
 process.exit(fail ? 1 : 0);

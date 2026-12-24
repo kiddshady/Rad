@@ -18,8 +18,18 @@ export function etiquetasDe(texto) {
   return [...new Set(lista.map(plegar).filter(Boolean))];
 }
 
+export const esEvitar = (e) => e?.clase === 'evitar';
+
 /** Lo que el main guardaría de esta entrada (los campos que van al .md). */
 export function limpia(e) {
+  if (esEvitar(e)) {
+    return {
+      ...e,
+      expresion: String(e.expresion ?? '').trim(),
+      mejor: String(e.mejor ?? '').trim(),
+      notas: String(e.notas ?? '').trim(),
+    };
+  }
   return {
     ...e,
     expresion: String(e.expresion ?? '').trim(),
@@ -31,16 +41,28 @@ export function limpia(e) {
   };
 }
 
-/** Si llega al .md: sin expresión o sin significado, el main la deja afuera. */
-export const llega = (e) => Boolean(limpia(e).expresion && limpia(e).significa);
+/** Si llega al .md: sin expresión o sin significado, el main la deja afuera
+    (a una expresión a evitar le alcanza con la expresión). */
+export const llega = (e) => Boolean(limpia(e).expresion && (esEvitar(e) || limpia(e).significa));
 
 export const orden = (a, b) => limpia(a).expresion.localeCompare(limpia(b).expresion, 'es', { sensitivity: 'base' });
 
 const cierra = (s) => (/[.!?…)»]$/.test(s) ? s : `${s}.`);
 
+/** Lo que va antes de la lista de expresiones a evitar, como lo escribe el main. */
+export const CABEZA_EVITAR = [
+  '# Expresiones a evitar',
+  '',
+  'A Fran no le gusta leerlas. No las uses al hablarle ni en lo que escribas para él, tampoco cambiándoles una palabra: decilo de otra forma. Citarlas está bien.',
+  '',
+];
+// (una costumbre que ya trae su cita no se vuelve a entrecomillar)
+const citada = (s) => (/[«»"“”]/.test(s) ? s : `«${s}»`);
+
 /** El renglón tal cual queda en glosario.md. */
 export function renglon(entrada) {
   const e = limpia(entrada);
+  if (esEvitar(e)) return `- ${citada(e.expresion)}${e.mejor ? `: mejor ${cierra(e.mejor)}` : ''}${e.notas ? ` (${e.notas})` : ''}`;
   let s = `- **${e.expresion}** — ${cierra(e.significa)}`;
   if (e.ejemplo) s += ` Ej.: «${e.ejemplo}».`;
   if (e.notas) s += ` (${e.notas})`;
@@ -55,6 +77,12 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 export function renglonHTML(entrada) {
   const e = limpia(entrada);
   const d = (t) => `<span class="md-d">${esc(t)}</span>`;
+  if (esEvitar(e)) {
+    let v = `${d('- ')}<span class="md-v">${esc(citada(e.expresion || '…'))}</span>`;
+    if (e.mejor) v += `${d(': mejor ')}${esc(cierra(e.mejor))}`;
+    if (e.notas) v += `${d(' (')}${esc(e.notas)}${d(')')}`;
+    return v;
+  }
   let s = `${d('- ')}<span class="md-b">**${esc(e.expresion || '…')}**</span>${d(' — ')}${esc(e.significa ? cierra(e.significa) : '…')}`;
   if (e.ejemplo) s += `${d(' Ej.: ')}<span class="md-q">«${esc(e.ejemplo)}»</span>${d('.')}`;
   if (e.notas) s += `${d(' (')}${esc(e.notas)}${d(')')}`;
@@ -66,7 +94,8 @@ export function renglonHTML(entrada) {
 /** La cabecera del archivo real: todo lo que va antes del primer renglón. */
 export function cabecera(texto) {
   const lineas = String(texto ?? '').replace(/\r\n/g, '\n').split('\n');
-  const i = lineas.findIndex((l) => l.startsWith('- **'));
+  // (con el glosario vacío, lo que sigue es la sección de las que hay que evitar)
+  const i = lineas.findIndex((l) => l.startsWith('- **') || l === CABEZA_EVITAR[0]);
   return (i < 0 ? lineas : lineas.slice(0, i)).filter((l, n, a) => !(n === a.length - 1 && l === ''));
 }
 

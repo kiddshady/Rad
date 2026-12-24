@@ -11,6 +11,11 @@
    Una línea por entrada, sin tablas (una tabla de Markdown repite separadores
    y columnas vacías), y los campos opcionales solo si tienen algo.
 
+   Además del glosario (cómo habla Fran) va la lista de expresiones a evitar:
+   las de los agentes que a él no le gusta leer. Viajan en el mismo archivo, en
+   una sección al final, porque así les llegan a todos los que ya lo leen. En
+   disco son otra colección (`evitar`), con sus propios campos.
+
    Este módulo es puro y no sabe de Electron: lo usan el proceso principal y
    `tools/anotar.cjs`, que es por donde Claude escribe desde el chat.
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -20,6 +25,7 @@ const path = require('path');
 const store = require('./store.cjs');
 
 const COLECCION = 'entradas';
+const EVITAR = 'evitar';
 const ARCHIVO = path.join(store.ROOT, 'glosario.md');
 // El mismo glosario para los agentes de BlackCode, que lo leen al empezar cada turno.
 const ARCHIVO_AGENTES = path.join(store.ROOT, 'glosario-agentes.md');
@@ -49,23 +55,59 @@ function normalizar(e) {
   };
 }
 
+/**
+ * Una expresión a evitar. `expresion` es la frase o la costumbre («empezar con
+ * un elogio»), `mejor` qué poner en su lugar y `notas` por qué molesta. No hay
+ * borradores: qué no quiere leer Fran lo dice él.
+ */
+function normalizarEvitar(e) {
+  return {
+    id: e.id,
+    clase: 'evitar',
+    expresion: String(e.expresion ?? '').trim(),
+    mejor: String(e.mejor ?? '').trim(),
+    notas: String(e.notas ?? '').trim(),
+    createdAt: e.createdAt || Date.now(),
+    updatedAt: e.updatedAt || Date.now(),
+  };
+}
+
 const orden = (a, b) => a.expresion.localeCompare(b.expresion, 'es', { sensitivity: 'base' });
 
+// Sin punto final, lo que sigue se leía como parte de lo anterior.
+const cierra = (s) => (/[.!?…)»]$/.test(s) ? s : `${s}.`);
+
+const TITULO_EVITAR = '# Expresiones a evitar';
+const INTRO_EVITAR = 'A Fran no le gusta leerlas. No las uses al hablarle ni en lo que escribas para él, tampoco cambiándoles una palabra: decilo de otra forma. Citarlas está bien.';
+
+/** La sección de las expresiones a evitar, en líneas. Sin ninguna, no hay sección. */
+function seccionEvitar(evitar) {
+  const lista = evitar.map(normalizarEvitar).filter((e) => e.expresion).sort(orden);
+  if (!lista.length) return [];
+  return [TITULO_EVITAR, '', INTRO_EVITAR, '', ...lista.map((e) => {
+    // (una costumbre que ya trae su cita no se vuelve a entrecomillar)
+    const que = /[«»"“”]/.test(e.expresion) ? e.expresion : `«${e.expresion}»`;
+    return `- ${e.mejor ? `${que}: mejor ${cierra(e.mejor)}` : que}${e.notas ? ` (${e.notas})` : ''}`;
+  })];
+}
+
 /**
- * El glosario en markdown. `para: 'claude-code'` (el de siempre) lleva cómo
+ * El glosario en markdown. `evitar` son las expresiones a evitar, que van en su
+ * sección del final. `para: 'claude-code'` (el de siempre) lleva cómo
  * anotar con el CLI; `para: 'agentes'` es el que leen otras apps (los agentes
  * de BlackCode): las mismas entradas, sin el comentario de «generado» y sin
  * la línea del CLI, que esos agentes no tienen por dónde correr.
  */
-function renderizar(entradas, { para = 'claude-code' } = {}) {
+function renderizar(entradas, { para = 'claude-code', evitar = [] } = {}) {
   const lista = entradas.map(normalizar).filter((e) => e.expresion && e.significa).sort(orden);
   const pendientes = lista.filter((e) => !e.confirmada).length;
   const agentes = para === 'agentes';
+  const seccion = seccionEvitar(evitar);
 
   const renglon = (e) => {
     // Sin punto final, el «Ej.:» quedaba pegado al significado y se leía como
     // parte de él («…intencionalmente Ej.: …»).
-    let s = `- **${e.expresion}** — ${/[.!?…)»]$/.test(e.significa) ? e.significa : `${e.significa}.`}`;
+    let s = `- **${e.expresion}** — ${cierra(e.significa)}`;
     if (e.ejemplo) s += ` Ej.: «${e.ejemplo}».`;
     if (e.notas) s += ` (${e.notas})`;
     if (e.etiquetas.length) s += ` [${e.etiquetas.join(', ')}]`;
@@ -84,9 +126,13 @@ function renderizar(entradas, { para = 'claude-code' } = {}) {
     ...(agentes ? [] : [
       'Si notás una expresión suya que no está, proponele sumarla. Se anota con',
       '`node S:\\tools\\Rad\\apps\\Idiolect\\tools\\anotar.cjs --expresion "…" --significa "…"` (con `--ayuda` están todas las opciones).',
+      'Si dice que una expresión tuya le molesta, sumala a las que hay que evitar: el mismo comando con `--evitar "…" --mejor "…"`.',
     ]),
+    // (la lista está al final: quien lea solo el principio tiene que saberlo)
+    ...(seccion.length ? ['Al final están las expresiones que no quiere leer de vos.'] : []),
     '',
     ...lista.map(renglon),
+    ...(seccion.length ? ['', ...seccion] : []),
     '',
   ].join('\n');
 }
@@ -115,9 +161,12 @@ function exportar() {
 }
 async function exportarYa() {
   const entradas = await store.collection(COLECCION).list();
-  await escribir(ARCHIVO, renderizar(entradas));
-  await escribir(ARCHIVO_AGENTES, renderizar(entradas, { para: 'agentes' }));
-  return { archivo: ARCHIVO, agentes: ARCHIVO_AGENTES, total: entradas.length };
+  const evitar = await store.collection(EVITAR).list();
+  await escribir(ARCHIVO, renderizar(entradas, { evitar }));
+  await escribir(ARCHIVO_AGENTES, renderizar(entradas, { para: 'agentes', evitar }));
+  return { archivo: ARCHIVO, agentes: ARCHIVO_AGENTES, total: entradas.length, evitar: evitar.length };
 }
 
-module.exports = { COLECCION, ARCHIVO, ARCHIVO_AGENTES, plegar, normalizar, renderizar, exportar };
+module.exports = {
+  COLECCION, EVITAR, ARCHIVO, ARCHIVO_AGENTES, plegar, normalizar, normalizarEvitar, renderizar, exportar,
+};

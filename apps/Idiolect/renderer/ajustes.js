@@ -10,6 +10,7 @@ import { setBusy } from '/@core/busy.js';
 import { swapText } from '/@core/motion.js';
 
 const CLI = 'node S:\\tools\\Rad\\apps\\Idiolect\\tools\\anotar.cjs --expresion "…" --significa "…"';
+const CLI_EVITAR = 'node S:\\tools\\Rad\\apps\\Idiolect\\tools\\anotar.cjs --evitar "…" --mejor "…"';
 
 function h(tag, className, attrs = {}, ...hijos) {
   const el = document.createElement(tag);
@@ -79,7 +80,8 @@ export function abrirAjustes() {
       h('div', 'rad-field', {},
         h('span', 'rad-field-label', {}, 'Claude anota con'),
         copiable(CLI, 'Copiar el comando'),
-        h('span', 'rad-field-hint', {}, 'Lo que propone Claude entra como borrador y aparece en Por revisar. La app abierta se entera sola.'))),
+        copiable(CLI_EVITAR, 'Copiar el comando'),
+        h('span', 'rad-field-hint', {}, 'Con el primero, una expresión tuya: lo que propone Claude entra como borrador y aparece en Por revisar. Con el segundo, una a evitar. La app abierta se entera sola.'))),
     h('section', 'id-aj-grupo', {},
       h('h3', 'id-aj-h', {}, 'Actualizaciones'),
       h('div', 'id-aj-fila', {}, busca, msg)));

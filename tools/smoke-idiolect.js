@@ -168,6 +168,60 @@ if (PASADA === 1) {
     }
   }
 
+  /* 6c. Evitar: la primera nace con Ctrl+N, hace nacer la sección del .md y no
+     toca el glosario; borrarla se deshace. */
+  document.querySelector('.rad-tab[data-view="evitar"]').click();
+  await settle();
+  const vE = vista('evitar');
+  const secciones = () => [...vE.querySelectorAll('.md-h')].filter((n) => !n.closest('[data-rad-leaving]') && n.textContent === '# Expresiones a evitar').length;
+  const delGlosario = estado.todas().length;
+  if (alive(vE.querySelectorAll('.id-fila')).length || !shown(vE.querySelector('.id-vacio')).includes('Todavía no hay')) fail('Evitar no arranca vacía, o no lo dice');
+  if (secciones()) fail('la sección de evitar está en el .md sin ninguna');
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', ctrlKey: true, bubbles: true }));
+  await until(() => campo('evitar', 'expresion'), 3000);
+  await settle();
+  if (!document.querySelector('.rad-tab[data-view="evitar"][aria-current="page"]')) fail('Ctrl+N en Evitar se fue a otra vista');
+  if (!campo('evitar', 'mejor')) fail('la nueva de Evitar no tiene sus campos');
+  else {
+    if (ficha('evitar').querySelector('[role="switch"], [data-k="significa"]')) fail('la ficha de Evitar trae campos del glosario');
+    if (document.activeElement !== campo('evitar', 'expresion')) fail('la nueva de Evitar no dejó el cursor en su campo');
+    escribir(campo('evitar', 'expresion'), 'sin vueltas');
+    escribir(campo('evitar', 'mejor'), 'decirlo directo');
+    escribir(campo('evitar', 'notas'), 'Suena a vendedor');
+    await frame();
+    const linea = '- «sin vueltas»: mejor decirlo directo. (Suena a vendedor)';
+    if (vE.querySelector('.id-md-l[data-elegida]')?.textContent !== linea) fail(`la línea a evitar no salió en vivo: ${vE.querySelector('.id-md-l[data-elegida]')?.textContent}`);
+    if (!(await until(async () => (await leerMd()).includes(linea), 4000))) fail('la expresión a evitar no llegó a glosario.md');
+    await settle();
+    if (secciones() !== 1) fail(`el panel muestra ${secciones()} veces la cabeza de la sección`);
+    if (!filaDe('evitar', 'sin vueltas')) fail('la expresión a evitar no quedó en su lista');
+    if (filaDe('glosario', 'sin vueltas') || estado.todas().length !== delGlosario) fail('la expresión a evitar se metió en el Glosario');
+    if (!document.querySelector('.rad-statusbar')?.textContent.includes('1 a evitar')) fail('la barra de abajo no cuenta las que hay que evitar');
+    // El panel entero (cabecera, glosario y sección) es el archivo.
+    const renglonesPanel = alive(vE.querySelectorAll('.id-md-archivo .id-md-l')).map((n) => n.textContent);
+    const renglonesMd = (await leerMd()).split('\n').slice(0, -1);
+    const sinHuecos = (l) => l.filter(Boolean).join('\n');
+    if (sinHuecos(renglonesPanel) !== sinHuecos(renglonesMd)) fail(`el panel de Evitar no es el archivo:\n${sinHuecos(renglonesPanel)}\n---\n${sinHuecos(renglonesMd)}`);
+
+    ficha('evitar').querySelector('.rad-iconbutton[aria-label="Más acciones"]').click();
+    await settle();
+    [...document.querySelectorAll('.rad-menu-item')].find((b) => b.textContent.includes('Borrar'))?.click();
+    await until(() => document.querySelector('.rad-modal .rad-button[data-variant="danger"]'), 2000);
+    await settle();
+    document.querySelector('.rad-modal .rad-button[data-variant="danger"]')?.click();
+    if (!(await until(async () => !(await leerMd()).includes('Expresiones a evitar'), 4000))) fail('borrar la última no sacó la sección de glosario.md');
+    await settle();
+    if (secciones()) fail('la cabeza de la sección quedó en el panel sin ninguna');
+    const deshacerE = () => [...document.querySelectorAll('.rad-toast:not([data-rad-leaving])')].find((t) => t.textContent.includes('sin vueltas'))?.querySelector('.rad-toast-action');
+    await until(deshacerE, 2000);
+    deshacerE()?.click();
+    if (!(await until(async () => (await leerMd()).includes(linea), 4000))) fail('deshacer no devolvió la expresión a evitar');
+    await settle();
+    if (!filaDe('evitar', 'sin vueltas') || estado.todas().length !== delGlosario) fail('la que volvió no está en Evitar');
+  }
+  document.querySelector('.rad-tab[data-view="revisar"]').click();
+  await settle();
+
   /* 7. Ajustes es un modal: abre sobre la vista, y la vista no cambia. */
   document.querySelector('.rad-tab[data-view="ajustes"]').click();
   await until(() => document.querySelector('.rad-overlays .id-ajustes'), 2000);
@@ -209,6 +263,14 @@ if (PASADA === 2) {
     const enMd = alive(vista('glosario').querySelectorAll('.id-md-renglones > .id-md-l')).some((n) => n.textContent.startsWith('- **de afuera**'));
     if (!enMd) fail('la entrada de afuera no está en el panel del .md');
   }
+  // Las que hay que evitar: la de la primera pasada sigue, y la del CLI aparece sola.
+  if (!estado.evitadas().some((e) => e.expresion === 'sin vueltas' && e.notas === 'Suena a vendedor')) fail('la expresión a evitar de la primera pasada no está');
+  document.querySelector('.rad-tab[data-view="evitar"]').click();
+  if (!(await until(() => filaDe('evitar', 'al grano'), 8000))) fail('la expresión a evitar que anotó el CLI no apareció sola');
+  await settle();
+  const anchosE = [...vista('evitar').querySelectorAll('.rad-sheet')].map((x) => Math.round(x.getBoundingClientRect().width));
+  data.evitar = anchosE;
+  await sleep(700); // (que termine de centrarse el .md para la captura)
 }
 
 return { failures, data };

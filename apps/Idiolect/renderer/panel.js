@@ -1,15 +1,17 @@
 // Idiolect · un panel de tres hojas: la lista, la ficha y «Así le llega a
 // Claude» (glosario.md tal como lo lee Claude Code, en vivo).
 //
-// Las vistas Glosario y Por revisar son dos paneles iguales sobre las mismas
+// Las vistas Glosario, Evitar y Por revisar son paneles iguales sobre las mismas
 // entradas (estado.js): cambia qué muestra la lista. Cada uno tiene su
-// búsqueda, su etiqueta y su elegida.
+// búsqueda, su etiqueta y su elegida. Evitar lista las expresiones que Fran no
+// quiere leer de los agentes: tienen otros campos y no llevan borradores ni
+// etiquetas.
 
 import * as estado from './estado.js';
 import { ICONOS } from './iconos.js';
 import {
   limpia, plegar, renglon, renglonHTML, cabecera, cabeceraHTML, llega, orden, tokens,
-  haceCuanto, plural, esc,
+  haceCuanto, plural, esc, CABEZA_EVITAR,
 } from './formato.js';
 import { reconcile } from '/@core/list.js';
 import { swapText, ms, token, whenDone, opacityNow, SAFETY_MS } from '/@core/motion.js';
@@ -38,35 +40,42 @@ const CAMPOS = [
   { k: 'notas', label: 'Notas', tipo: 'area', hint: 'Cuándo la usás, con qué tono, con qué no confundirla.' },
   { k: 'etiquetas', label: 'Etiquetas', tipo: 'input', hint: 'Separadas por coma.' },
 ];
+const CAMPOS_EVITAR = [
+  { k: 'expresion', label: 'Qué evitar', tipo: 'input', hint: 'Una frase tal cual, o una costumbre: empezar con un elogio.' },
+  { k: 'mejor', label: 'Mejor', tipo: 'area', hint: 'Qué poner en su lugar. Si no hace falta nada, dejalo vacío.' },
+  { k: 'notas', label: 'Por qué', tipo: 'area', hint: 'Qué te molesta: ayuda a que tampoco usen las parecidas.' },
+];
 const valorDe = (e, k) => (k === 'etiquetas' ? e.etiquetas.join(', ') : e[k] ?? '');
 
 /**
  * Arma el panel adentro de `el` (la vista del router).
- * modo: 'todas' (Glosario) | 'revisar' (solo los borradores).
+ * modo: 'todas' (Glosario) | 'evitar' (las que hay que evitar) | 'revisar' (solo los borradores).
  * Devuelve { nueva, buscar, mover, elegir, sel } para el atajo de teclado.
  */
 export function montarPanel(el, { modo, alCambiar = () => {} }) {
   const revisar = modo === 'revisar';
+  const evitar = modo === 'evitar';
+  const propias = () => (evitar ? estado.evitadas() : estado.todas());
   const S = { q: '', tag: null, sel: null, ultimoIndice: 0 };
 
   /* ── La hoja de la lista ── */
   const buscar = h('input', 'rad-input id-buscar-campo', {
     type: 'text', placeholder: 'Buscar', spellcheck: 'false', autocomplete: 'off',
-    'aria-label': 'Buscar', 'data-rad-tip': 'En expresiones, significados, ejemplos y etiquetas', 'data-rad-tip-key': 'Ctrl+F',
+    'aria-label': 'Buscar', 'data-rad-tip': evitar ? 'En expresiones, reemplazos y motivos' : 'En expresiones, significados, ejemplos y etiquetas', 'data-rad-tip-key': 'Ctrl+F',
   });
   const nuevaBtn = h('button', 'rad-iconbutton id-nueva', {
-    type: 'button', 'aria-label': 'Expresión nueva', 'data-rad-tip': 'Expresión nueva', 'data-rad-tip-key': 'Ctrl+N',
+    type: 'button', 'aria-label': evitar ? 'Evitar otra' : 'Expresión nueva', 'data-rad-tip': evitar ? 'Evitar otra' : 'Expresión nueva', 'data-rad-tip-key': 'Ctrl+N',
   }, icono('mas'));
   const sub = h('p', 'id-sub rad-swap');
   const chips = h('div', 'id-chips', { role: 'toolbar', 'aria-label': 'Etiquetas' });
-  const filas = h('div', 'id-filas', { role: 'listbox', 'aria-label': revisar ? 'Borradores' : 'Expresiones' });
+  const filas = h('div', 'id-filas', { role: 'listbox', 'aria-label': revisar ? 'Borradores' : evitar ? 'Expresiones a evitar' : 'Expresiones' });
   const vacio = h('p', 'id-vacio rad-swap');
   const listaScroll = h('div', 'id-lista-scroll rad-scroll', { 'data-rad-line': 'top' }, filas, vacio);
   const hojaLista = h('section', 'id-hoja-lista rad-sheet', {},
     h('header', 'id-cabeza', {},
-      h('div', 'id-cabeza-t', {}, h('h1', 'id-titulo', {}, revisar ? 'Por revisar' : 'Glosario'), sub),
+      h('div', 'id-cabeza-t', {}, h('h1', 'id-titulo', {}, revisar ? 'Por revisar' : evitar ? 'Evitar' : 'Glosario'), sub),
       h('div', 'id-cabeza-acciones', {}, h('label', 'id-buscar', {}, icono('lupa'), buscar), nuevaBtn)),
-    chips,
+    evitar ? null : chips,
     listaScroll);
 
   /* ── La hoja de la ficha ── */
@@ -79,12 +88,19 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
   const mdAviso = h('p', 'id-md-aviso rad-swap');
   const mdCab = h('div', 'id-md-cab');
   const mdRenglones = h('div', 'id-md-renglones');
-  const mdArchivo = h('div', 'id-md-archivo rad-scroll', { 'data-rad-line': 'top' }, mdCab, mdRenglones);
+  const mdCabEvitar = h('div', 'id-md-cab');
+  const mdEvitar = h('div', 'id-md-renglones id-md-evitar');
+  const mdArchivo = h('div', 'id-md-archivo rad-scroll', { 'data-rad-line': 'top' }, mdCab, mdRenglones, mdCabEvitar, mdEvitar);
+  // Para pegarla donde el archivo no llega solo (las preferencias de la app de Claude).
+  const copiarSeccion = evitar ? h('button', 'rad-iconbutton', {
+    type: 'button', 'aria-label': 'Copiar la sección', 'data-rad-tip': 'Copiar la sección, para pegarla en las preferencias de otra app',
+  }, icono('copiar')) : null;
   const hojaMd = h('section', 'id-hoja-md rad-sheet', {},
     h('header', 'id-cabeza', {},
       h('div', 'id-cabeza-t', {},
         h('h1', 'id-titulo', {}, 'Así le llega a Claude'),
-        h('p', 'id-sub', {}, 'glosario.md, regenerado en cada guardado'))),
+        h('p', 'id-sub', {}, 'glosario.md, regenerado en cada guardado')),
+      copiarSeccion),
     h('div', 'id-md-meta', {},
       h('span', '', { 'data-rad-tip': 'Líneas del archivo' }, mdLineas, ' líneas'),
       h('span', '', { 'data-rad-tip': 'El CLAUDE.md global lo importa entero: se paga en cada sesión' }, 'unos ', mdTokens, ' tokens por sesión'),
@@ -96,16 +112,18 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
   wireScroll(mdArchivo);
 
   /* ── Qué se ve ── */
+  const campos = evitar ? CAMPOS_EVITAR : CAMPOS;
   const visibles = () => {
     const q = plegar(S.q);
-    return estado.todas()
+    return propias()
       .filter((e) => (!revisar || !e.confirmada)
         && (!S.tag || e.etiquetas.includes(S.tag))
-        && (!q || plegar([e.expresion, e.significa, e.ejemplo, e.notas, ...e.etiquetas].join(' ')).includes(q)))
+        && (!q || plegar(campos.map((c) => valorDe(e, c.k)).join(' ')).includes(q)))
       .sort((a, b) => (estado.esNueva(a.id) ? -1 : estado.esNueva(b.id) ? 1 : orden(a, b)));
   };
 
   function subtitulo() {
+    if (evitar) return plural(propias().filter((e) => !estado.esNueva(e.id)).length, 'expresión', 'expresiones');
     const n = estado.todas().filter((e) => !estado.esNueva(e.id)).length;
     const p = estado.borradores().filter((e) => !estado.esNueva(e.id)).length;
     // (cortos: comparten el renglón con la búsqueda; el resto lo dicen la
@@ -115,6 +133,7 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
   }
 
   function renderChips() {
+    if (evitar) return;
     const conteo = new Map();
     for (const e of estado.todas()) {
       if (revisar && e.confirmada) continue;
@@ -140,9 +159,10 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     }
   }
 
-  const filaHTML = (e) => `<span class="id-marca" ${e.confirmada ? '' : 'data-borrador'}></span>
+  const filaHTML = (e) => (evitar ? `<span class="id-marca"></span>
+    <span class="id-fila-main"><span class="id-fila-t">${esc(e.expresion) || '<span class="id-fila-vacia">Expresión nueva</span>'}</span><span class="id-fila-s">${e.mejor.trim() ? `Mejor: ${esc(e.mejor)}` : esc(e.notas) || '&nbsp;'}</span></span>` : `<span class="id-marca" ${e.confirmada ? '' : 'data-borrador'}></span>
     <span class="id-fila-main"><span class="id-fila-t">${esc(e.expresion) || '<span class="id-fila-vacia">Expresión nueva</span>'}</span><span class="id-fila-s">${esc(e.significa) || '&nbsp;'}</span></span>
-    <span class="id-fila-tags">${e.etiquetas.slice(0, 1).map((t) => `<span class="id-tag">${esc(t)}</span>`).join('')}</span>`;
+    <span class="id-fila-tags">${e.etiquetas.slice(0, 1).map((t) => `<span class="id-tag">${esc(t)}</span>`).join('')}</span>`);
 
   function pintarFila(n, e) {
     const html = filaHTML(e);
@@ -173,7 +193,8 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     const msg = lista.length ? ''
       : (S.q || S.tag) ? 'Ninguna expresión coincide con el filtro.'
         : revisar ? 'No hay borradores pendientes. Lo que Claude te proponga desde el chat aparece acá.'
-          : 'El glosario está vacío.';
+          : evitar ? 'Todavía no hay ninguna. Sumá las expresiones que no querés leer de Claude ni de los otros agentes.'
+            : 'El glosario está vacío.';
     swapText(vacio, msg);
     swapText(sub, subtitulo());
   }
@@ -191,6 +212,8 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
   function textoMd() {
     const cab = cabecera(estado.info().texto);
     const renglones = estado.todas().filter(llega).sort(orden).map(renglon);
+    const deEvitar = estado.evitadas().filter(llega).sort(orden).map(renglon);
+    if (deEvitar.length) renglones.push('', ...CABEZA_EVITAR, ...deEvitar);
     return { cab, renglones, texto: [...cab, ...renglones, ''].join('\n') };
   }
 
@@ -198,12 +221,26 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     const { cab, renglones, texto } = textoMd();
     const cabHTML = cab.map((l) => `<div class="id-md-l${l ? '' : ' id-md-hueco'}">${cabeceraHTML(l)}</div>`).join('');
     if (mdCab._html !== cabHTML) { mdCab.innerHTML = cabHTML; mdCab._html = cabHTML; }
-    reconcile(mdRenglones, estado.todas().filter(llega).sort(orden), {
+    const deEvitar = estado.evitadas().filter(llega).sort(orden);
+    const pintar = (caja, lista) => reconcile(caja, lista, {
       key: (e) => e.id,
       create: (e) => { const d = h('div', 'id-md-l'); d.innerHTML = renglonHTML(e); d._html = d.innerHTML; return d; },
       update: (n, e) => { const html = renglonHTML(e); if (n._html !== html) { n.innerHTML = html; n._html = html; } },
     });
-    for (const n of mdRenglones.children) n.toggleAttribute('data-elegida', n.dataset.radKey === S.sel && !n.hasAttribute('data-rad-leaving'));
+    pintar(mdRenglones, estado.todas().filter(llega).sort(orden));
+    // La cabeza de la sección va y viene como un renglón más: con la primera y con la última.
+    reconcile(mdCabEvitar, deEvitar.length ? ['cabeza'] : [], {
+      key: (k) => k,
+      create: () => {
+        const d = h('div', '');
+        d.innerHTML = ['', ...CABEZA_EVITAR].map((l) => `<div class="id-md-l${l ? '' : ' id-md-hueco'}">${cabeceraHTML(l)}</div>`).join('');
+        return d;
+      },
+      update: () => {},
+    });
+    pintar(mdEvitar, deEvitar);
+    if (copiarSeccion) copiarSeccion.disabled = !deEvitar.length;
+    for (const n of [...mdRenglones.children, ...mdEvitar.children]) n.toggleAttribute('data-elegida', n.dataset.radKey === S.sel && !n.hasAttribute('data-rad-leaving'));
     swapText(mdLineas, String(cab.length + renglones.length));
     swapText(mdTokens, tokens(texto).toLocaleString('es-AR'));
     const e = estado.una(S.sel);
@@ -213,14 +250,14 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     }
     if (!aviso && e) {
       const clave = plegar(e.expresion);
-      if (estado.todas().some((x) => x.id !== e.id && plegar(x.expresion) === clave)) aviso = `«${limpia(e).expresion}» está dos veces en el glosario.`;
+      if (clave && propias().some((x) => x.id !== e.id && plegar(x.expresion) === clave)) aviso = `«${limpia(e).expresion}» está dos veces${evitar ? '' : ' en el glosario'}.`;
     }
     swapText(mdAviso, aviso);
     if (centrar) centrarMd();
   }
 
   function centrarMd() {
-    const fila = mdRenglones.querySelector('[data-elegida]');
+    const fila = mdArchivo.querySelector('[data-elegida]');
     if (!fila) return;
     const y = fila.getBoundingClientRect().top - mdArchivo.getBoundingClientRect().top + mdArchivo.scrollTop;
     mdArchivo.scrollTo({ top: Math.max(0, y - mdArchivo.clientHeight / 2 + fila.offsetHeight / 2), behavior: suave() });
@@ -234,7 +271,8 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     if (!e) {
       return h('div', 'id-ficha id-ficha-nada', {},
         icono('lapiz'),
-        h('span', '', {}, revisar ? 'Elegí un borrador para confirmarlo o corregirlo.' : 'Elegí una expresión para verla y editarla.'));
+        h('span', '', {}, revisar ? 'Elegí un borrador para confirmarlo o corregirlo.'
+          : evitar && !propias().length ? 'Con el botón de más sumás la primera.' : 'Elegí una expresión para verla y editarla.'));
     }
     const titulo = h('div', 'id-ficha-titulo');
     titulo.textContent = e.expresion;
@@ -242,7 +280,7 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     const mas = h('button', 'rad-iconbutton', { type: 'button', 'aria-label': 'Más acciones', 'data-rad-tip': 'Más acciones' }, icono('puntos'));
     const cuerpo = h('div', 'id-ficha-cuerpo rad-scroll', { 'data-rad-line': 'top' });
 
-    if (!e.confirmada) {
+    if (!evitar && !e.confirmada) {
       const conf = h('button', 'rad-button', { type: 'button', 'data-variant': 'primary' }, icono('tilde'), 'Confirmar');
       const desc = h('button', 'rad-button', { type: 'button', 'data-variant': 'quiet' }, 'Descartar');
       conf.addEventListener('click', () => setConfirmada(e.id, true));
@@ -252,14 +290,16 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
         h('div', 'id-borrador-acciones', {}, conf, desc)));
     }
 
-    const sw = h('input', '', { type: 'checkbox', role: 'switch', 'data-f': 'confirmada' });
-    sw.checked = e.confirmada;
-    sw.addEventListener('change', () => setConfirmada(e.id, sw.checked));
-    cuerpo.append(h('div', 'id-conf', {},
-      h('label', 'rad-switch', {}, sw, h('span', 'rad-switch-track'), 'Confirmada'),
-      h('span', 'id-conf-nota', {}, e.confirmada ? 'Claude la usa tal cual.' : 'Claude la lee con reserva hasta que la confirmes.')));
+    if (!evitar) {
+      const sw = h('input', '', { type: 'checkbox', role: 'switch', 'data-f': 'confirmada' });
+      sw.checked = e.confirmada;
+      sw.addEventListener('change', () => setConfirmada(e.id, sw.checked));
+      cuerpo.append(h('div', 'id-conf', {},
+        h('label', 'rad-switch', {}, sw, h('span', 'rad-switch-track'), 'Confirmada'),
+        h('span', 'id-conf-nota', {}, e.confirmada ? 'Claude la usa tal cual.' : 'Claude la lee con reserva hasta que la confirmes.')));
+    }
 
-    for (const c of CAMPOS) {
+    for (const c of campos) {
       const campo = c.tipo === 'input'
         ? h('input', 'rad-input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'data-k': c.k })
         : h('textarea', 'rad-input id-area', { rows: '1', spellcheck: 'false', 'data-k': c.k });
@@ -295,7 +335,7 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     return nodo;
   }
 
-  const metaDe = (e) => `${e.origen === 'claude' ? 'Borrador de Claude' : 'Tuya'}${estado.esNueva(e.id) ? ' · sin guardar' : ` · ${haceCuanto(e.updatedAt)}`}`;
+  const metaDe = (e) => `${evitar ? 'A evitar' : e.origen === 'claude' ? 'Borrador de Claude' : 'Tuya'}${estado.esNueva(e.id) ? ' · sin guardar' : ` · ${haceCuanto(e.updatedAt)}`}`;
 
   // Cambiar de ficha es un relevo EN ORDEN: la vieja se va del todo y recién
   // ahí entra la nueva. Si se piden varias mientras una se va, entra la última.
@@ -379,7 +419,7 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     S.q = '';
     buscar.value = '';
     S.tag = null;
-    const e = await estado.crear();
+    const e = await estado.crear(evitar ? { clase: 'evitar' } : {});
     S.sel = e.id;
     renderChips();
     renderLista();
@@ -434,7 +474,7 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     if (!e) return;
     const ok = await confirm({
       title: `¿Borrar «${e.expresion || 'la expresión nueva'}»?`,
-      text: 'Se saca del glosario y de glosario.md: Claude deja de leerla.',
+      text: evitar ? 'Sale de la lista y de glosario.md: los agentes pueden volver a usarla.' : 'Se saca del glosario y de glosario.md: Claude deja de leerla.',
       confirmLabel: 'Borrar', cancelLabel: 'Cancelar', danger: true,
     });
     if (!ok) return;
@@ -454,10 +494,12 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     await estado.guardar(id);
     const e = estado.una(id);
     if (!e) return;
-    const copia = await estado.crear({
-      expresion: `${e.expresion} (copia)`, significa: e.significa, ejemplo: e.ejemplo, notas: e.notas,
-      etiquetas: [...e.etiquetas], confirmada: e.confirmada, origen: e.origen,
-    });
+    const copia = await estado.crear(evitar
+      ? { clase: 'evitar', expresion: `${e.expresion} (copia)`, mejor: e.mejor, notas: e.notas }
+      : {
+        expresion: `${e.expresion} (copia)`, significa: e.significa, ejemplo: e.ejemplo, notas: e.notas,
+        etiquetas: [...e.etiquetas], confirmada: e.confirmada, origen: e.origen,
+      });
     S.sel = copia.id;
     renderLista();
     renderFicha();
@@ -473,6 +515,13 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
       .catch(() => toast({ text: 'No se pudo copiar', kind: 'danger' }));
   }
 
+  copiarSeccion?.addEventListener('click', () => {
+    const lista = estado.evitadas().filter(llega).sort(orden).map(renglon);
+    navigator.clipboard.writeText([...CABEZA_EVITAR, ...lista, ''].join('\n'))
+      .then(() => toast({ text: 'Sección copiada' }))
+      .catch(() => toast({ text: 'No se pudo copiar', kind: 'danger' }));
+  });
+
   /* ── Teclado y búsqueda ── */
   buscar.addEventListener('input', () => { S.q = buscar.value; renderLista(); });
   buscar.addEventListener('keydown', (e) => {
@@ -481,7 +530,7 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
   });
   filas.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mover(e.key === 'ArrowDown' ? 1 : -1); }
-    if (e.key === 'Enter') { e.preventDefault(); fichaHost.querySelector('.id-ficha:not([data-yendo]) [data-k="significa"]')?.focus(); }
+    if (e.key === 'Enter') { e.preventDefault(); fichaHost.querySelector(`.id-ficha:not([data-yendo]) [data-k="${evitar ? 'mejor' : 'significa'}"]`)?.focus(); }
   });
   nuevaBtn.addEventListener('click', () => (revisar ? alCambiar({ ir: 'glosario', nueva: true }) : nueva()));
 

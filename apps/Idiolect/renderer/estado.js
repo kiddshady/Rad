@@ -14,7 +14,7 @@
 // el vigía del main. Lo que se está editando no se pisa: una entrada con
 // cambios sin guardar se queda con los de la ficha.
 
-import { limpia, etiquetasDe } from './formato.js';
+import { limpia, etiquetasDe, esEvitar } from './formato.js';
 
 const ESPERA_MS = 500;
 const eventos = new EventTarget();
@@ -34,9 +34,12 @@ const pendientes = new Map();
 // La entrada nueva que todavía no se guardó nunca (no tiene expresión).
 let nueva = null;
 
-export const todas = () => entradas;
+// Las del glosario y las que hay que evitar viven en la misma lista (se guardan
+// y se deshacen igual); cada vista pide las suyas.
+export const todas = () => entradas.filter((e) => !esEvitar(e));
+export const evitadas = () => entradas.filter(esEvitar);
 export const una = (id) => entradas.find((e) => e.id === id) ?? null;
-export const borradores = () => entradas.filter((e) => !e.confirmada);
+export const borradores = () => todas().filter((e) => !e.confirmada);
 export const info = () => glosario;
 export const esNueva = (id) => nueva === id;
 
@@ -105,7 +108,7 @@ export function guardar(id) {
     // hay cambios nuevos.
     if (!p.sucias) {
       const local = una(id);
-      if (local) Object.assign(local, { createdAt: r.entrada.createdAt, updatedAt: r.entrada.updatedAt, origen: r.entrada.origen });
+      if (local) Object.assign(local, { createdAt: r.entrada.createdAt, updatedAt: r.entrada.updatedAt, ...(r.entrada.origen && { origen: r.entrada.origen }) });
     }
     p.viajando--;
     emitir('guardado', { id });
@@ -138,10 +141,10 @@ export function confirmar(id, si) {
 /** Una entrada nueva, vacía. No se guarda hasta que tenga expresión. */
 export async function crear(base = {}) {
   descartarNueva();
-  const id = await window.rad.invoke('entradas:nuevo-id');
+  const id = await window.rad.invoke('entradas:nuevo-id', base.clase);
   const e = {
-    id, expresion: '', significa: '', ejemplo: '', notas: '', etiquetas: [],
-    confirmada: true, origen: 'fran', createdAt: Date.now(), updatedAt: Date.now(),
+    id, expresion: '', notas: '', createdAt: Date.now(), updatedAt: Date.now(),
+    ...(esEvitar(base) ? { mejor: '' } : { significa: '', ejemplo: '', etiquetas: [], confirmada: true, origen: 'fran' }),
     ...base,
   };
   entradas.unshift(e);
@@ -178,7 +181,7 @@ export async function borrar(id) {
   if (p) { clearTimeout(p.timer); p.sucias = false; await p.cola; }
   if (nueva === id) nueva = null;
   else {
-    const r = await window.rad.invoke('entradas:borrar', id).catch((err) => { throw new Error(limpio(err)); });
+    const r = await window.rad.invoke('entradas:borrar', { id, clase: copia.clase }).catch((err) => { throw new Error(limpio(err)); });
     glosario = r.glosario;
   }
   pendientes.delete(id);
