@@ -329,6 +329,10 @@ const correr = async (p, { abortAfter, con = responder, key = KEY, sesion = null
 // 3. Cada modelo de la lista lleva su esfuerzo, y el inicial está en la lista.
 {
   check(MODELOS.some((m) => m.id === MODELO_INICIAL), 'modelos: el inicial no está en la lista');
+  // (25/12/2026: faltaban los 5.6. Los 5.5 siguen: hay agentes que los usan)
+  for (const id of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5']) {
+    check(MODELOS.some((m) => m.id === id), `modelos: falta ${id} en la lista`);
+  }
   mode = 'ok';
   for (const m of MODELOS) {
     await correr(pedido(m.id));

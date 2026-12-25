@@ -1,5 +1,13 @@
 # Changelog
 
+## BlackCode 1.62.3 (2026-12-25): los modelos 5.6 de Anthropic
+
+- **Claude Opus 5.6 y Claude Sonnet 5.6** en la lista de modelos. Faltaban porque
+  la de Anthropic está escrita a mano (`main/anthropic.cjs`) y había quedado en los
+  5.5; Fran lo notó al volver a usar a Zac con su crédito de la API.
+- Los 5.5 quedan al final de la lista: un agente que ya los usa no cambia solo.
+- Un agente nuevo de Anthropic arranca con Opus 5.6.
+
 ## Idiolect 0.9.0 y BlackCode 1.62.2 (2026-12-24): las que le gusta que usen con él
 
 - **«Me gusta que la usen conmigo»** en la ficha, apagado de fábrica. El glosario

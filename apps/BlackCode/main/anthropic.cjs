@@ -5,9 +5,9 @@
 // Lo que hay que saber de estos modelos (está en la skill claude-api, no es
 // de memoria):
 //   - el pensamiento está siempre prendido y no lleva presupuesto: lo único
-//     que se regula es el esfuerzo (output_config.effort). El de Opus 5.5 y
-//     Haiku 5.5 viene en medium y el de los demás en high, así que se manda
-//     siempre explícito;
+//     que se regula es el esfuerzo (output_config.effort). De fábrica viene
+//     en medium o en high según el modelo, así que se manda siempre
+//     explícito;
 //   - no se mandan temperature / top_p / top_k (400);
 //   - un pedido puede terminar en stop_reason "refusal" (HTTP 200): se mira
 //     antes de dar el texto por bueno. Con `fallbacks: "default"` la API
@@ -22,14 +22,18 @@
 
 const Anthropic = require('@anthropic-ai/sdk');
 
-// Los modelos vigentes (noviembre de 2026). `respaldo`: si acepta fallbacks.
+// Los modelos vigentes (diciembre de 2026). `respaldo`: si acepta fallbacks.
+// Esta lista está escrita a mano: un modelo nuevo de Anthropic no aparece solo.
+// Los 5.5 quedan al final: un agente que ya los usa los tiene que encontrar.
 const MODELOS = [
-  { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5', nota: 'the most capable of the Opus line', esfuerzo: 'medium', respaldo: true },
-  { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5', nota: 'fast and cheaper', esfuerzo: 'medium', respaldo: true },
+  { id: 'claude-opus-5-6', nombre: 'Claude Opus 5.6', nota: 'the most capable of the Opus line', esfuerzo: 'medium', respaldo: true },
+  { id: 'claude-sonnet-5-6', nombre: 'Claude Sonnet 5.6', nota: 'fast and cheaper', esfuerzo: 'medium', respaldo: true },
   { id: 'claude-haiku-5-5', nombre: 'Claude Haiku 5.5', nota: 'the fastest and the cheapest', esfuerzo: 'medium', respaldo: false },
   { id: 'claude-fable-5-2', nombre: 'Claude Fable 5.2', nota: 'the most capable, and the most expensive', esfuerzo: 'high', respaldo: true },
+  { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5', nota: 'the previous Opus', esfuerzo: 'medium', respaldo: true },
+  { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5', nota: 'the previous Sonnet', esfuerzo: 'medium', respaldo: true },
 ];
-const MODELO_INICIAL = 'claude-opus-5-5';
+const MODELO_INICIAL = 'claude-opus-5-6';
 
 // En streaming no hay apuro por el timeout HTTP: se le da lugar al modelo.
 const MAX_TOKENS = 64000;
