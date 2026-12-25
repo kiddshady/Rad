@@ -1,5 +1,19 @@
 # Changelog
 
+## BlackCode 1.63.0 (2026-12-25): los modelos de Anthropic llegan solos
+
+- **La lista de Anthropic se le pide a la API**, como las de Venice, OpenRouter y
+  Ollama (idea de la 1.62.3, con el OK de Fran). Un modelo nuevo aparece solo, con
+  el respaldo y el largo máximo que la API declara para él. No gasta créditos.
+- Entran los vigentes que aceptan `effort`, que va en todos los pedidos: primero el
+  más nuevo de cada línea y después los anteriores. Un agente nuevo arranca con el
+  Opus más nuevo. Sin llave o sin conexión queda la lista de reserva.
+- **Las cuatro listas se repasan cada hora** y se piden si pasaron seis. Solo se
+  pedían al arrancar, y la app vive en la bandeja: podían quedar viejas por días.
+- Si la lista vino igual no se avisa a la interfaz: rearmaba los selects de
+  Settings, y con el repaso uno abierto se habría cerrado solo.
+- A un modelo que no está en ninguna lista ya no se le pide respaldo a ciegas.
+
 ## BlackCode 1.62.3 (2026-12-25): los modelos 5.6 de Anthropic
 
 - **Claude Opus 5.6 y Claude Sonnet 5.6** en la lista de modelos. Faltaban porque

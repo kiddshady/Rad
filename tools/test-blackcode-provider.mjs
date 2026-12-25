@@ -169,6 +169,20 @@ async function ollama(req, res, json) {
 
 // GET /v1/models: el pedido gratis con el que se comprueba una llave.
 const SIN_WORKSPACE = 'This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header with the ID of the workspace to use. Add the header, or use an API key that is scoped to a workspace.';
+// La lista como la da la API: del más nuevo al más viejo, con las líneas
+// mezcladas. Los tres primeros no existen: son «los que salgan mañana».
+const conEsfuerzo = (si) => ({ effort: { supported: si, low: { supported: si }, medium: { supported: si }, high: { supported: si }, max: { supported: si }, xhigh: null } });
+const deLista = (id, line, extra = {}) => ({ id, type: 'model', display_name: id.replace('claude-', 'Claude '), line, lifecycle: 'active', created_at: '1970-01-01T00:00:00Z', max_tokens: 128000, max_input_tokens: 1000000, capabilities: conEsfuerzo(true), allowed_fallback_models: ['claude-opus-4-8'], ...extra });
+const LISTA_ANTHROPIC = [
+  deLista('claude-fable-9', 'fable'),
+  deLista('claude-nuevalinea-1', null, { allowed_fallback_models: [], max_tokens: 32000 }),
+  deLista('claude-opus-9', 'opus'),
+  deLista('claude-sonnet-5-6', 'sonnet'),
+  deLista('claude-opus-5-6', 'opus'),
+  deLista('claude-haiku-5-5', 'haiku', { allowed_fallback_models: [] }),
+  deLista('claude-opus-de-salida', 'opus', { lifecycle: 'deprecated' }),
+  deLista('claude-haiku-sin-esfuerzo', 'haiku', { capabilities: conEsfuerzo(false) }),
+];
 function modelosDeAnthropic(res) {
   const fallos = {
     401: ['authentication_error', 'invalid x-api-key'],
@@ -180,6 +194,11 @@ function modelosDeAnthropic(res) {
   if (fallo) {
     res.writeHead(Number(mode), { 'content-type': 'application/json' });
     res.end(JSON.stringify({ type: 'error', error: { type: fallo[0], message: fallo[1] } }));
+    return;
+  }
+  if (mode === 'lista') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ data: LISTA_ANTHROPIC, has_more: false, first_id: LISTA_ANTHROPIC[0].id, last_id: LISTA_ANTHROPIC.at(-1).id }));
     return;
   }
   res.writeHead(200, { 'content-type': 'application/json' });
@@ -258,7 +277,7 @@ process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${server.address().port}`;
 process.env.VENICE_BASE_URL = `http://127.0.0.1:${server.address().port}`;
 delete process.env.ANTHROPIC_API_KEY;
 delete process.env.ANTHROPIC_AUTH_TOKEN;
-const { responder, comprobar, MODELOS, MODELO_INICIAL } = require(path.join(ROOT, 'apps', 'BlackCode', 'main', 'anthropic.cjs'));
+const { responder, comprobar, modelos, recordar, MODELOS, MODELO_INICIAL } = require(path.join(ROOT, 'apps', 'BlackCode', 'main', 'anthropic.cjs'));
 const deVenice = require(path.join(ROOT, 'apps', 'BlackCode', 'main', 'venice.cjs'));
 const KEY_VENICE = 'venice-prueba-del-proveedor-no-es-una-llave';
 process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${server.address().port}/or`;
@@ -338,6 +357,38 @@ const correr = async (p, { abortAfter, con = responder, key = KEY, sesion = null
     await correr(pedido(m.id));
     check(seen.at(-1).body.output_config?.effort === m.esfuerzo, `modelos: ${m.id} viajó con esfuerzo ${seen.at(-1).body.output_config?.effort}, no ${m.esfuerzo}`);
   }
+}
+
+// 3b. La lista de la API (1.63.0): un modelo que la app no conoce aparece solo,
+//     y su pedido se arma con lo que la API dice de él.
+{
+  // antes de la lista, un modelo desconocido no pide un respaldo que quizás no tiene
+  mode = 'ok';
+  await correr(pedido('claude-nuevalinea-1'));
+  check(!('fallbacks' in seen.at(-1).body), 'lista: un modelo desconocido pidió respaldo a ciegas');
+
+  mode = 'lista';
+  const r = await modelos({ key: KEY, signal: AbortSignal.timeout(5000) });
+  const req = seen.at(-1);
+  check(req.url.startsWith('/v1/models') && String(req.headers['anthropic-beta']).includes('server-side-fallback'), `lista: pidió ${req.url} con beta ${req.headers['anthropic-beta']}`);
+  const ids = r.lista.map((m) => m.id).join();
+  check(ids === 'claude-opus-9,claude-sonnet-5-6,claude-haiku-5-5,claude-fable-9,claude-nuevalinea-1,claude-opus-5-6', `lista: quedó ${ids}`);
+  check(r.inicial === 'claude-opus-9', `lista: el inicial es ${r.inicial}, no el Opus más nuevo`);
+  const de = (id) => r.lista.find((m) => m.id === id);
+  check(de('claude-opus-9')?.nota === 'the most capable of the Opus line' && de('claude-opus-5-6')?.nota === 'an earlier Opus', `lista: las notas de los Opus son «${de('claude-opus-9')?.nota}» y «${de('claude-opus-5-6')?.nota}»`);
+
+  recordar(r.lista);
+  mode = 'ok';
+  await correr(pedido('claude-fable-9'));
+  const f = seen.at(-1).body;
+  check(f.output_config?.effort === 'high' && f.fallbacks === 'default' && f.max_tokens === 64000, `lista: fable-9 viajó con ${JSON.stringify([f.output_config, f.fallbacks, f.max_tokens])}`);
+  await correr(pedido('claude-nuevalinea-1'));
+  const n = seen.at(-1).body;
+  check(n.output_config?.effort === 'medium' && !('fallbacks' in n) && n.max_tokens === 32000, `lista: nuevalinea-1 viajó con ${JSON.stringify([n.output_config, n.fallbacks, n.max_tokens])}`);
+
+  mode = '401';
+  const e = await modelos({ key: KEY, signal: AbortSignal.timeout(5000) }).then(() => null, (err) => err);
+  check(e && !String(e.message).includes(KEY), 'lista: una llave rechazada no dio error, o el error trae la llave');
 }
 
 // 4. Frenar a mitad de camino: termina como «frenado», con lo que había

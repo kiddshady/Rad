@@ -76,6 +76,12 @@ const DOC_OPENROUTER = '_openrouter_modelos';
 const FORMATO_OPENROUTER = 2;
 const DOC_OLLAMA = '_ollama_modelos';
 const FORMATO_OLLAMA = 1;
+// La de Anthropic. Mientras no llegó, vale la de reserva (anthropic.MODELOS).
+const DOC_ANTHROPIC = '_anthropic_modelos';
+const FORMATO_ANTHROPIC = 1;
+// Cada cuánto se mira si alguna lista venció. La app vive en la bandeja: solo
+// con el pedido del arranque, un modelo nuevo tardaba días en aparecer.
+const REPASO_MS = 60 * 60 * 1000;
 
 // Donde se guarda la carpeta de trabajo de las tools, para el arranque siguiente.
 const DOC_TOOLS = '_tools';
@@ -967,6 +973,10 @@ function wire(rad, { llave, enlace = null }) {
   // ---------- Los modelos ----------
   const guardado = (doc, deMentira) => (llave.SIMULADO ? deMentira : rad.store.read(doc) ?? { lista: [], inicial: '' });
   const proveedores = () => {
+    const deLaApi = guardado(DOC_ANTHROPIC, null);
+    const a = deLaApi?.lista?.length && deLaApi.formato === FORMATO_ANTHROPIC ? deLaApi : { lista: anthropic.MODELOS, inicial: anthropic.MODELO_INICIAL };
+    // (el proveedor necesita saber con qué esfuerzo va cada uno y si tiene respaldo)
+    anthropic.recordar(a.lista);
     const v = guardado(DOC_VENICE, simulado.VENICE);
     const o = guardado(DOC_OPENROUTER, simulado.OPENROUTER);
     // (el proveedor necesita saber cuánto puede escribir cada modelo: ver openrouter.cjs)
@@ -976,7 +986,7 @@ function wire(rad, { llave, enlace = null }) {
     ollama.recordar(ol.lista);
     return {
       proveedores: [
-        { id: 'anthropic', nombre: NOMBRES.anthropic, modelos: anthropic.MODELOS, inicial: anthropic.MODELO_INICIAL },
+        { id: 'anthropic', nombre: NOMBRES.anthropic, modelos: a.lista, inicial: a.inicial },
         { id: 'venice', nombre: NOMBRES.venice, modelos: v.lista ?? [], inicial: v.inicial ?? '' },
         // (con buscador en la interfaz: son cientos)
         { id: 'openrouter', nombre: NOMBRES.openrouter, modelos: o.lista ?? [], inicial: o.inicial ?? '', buscador: true },
@@ -990,6 +1000,7 @@ function wire(rad, { llave, enlace = null }) {
   // nadie por las dudas. (Las de OpenRouter y Ollama no piden la llave, pero
   // tampoco se traen sin ella.)
   const LISTAS = {
+    anthropic: { doc: DOC_ANTHROPIC, formato: FORMATO_ANTHROPIC, traer: (key, signal) => anthropic.modelos({ key, signal }) },
     venice: { doc: DOC_VENICE, formato: FORMATO_VENICE, traer: (key, signal) => venice.modelos({ key, signal }) },
     openrouter: { doc: DOC_OPENROUTER, formato: FORMATO_OPENROUTER, traer: (_key, signal) => openrouter.modelos({ signal }) },
     ollama: { doc: DOC_OLLAMA, formato: FORMATO_OLLAMA, traer: (_key, signal) => ollama.modelos({ signal }) },
@@ -1007,7 +1018,10 @@ function wire(rad, { llave, enlace = null }) {
       const nuevo = await l.traer(key, AbortSignal.timeout(ESPERA_MODELOS_MS));
       if (nuevo.lista.length) {
         await rad.store.write(l.doc, { ...nuevo, formato: l.formato, cuando: Date.now() });
-        rad.send('chat:modelos', proveedores());
+        // (si vino igual no se avisa: Settings rearma sus selects con cada aviso,
+        // y uno que esté abierto se cerraría solo)
+        const igual = viejo?.formato === l.formato && JSON.stringify([viejo.lista, viejo.inicial]) === JSON.stringify([nuevo.lista, nuevo.inicial]);
+        if (!igual) rad.send('chat:modelos', proveedores());
       }
     } catch (err) {
       console.warn(`[blackcode] no se pudo traer la lista de modelos de ${NOMBRES[id]}: ${err.message}`);
@@ -1016,9 +1030,12 @@ function wire(rad, { llave, enlace = null }) {
     }
   }
 
+  const repasarListas = () => { for (const id of Object.keys(LISTAS)) traerLista(id); };
+  setInterval(repasarListas, REPASO_MS).unref();
+
   rad.handle('chat:modelos', () => {
     // en segundo plano: el arranque no espera a la red
-    for (const id of Object.keys(LISTAS)) traerLista(id);
+    repasarListas();
     return proveedores();
   });
 
@@ -1431,7 +1448,7 @@ function wire(rad, { llave, enlace = null }) {
   });
 
   return {
-    // Cambió una llave: si es la de Venice o la de OpenRouter, su lista de modelos se pide ya; si
+    // Cambió una llave: si es la de un proveedor de modelos, su lista se pide ya; si
     // es la de ElevenLabs o la de Fish Audio, las voces de esa cuenta.
     alCambiarLlave: (proveedor) => {
       if (LISTAS[proveedor]) traerLista(proveedor, { forzar: true });

@@ -22,21 +22,84 @@
 
 const Anthropic = require('@anthropic-ai/sdk');
 
-// Los modelos vigentes (diciembre de 2026). `respaldo`: si acepta fallbacks.
-// Esta lista está escrita a mano: un modelo nuevo de Anthropic no aparece solo.
-// Los 5.5 quedan al final: un agente que ya los usa los tiene que encontrar.
+// La lista de reserva (diciembre de 2026): la que se ve sin llave, sin conexión
+// o antes de que llegue la de Anthropic. La de verdad se le pide a la API
+// (`modelos`, más abajo): hasta la 1.62.3 solo existía esta, y los 5.6 no
+// aparecían. `respaldo`: si acepta fallbacks.
 const MODELOS = [
   { id: 'claude-opus-5-6', nombre: 'Claude Opus 5.6', nota: 'the most capable of the Opus line', esfuerzo: 'medium', respaldo: true },
   { id: 'claude-sonnet-5-6', nombre: 'Claude Sonnet 5.6', nota: 'fast and cheaper', esfuerzo: 'medium', respaldo: true },
   { id: 'claude-haiku-5-5', nombre: 'Claude Haiku 5.5', nota: 'the fastest and the cheapest', esfuerzo: 'medium', respaldo: false },
   { id: 'claude-fable-5-2', nombre: 'Claude Fable 5.2', nota: 'the most capable, and the most expensive', esfuerzo: 'high', respaldo: true },
-  { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5', nota: 'the previous Opus', esfuerzo: 'medium', respaldo: true },
-  { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5', nota: 'the previous Sonnet', esfuerzo: 'medium', respaldo: true },
+  { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5', nota: 'an earlier Opus', esfuerzo: 'medium', respaldo: true },
+  { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5', nota: 'an earlier Sonnet', esfuerzo: 'medium', respaldo: true },
 ];
 const MODELO_INICIAL = 'claude-opus-5-6';
 
 // En streaming no hay apuro por el timeout HTTP: se le da lugar al modelo.
 const MAX_TOKENS = 64000;
+
+// Con qué se arma el pedido de cada modelo: id → { esfuerzo, respaldo, salida }.
+// Arranca con la lista de reserva y se completa con la de la API (`recordar`).
+const INFO = new Map(MODELOS.map((m) => [m.id, m]));
+/** Anota cómo se le pide a cada modelo de una lista (la guardada o la recién traída). */
+function recordar(lista) {
+  for (const m of Array.isArray(lista) ? lista : []) if (m?.id) INFO.set(m.id, m);
+}
+
+// Lo que se dice del más nuevo de cada línea, y en qué orden van. Los demás de
+// la línea son «an earlier …». Una línea que no está acá aparece igual, sin nota.
+const NOTAS = {
+  opus: 'the most capable of the Opus line',
+  sonnet: 'fast and cheaper',
+  haiku: 'the fastest and the cheapest',
+  fable: 'the most capable, and the most expensive',
+};
+const LINEAS = Object.keys(NOTAS);
+// Fable y Mythos rinden desde high; los demás, desde medium (skill claude-api).
+const esfuerzoDe = (linea) => (['fable', 'mythos'].includes(linea) ? 'high' : 'medium');
+const BETA_RESPALDO = 'server-side-fallback-2026-07-01';
+
+/**
+ * Los modelos que Anthropic ofrece ahora con esta llave: { lista, inicial }.
+ * El pedido no gasta nada. La API los da del más nuevo al más viejo, y ese
+ * orden es el que vale (`created_at` puede venir en cero). La línea sale de
+ * `line`, nunca del id: así lo pide la documentación.
+ *
+ * Entran los vigentes (`active`) que aceptan `effort`, que va en todos los
+ * pedidos: a uno que no lo acepta (Haiku 4.5), la API lo rechazaría. Primero
+ * el más nuevo de cada línea, después los anteriores.
+ */
+async function modelos({ key, signal } = {}) {
+  const client = new Anthropic({ apiKey: key, maxRetries: 1 });
+  const vigentes = [];
+  // (el beta es para que diga a qué modelos puede pasar cada uno si se niega)
+  for await (const m of client.beta.models.list({ limit: 100, betas: [BETA_RESPALDO] }, { signal })) {
+    if (!m?.id || (m.lifecycle && m.lifecycle !== 'active')) continue;
+    if (m.capabilities?.effort && !(m.capabilities.effort.supported && m.capabilities.effort[esfuerzoDe(m.line)]?.supported)) continue;
+    vigentes.push(m);
+  }
+  const vistas = new Set();
+  const nuevos = [];
+  const anteriores = [];
+  for (const m of vigentes) {
+    const nuevo = !m.line || !vistas.has(m.line);
+    if (m.line) vistas.add(m.line);
+    const Linea = m.line ? m.line[0].toUpperCase() + m.line.slice(1) : '';
+    (nuevo ? nuevos : anteriores).push({
+      id: m.id,
+      nombre: m.display_name || m.id,
+      nota: nuevo ? NOTAS[m.line] ?? '' : `an earlier ${Linea}`,
+      linea: m.line ?? '',
+      esfuerzo: esfuerzoDe(m.line),
+      respaldo: Array.isArray(m.allowed_fallback_models) ? m.allowed_fallback_models.length > 0 : INFO.get(m.id)?.respaldo === true,
+      ...(m.max_tokens > 0 ? { salida: m.max_tokens } : {}),
+    });
+  }
+  const puesto = (m) => (LINEAS.includes(m.linea) ? LINEAS.indexOf(m.linea) : LINEAS.length);
+  const lista = [...nuevos.sort((a, b) => puesto(a) - puesto(b)), ...anteriores];
+  return { lista, inicial: (lista.find((m) => m.linea === 'opus') ?? lista[0])?.id ?? '' };
+}
 
 // Un turno de una LLAMADA de voz (main/telefono.cjs) es de los que tienen apuro:
 // cada segundo antes de la primera palabra es silencio en el teléfono (Fran lo
@@ -211,7 +274,7 @@ function marcarCache(convo) {
  * ya enviado invalida el pensamiento que el modelo dejó atrás.
  */
 async function responder({ modelo, instrucciones, mensajes }, { key, signal, onTexto, onPensando, onVida = null, sesion = null }) {
-  const info = MODELOS.find((m) => m.id === modelo);
+  const info = INFO.get(modelo);
   const client = new Anthropic({ apiKey: key });
   const conTools = Boolean(sesion?.activa);
   const convo = fusionarUsersSeguidos(mensajes.map((m) => ({ role: m.rol, content: m.texto, images: m.imagenes })));
@@ -224,7 +287,7 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
   if (enLlamada) agregarAlUltimoUser(convo, RECORDATORIO_LLAMADA);
   const base = {
     model: modelo,
-    max_tokens: MAX_TOKENS,
+    max_tokens: Math.min(MAX_TOKENS, info?.salida ?? MAX_TOKENS),
     output_config: { effort: enLlamada ? ESFUERZO_LLAMADA : (info?.esfuerzo ?? 'medium') },
     // Cada turno reenvía el chat entero: con esto lo ya enviado se cobra a
     // un décimo cuando el turno siguiente llega dentro de los cinco minutos.
@@ -261,9 +324,11 @@ async function responder({ modelo, instrucciones, mensajes }, { key, signal, onT
       }
     }
 
-    const stream = info?.respaldo === false
-      ? client.messages.stream(params, { signal })
-      : client.beta.messages.stream({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal });
+    // (de un modelo que no está en ninguna lista no se sabe si tiene respaldo:
+    // pedirlo sin que lo tenga puede rebotar el turno, así que no se pide)
+    const stream = info?.respaldo
+      ? client.beta.messages.stream({ ...params, betas: [BETA_RESPALDO], fallbacks: 'default' }, { signal })
+      : client.messages.stream(params, { signal });
 
     let message;
     let salio = false; // ¿esta ronda ya mostró algo?
@@ -346,4 +411,4 @@ function bloqueDeImagen(dataUrl) {
 }
 
 // (RECORDATORIO_LLAMADA: lo usa también venice.cjs, para que los dos digan lo mismo)
-module.exports = { responder, comprobar, MODELOS, MODELO_INICIAL, RECORDATORIO_LLAMADA };
+module.exports = { responder, comprobar, modelos, recordar, MODELOS, MODELO_INICIAL, RECORDATORIO_LLAMADA };

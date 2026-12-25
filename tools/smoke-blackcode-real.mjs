@@ -107,6 +107,11 @@ const MODELOS_VENICE = {
     { id: 'mock-sin-tools', type: 'text', model_spec: { name: 'Mock Without Tools', privacy: 'private', availableContextTokens: 32000, capabilities: { supportsFunctionCalling: false }, traits: [] } },
   ],
 };
+// (un Opus que no existe: tiene que aparecer solo, sin que la app lo conozca)
+const MODELOS_ANTHROPIC = {
+  data: [{ id: 'claude-opus-del-humo', type: 'model', display_name: 'Claude Opus del humo', line: 'opus', lifecycle: 'active', created_at: '2026-12-25T00:00:00Z', max_tokens: 128000, max_input_tokens: 1000000, capabilities: null, allowed_fallback_models: ['claude-opus-5-6'] }],
+  has_more: false, first_id: 'claude-opus-del-humo', last_id: 'claude-opus-del-humo',
+};
 const server = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (d) => { raw += d; });
@@ -114,7 +119,7 @@ const server = http.createServer((req, res) => {
     const url = req.url ?? '';
     const json = (obj) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
     if (req.method === 'GET' && url.startsWith('/venice/models')) return json(MODELOS_VENICE);
-    if (req.method === 'GET' && url.startsWith('/v1/models')) return json({ data: [], has_more: false, first_id: null, last_id: null });
+    if (req.method === 'GET' && url.startsWith('/v1/models')) return json(MODELOS_ANTHROPIC);
     const body = raw ? JSON.parse(raw) : null;
     const api = url.startsWith('/venice/') ? 'venice' : 'anthropic';
     const titulo = esDeTitulo(api, body);
@@ -141,6 +146,10 @@ await llave.guardar('venice', 'venice-humo-real-no-es-una-llave-1111');
 // la lista de modelos de Venice llega sola después de guardar su llave
 for (let i = 0; i < 100 && !datos.modelosDe('venice').some((m) => m.id === 'mock-con-tools'); i++) await sleep(100);
 if (!datos.modelosDe('venice').some((m) => m.id === 'mock-con-tools')) failures.push('la lista de modelos de Venice no llegó: ' + JSON.stringify(datos.modelosDe('venice').map((m) => m.id)));
+
+// y la de Anthropic también (1.63.0): hasta que llega, vale la de reserva
+for (let i = 0; i < 100 && datos.modeloInicial('anthropic') !== 'claude-opus-del-humo'; i++) await sleep(100);
+if (datos.modelosDe('anthropic').map((m) => m.id).join() !== 'claude-opus-del-humo' || datos.modeloInicial('anthropic') !== 'claude-opus-del-humo') failures.push('la lista de modelos de Anthropic no llegó: ' + JSON.stringify(datos.modelosDe('anthropic').map((m) => m.id)));
 
 const todas = datos.gruposTools().flatMap((g) => g.tools);
 datos.ponerModoTools('auto');
@@ -224,6 +233,7 @@ for (const api of ['anthropic', 'venice']) {
   const pedidos = vistos.filter((v) => v.api === api && !v.titulo).map((v) => v.body);
   if (pedidos.length !== 2) { failures.push(`${api}: llegaron ${pedidos.length} pedidos al servidor, se esperaban 2 (la llamada y su resultado)`); continue; }
   const [p1, p2] = pedidos;
+  if (api === 'anthropic' && p1.model !== 'claude-opus-del-humo') failures.push(`anthropic: el pedido fue a ${p1.model}, no al modelo que trajo la lista`);
   const nombres = (p1.tools ?? []).map((t) => t.name ?? t.function?.name);
   // un modelo de Venice que no declara visión no recibe screen_capture ni fs_view
   // …y sin otra PC conectada, ask_agent no viaja (main/enlace.cjs)
