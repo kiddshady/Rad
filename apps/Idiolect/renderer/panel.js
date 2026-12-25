@@ -10,7 +10,7 @@
 import * as estado from './estado.js';
 import { ICONOS } from './iconos.js';
 import {
-  limpia, plegar, renglon, renglonHTML, cabecera, cabeceraHTML, llega, orden, tokens,
+  limpia, plegar, renglon, renglonHTML, cabecera, cabeceraHTML, claseCabecera, llega, orden, tokens,
   haceCuanto, plural, esc, CABEZA_EVITAR,
 } from './formato.js';
 import { reconcile } from '/@core/list.js';
@@ -45,6 +45,7 @@ const CAMPOS_EVITAR = [
   { k: 'mejor', label: 'Mejor', tipo: 'area', hint: 'Qué poner en su lugar. Si no hace falta nada, dejalo vacío.' },
   { k: 'notas', label: 'Por qué', tipo: 'area', hint: 'Qué te molesta: ayuda a que tampoco usen las parecidas.' },
 ];
+const notaGusta = (si) => (si ? 'Los agentes la usan al hablarte, sin repetirla en cada mensaje.' : 'Los agentes la entienden, pero no la usan.');
 const valorDe = (e, k) => (k === 'etiquetas' ? e.etiquetas.join(', ') : e[k] ?? '');
 
 /**
@@ -219,8 +220,19 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
 
   function renderMd({ centrar = false } = {}) {
     const { cab, renglones, texto } = textoMd();
-    const cabHTML = cab.map((l) => `<div class="id-md-l${l ? '' : ' id-md-hueco'}">${cabeceraHTML(l)}</div>`).join('');
-    if (mdCab._html !== cabHTML) { mdCab.innerHTML = cabHTML; mdCab._html = cabHTML; }
+    // Cada renglón de la cabecera sigue siendo el mismo por cómo empieza: el de
+    // las que le gustan va y viene, y el que cambia se releva en su lugar.
+    let huecos = 0;
+    reconcile(mdCab, cab.map((l) => ({ l, k: l ? l.slice(0, 20) : `hueco-${++huecos}` })), {
+      key: (x) => x.k,
+      create: ({ l }) => {
+        if (!l) return h('div', 'id-md-l id-md-hueco');
+        const d = h('div', `id-md-l id-md-cab-l rad-swap ${claseCabecera(l)}`);
+        swapText(d, l);
+        return d;
+      },
+      update: (n, { l }) => { if (l) swapText(n, l); },
+    });
     const deEvitar = estado.evitadas().filter(llega).sort(orden);
     const pintar = (caja, lista) => reconcile(caja, lista, {
       key: (e) => e.id,
@@ -297,6 +309,14 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
       cuerpo.append(h('div', 'id-conf', {},
         h('label', 'rad-switch', {}, sw, h('span', 'rad-switch-track'), 'Confirmada'),
         h('span', 'id-conf-nota', {}, e.confirmada ? 'Claude la usa tal cual.' : 'Claude la lee con reserva hasta que la confirmes.')));
+
+      const gu = h('input', '', { type: 'checkbox', role: 'switch', 'data-f': 'gusta' });
+      gu.checked = e.gusta === true;
+      const nota = h('span', 'id-conf-nota rad-swap');
+      swapText(nota, notaGusta(gu.checked));
+      gu.addEventListener('change', () => { swapText(nota, notaGusta(gu.checked)); estado.gustar(e.id, gu.checked); });
+      cuerpo.append(h('div', 'id-conf id-gusta', {},
+        h('label', 'rad-switch', {}, gu, h('span', 'rad-switch-track'), 'Me gusta que la usen conmigo'), nota));
     }
 
     for (const c of campos) {
@@ -381,6 +401,11 @@ export function montarPanel(el, { modo, alCambiar = () => {} }) {
     const sw = n.querySelector('[data-f="confirmada"]');
     // Cambió de borrador a confirmada (o al revés): la ficha cambia de forma.
     if (sw && sw.checked !== e.confirmada) { renderFicha({ misma: true }); return; }
+    const gu = n.querySelector('[data-f="gusta"]');
+    if (gu && gu.checked !== (e.gusta === true)) {
+      gu.checked = e.gusta === true;
+      swapText(n.querySelector('.id-gusta .id-conf-nota'), notaGusta(gu.checked));
+    }
     for (const campo of n.querySelectorAll('[data-k]')) {
       if (campo === document.activeElement) continue;
       const v = valorDe(e, campo.dataset.k);

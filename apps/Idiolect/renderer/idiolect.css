@@ -211,6 +211,7 @@
 
   .id-conf { display: flex; flex-direction: column; gap: 4px; }
   .id-conf-nota { font-size: var(--rad-text-xs); color: var(--rad-text-3); padding-left: 2px; }
+  .id-conf-nota.rad-swap { display: grid; }
 
   .id-ficha-nada {
     display: grid;
@@ -256,6 +257,7 @@
   }
   .id-md-l[data-elegida] { background-color: var(--rad-accent-soft); box-shadow: inset 2px 0 0 var(--rad-accent); }
   .id-md-hueco { height: 10px; }
+  .id-md-cab-l { display: grid; }
   .id-md-renglones { display: flex; flex-direction: column; }
   .md-b { color: var(--rad-accent-strong); font-weight: 600; }
   .md-v { color: var(--rad-text-1); font-weight: 600; }

@@ -71,6 +71,7 @@ function nuevo(doc = undefined) {
   const b = g.bloque();
   ok('arranca con su título', b.startsWith(`${TITULO}\n`), b.slice(0, 60));
   ok('dice para qué está y que no se imita', /understand them/.test(b) && /do not imitate/.test(b));
+  ok('…salvo lo que el glosario diga que se puede usar', /except for the expressions the glossary itself says you can use/.test(b));
   ok('trae el archivo entero', b.includes('- **holi** — hello, said warmly.') && b.includes('- **meno** — okay, said gently.'));
   ok('sin el comentario HTML', !b.includes('<!--') && !b.includes('do not edit'));
   ok('dos turnos sin cambios dan el mismo bloque (el caché del proveedor)', g.bloque() === b);

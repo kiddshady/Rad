@@ -27,7 +27,7 @@ const path = require('node:path');
 const TOPE = 80000;
 const EXTENSIONES = new Set(['.md', '.markdown', '.txt']);
 const TITULO = '## How the user talks';
-const INTRO = 'The user keeps this glossary of their own expressions, abbreviations and nicknames. It is here so you understand them: do not imitate their way of talking unless they ask.';
+const INTRO = 'The user keeps this glossary of their own expressions, abbreviations and nicknames. It is here so you understand them: do not imitate their way of talking unless they ask, except for the expressions the glossary itself says you can use with them.';
 
 /** Cuántas entradas tiene un glosario: los renglones de lista. */
 const contar = (texto) => (String(texto).match(/^\s*[-*] /gm) ?? []).length;

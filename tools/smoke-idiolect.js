@@ -106,6 +106,47 @@ if (PASADA === 1) {
   if (!enVivo.includes('(Nota del humo)')) fail(`la línea del .md no cambió en vivo: ${enVivo}`);
   if (!(await until(async () => (await leerMd()).includes('(Nota del humo)'), 4000))) fail('la nota no llegó a glosario.md');
 
+  /* 4b. «Me gusta que la usen conmigo»: apagado de fábrica; al prenderlo la
+     expresión sale en el renglón del encabezado, que entra fundiéndose, y al
+     apagarlo se va. La ficha no se rehace. */
+  {
+    const vG = vista('glosario');
+    const LE_GUSTAN = 'Estas sí le gusta que las uses con él';
+    const renglonG = () => alive(vG.querySelectorAll('.id-md-cab > .id-md-l')).find((n) => shown(n).startsWith(LE_GUSTAN));
+    const sw = () => ficha('glosario')?.querySelector('[data-f="gusta"]');
+    const nota = () => shown(ficha('glosario')?.querySelector('.id-gusta .id-conf-nota'));
+    const antesDe = ficha('glosario');
+    if (!sw()) fail('la ficha no tiene «Me gusta que la usen conmigo»');
+    else {
+      if (sw().checked || renglonG()) fail('«Me gusta que la usen conmigo» no arranca apagado');
+      if (!nota().includes('no la usan')) fail(`la nota del apagado dice «${nota()}»`);
+      sw().click();
+      const ops = [];
+      for (const t0 = performance.now(); performance.now() - t0 < 1500;) {
+        const n = renglonG();
+        if (n) ops.push(op(n));
+        await frame();
+      }
+      data.gusta = { cuadros: ops.length, desde: ops[0], hasta: ops.at(-1) };
+      if (!ops.length || ops[0] > 0.5 || ops.at(-1) < 0.99) fail(`el renglón de las que le gustan no entró fundiéndose: ${JSON.stringify(data.gusta)}`);
+      if (!(renglonG() && shown(renglonG()).endsWith(': «joya».'))) fail(`el renglón no nombra a «joya»: ${renglonG() && shown(renglonG())}`);
+      if (!(await leerMd()).includes(`${LE_GUSTAN}, con naturalidad y no en cada mensaje: «joya».`)) fail('la marcada no llegó a glosario.md');
+      if (nota().includes('no la usan')) fail('la nota no cambió al prenderlo');
+      if (ficha('glosario') !== antesDe) fail('prender «Me gusta» rehízo la ficha');
+      const cabPanel = alive(vG.querySelectorAll('.id-md-cab:first-child > .id-md-l')).map(shown).filter(Boolean);
+      const md4 = (await leerMd()).split('\n');
+      const cabMd = md4.slice(0, md4.findIndex((l) => l.startsWith('- **'))).filter(Boolean);
+      if (JSON.stringify(cabPanel) !== JSON.stringify(cabMd)) fail(`la cabecera del panel no es la del archivo:\n${cabPanel.join('\n')}\n---\n${cabMd.join('\n')}`);
+      sw().click();
+      if (!(await until(async () => !(await leerMd()).includes(LE_GUSTAN), 4000))) fail('apagarlo no sacó el renglón de glosario.md');
+      await settle();
+      if (renglonG()) fail('apagarlo no sacó el renglón del panel');
+      sw().click(); // (queda prendida: la segunda pasada la busca)
+      await until(async () => (await leerMd()).includes(LE_GUSTAN), 4000);
+      await settle();
+    }
+  }
+
   /* 5. Una nueva con Ctrl+N: no se guarda hasta tener expresión. */
   const antes = estado.todas().length;
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', ctrlKey: true, bubbles: true }));
@@ -198,7 +239,7 @@ if (PASADA === 1) {
     if (filaDe('glosario', 'sin vueltas') || estado.todas().length !== delGlosario) fail('la expresión a evitar se metió en el Glosario');
     if (!document.querySelector('.rad-statusbar')?.textContent.includes('1 a evitar')) fail('la barra de abajo no cuenta las que hay que evitar');
     // El panel entero (cabecera, glosario y sección) es el archivo.
-    const renglonesPanel = alive(vE.querySelectorAll('.id-md-archivo .id-md-l')).map((n) => n.textContent);
+    const renglonesPanel = alive(vE.querySelectorAll('.id-md-archivo .id-md-l')).map((n) => (n.classList.contains('rad-swap') ? shown(n) : n.textContent));
     const renglonesMd = (await leerMd()).split('\n').slice(0, -1);
     const sinHuecos = (l) => l.filter(Boolean).join('\n');
     if (sinHuecos(renglonesPanel) !== sinHuecos(renglonesMd)) fail(`el panel de Evitar no es el archivo:\n${sinHuecos(renglonesPanel)}\n---\n${sinHuecos(renglonesMd)}`);
@@ -256,6 +297,7 @@ if (PASADA === 2) {
   /* Lo de la primera pasada sobrevivió, y lo que llega de afuera entra solo. */
   if (!estado.todas().some((e) => e.expresion === 'humito')) fail('la nueva de la primera pasada no está');
   if (!estado.todas().some((e) => e.notas === 'Nota del humo')) fail('la nota de la primera pasada no está');
+  if (!estado.todas().some((e) => e.expresion === 'joya' && e.gusta === true)) fail('la que le gusta de la primera pasada no quedó marcada');
   if (!(await until(() => estado.todas().some((e) => e.expresion === 'de afuera'), 15000))) fail('la entrada que escribió el CLI no apareció sola');
   else {
     await settle();

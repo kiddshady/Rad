@@ -736,7 +736,9 @@ parte del system, como la memoria. Está en `main/glosario.cjs`, sin Electron.
   sin el campo cuenta como prendido: `conGlosario` en `renderer/datos.js`).
 - **Lo que se le hace al texto:** se sacan los comentarios HTML y el BOM, y
   va con un título (`## How the user talks`) y una línea que dice que es para
-  entender al usuario, no para imitarlo. Tope de 80.000 caracteres; un archivo
+  entender al usuario, no para imitarlo, salvo con las expresiones que el propio
+  glosario diga que se pueden usar con él (Idiolect las pone en su encabezado,
+  desde la 0.9.0). Tope de 80.000 caracteres; un archivo
   que falta, no se lee o pasa el tope deja el turno sin glosario (no falla) y
   la tarjeta lo dice.
 - **Settings › General, «User glossary».** Elegir (el diálogo del sistema;

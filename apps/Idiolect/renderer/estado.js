@@ -138,13 +138,20 @@ export function confirmar(id, si) {
   return guardar(id);
 }
 
+/** Prende o apaga «Me gusta que la usen conmigo» y guarda en el acto (una
+    nueva sin expresión espera a tenerla, como sus otros campos). */
+export function gustar(id, si) {
+  editar(id, { gusta: si });
+  return guardar(id);
+}
+
 /** Una entrada nueva, vacía. No se guarda hasta que tenga expresión. */
 export async function crear(base = {}) {
   descartarNueva();
   const id = await window.rad.invoke('entradas:nuevo-id', base.clase);
   const e = {
     id, expresion: '', notas: '', createdAt: Date.now(), updatedAt: Date.now(),
-    ...(esEvitar(base) ? { mejor: '' } : { significa: '', ejemplo: '', etiquetas: [], confirmada: true, origen: 'fran' }),
+    ...(esEvitar(base) ? { mejor: '' } : { significa: '', ejemplo: '', etiquetas: [], confirmada: true, gusta: false, origen: 'fran' }),
     ...base,
   };
   entradas.unshift(e);

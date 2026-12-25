@@ -178,6 +178,38 @@ ok('--borrar no la toca', falla('--borrar', 'sin vueltas').includes('No hay ning
 cli('--permitir', 'sin vueltas');
 ok('--permitir la saca, y con ella la sección', leerDos().every((t) => !t.includes(TITULO) && !t.includes('sin vueltas')));
 
+console.log('\n7. Cómo hablarle: la regla y las que le gustan');
+const REGLA = 'Al hablarle podés usar giros rioplatenses naturales';
+const LE_GUSTAN = 'Estas sí le gusta que las uses con él';
+const conGusto = [
+  { expresion: 'tuki', significa: 'Salió bien', confirmada: true, gusta: true },
+  { expresion: 'chi', significa: 'Sí', confirmada: true },
+  { expresion: ' Joya ', significa: 'Está bien', confirmada: true, gusta: true },
+  { expresion: 'dale «ya»', significa: 'Avanzá', confirmada: true, gusta: true },
+  { expresion: 'sin significado', significa: '', confirmada: true, gusta: true },
+];
+ok('apagada de fábrica, y solo la prende un true', g.normalizar({ expresion: 'x' }).gusta === false && g.normalizar({ gusta: 'no' }).gusta === false && g.normalizar({ gusta: true }).gusta === true);
+ok('sin marcadas está la regla, y no el renglón', g.renderizar(casos).includes(REGLA) && !g.renderizar(casos).includes(LE_GUSTAN));
+for (const para of ['claude-code', 'agentes']) {
+  const t = g.renderizar(conGusto, { para });
+  const r = t.split('\n').filter((l) => l.startsWith(LE_GUSTAN));
+  ok(`${para}: las marcadas, juntas en un renglón y sin la que no llega`, r.length === 1 && r[0].endsWith(': dale «ya», «Joya», «tuki».'), JSON.stringify(r));
+  ok(`${para}: va en el encabezado, después de la regla`, t.indexOf(REGLA) > 0 && t.indexOf(REGLA) < t.indexOf(LE_GUSTAN) && t.indexOf(LE_GUSTAN) < t.indexOf('- **'));
+  ok(`${para}: las líneas no llevan marca`, JSON.stringify(t.split('\n').filter((l) => l.startsWith('- **'))) === JSON.stringify(g.renderizar(conGusto.map((e) => ({ ...e, gusta: false }))).split('\n').filter((l) => l.startsWith('- **'))));
+}
+const claves = formato.cabecera(g.renderizar([...conGusto, ...casos], { evitar: aEvitar })).filter(Boolean).map((l) => l.slice(0, 20));
+ok('cada renglón de la cabecera arranca distinto (es su clave en el panel)', new Set(claves).size === claves.length, claves.join(' | '));
+cli('--expresion', 'tuki', '--significa', 'Salió bien.', '--confirmada');
+ok('--gusta sin --confirmada se rechaza', falla('--expresion', 'tuki', '--gusta', 'si').includes('lo decide Fran') && !leerDos()[0].includes(LE_GUSTAN));
+ok('--gusta con otro valor se rechaza', falla('--expresion', 'tuki', '--gusta', 'mucho', '--confirmada').includes('«si» o «no»'));
+ok('--gusta sin --expresion se rechaza', falla('--gusta', 'si', '--confirmada').includes('--expresion'));
+cli('--expresion', 'tuki', '--gusta', 'Sí', '--confirmada');
+ok('--gusta si llega a los dos archivos', leerDos().every((t) => t.includes(`${LE_GUSTAN}, con naturalidad y no en cada mensaje: «tuki».`)));
+cli('--expresion', 'tuki', '--ejemplo', 'tuki, anduvo', '--confirmada');
+ok('actualizar otro campo no la apaga', leerDos()[0].includes(LE_GUSTAN) && cli('--listar').includes('(le gusta que la usen)'));
+cli('--expresion', 'tuki', '--gusta', 'no', '--confirmada');
+ok('--gusta no la saca, y con ella el renglón', leerDos().every((t) => !t.includes(LE_GUSTAN) && t.includes('**tuki**')));
+
 fs.rmSync(DIR, { recursive: true, force: true });
 console.log(`\n═══ ${pass} ok · ${fail} fallas ═══`);
 process.exit(fail ? 1 : 0);

@@ -23,6 +23,8 @@ Uso: node S:\\tools\\Rad\\apps\\Idiolect\\tools\\anotar.cjs [opciones]
   --notas "…"        Cuándo la usa, con qué tono, contra qué no confundirla.
   --etiquetas a,b    Separadas por coma.
   --confirmada       La dijo o la validó Fran. Sin esto queda como borrador de Claude.
+  --gusta si|no      Si a Fran le gusta que la usen al hablarle. Lo decide él: va con
+                     --confirmada (o --forzar).
   --forzar           Pisar una entrada que Fran ya confirmó (solo con su visto bueno).
 
   Si la expresión ya existe (sin mirar tildes ni mayúsculas), se actualizan solo
@@ -45,7 +47,7 @@ Uso: node S:\\tools\\Rad\\apps\\Idiolect\\tools\\anotar.cjs [opciones]
 Datos en: ${store.ROOT}
 `;
 
-const CON_VALOR = new Set(['expresion', 'significa', 'ejemplo', 'notas', 'etiquetas', 'borrar', 'evitar', 'mejor', 'permitir']);
+const CON_VALOR = new Set(['expresion', 'significa', 'ejemplo', 'notas', 'etiquetas', 'gusta', 'borrar', 'evitar', 'mejor', 'permitir']);
 const SUELTAS = new Set(['confirmada', 'forzar', 'listar', 'exportar', 'ayuda']);
 
 // Una opción mal escrita o sin su valor se dice: antes se ignoraba, y la
@@ -77,16 +79,24 @@ async function main() {
 
   // Son dos listas: mezclarlas en un comando dejaba afuera la mitad sin decirlo.
   if (args.evitar !== undefined) {
-    const sobra = ['expresion', 'significa', 'ejemplo', 'etiquetas', 'confirmada', 'borrar', 'permitir'].find((k) => args[k] !== undefined);
+    const sobra = ['expresion', 'significa', 'ejemplo', 'etiquetas', 'gusta', 'confirmada', 'borrar', 'permitir'].find((k) => args[k] !== undefined);
     if (sobra) throw new Error(`--${sobra} no va con --evitar (sí --mejor, --notas y --forzar).`);
     if (!args.evitar.trim()) throw new Error('--evitar necesita la expresión.');
   } else if (args.mejor !== undefined) throw new Error('--mejor va con --evitar.');
+
+  if (args.gusta !== undefined) {
+    args.gusta = plegar(args.gusta);
+    if (!['si', 'no'].includes(args.gusta)) throw new Error('--gusta es «si» o «no».');
+    if (!args.expresion) throw new Error('--gusta va con --expresion.');
+    // Qué le gusta escuchar no se propone: en un borrador saldría igual en el encabezado.
+    if (!args.confirmada && !args.forzar) throw new Error('--gusta lo decide Fran: va con --confirmada.');
+  }
 
   if (args.listar) {
     const todas = (await col.list()).map(normalizar)
       .sort((a, b) => a.expresion.localeCompare(b.expresion, 'es', { sensitivity: 'base' }));
     for (const e of todas) {
-      console.log(`${e.confirmada ? ' ' : '?'} ${e.id}  ${e.expresion} — ${e.significa}`);
+      console.log(`${e.confirmada ? ' ' : '?'} ${e.id}  ${e.expresion} — ${e.significa}${e.gusta ? '  (le gusta que la usen)' : ''}`);
     }
     console.log(`\n${todas.length} entradas, ${todas.filter((e) => !e.confirmada).length} sin confirmar.`);
     const evitar = (await colEvitar.list()).map(normalizarEvitar)
@@ -158,6 +168,7 @@ async function main() {
       if (typeof args[campo] === 'string') cambios[campo] = args[campo];
     }
     if (args.confirmada) cambios.confirmada = true;
+    if (args.gusta) cambios.gusta = args.gusta === 'si';
 
     const entrada = normalizar({
       ...(previa || {

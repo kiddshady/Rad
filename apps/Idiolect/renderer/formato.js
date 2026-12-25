@@ -38,6 +38,7 @@ export function limpia(e) {
     notas: String(e.notas ?? '').trim(),
     etiquetas: etiquetasDe(e.etiquetas),
     confirmada: Boolean(e.confirmada),
+    gusta: e.gusta === true,
   };
 }
 
@@ -99,12 +100,13 @@ export function cabecera(texto) {
   return (i < 0 ? lineas : lineas.slice(0, i)).filter((l, n, a) => !(n === a.length - 1 && l === ''));
 }
 
+/** El color de una línea de la cabecera, según lo que es. */
+export const claseCabecera = (l) => (l.startsWith('<!--') ? 'md-d' : l.startsWith('#') ? 'md-h' : 'md-c');
+
 /** Una línea de la cabecera, pintada según lo que es. */
 export function cabeceraHTML(l) {
   if (!l) return '';
-  if (l.startsWith('<!--')) return `<span class="md-d">${esc(l)}</span>`;
-  if (l.startsWith('#')) return `<span class="md-h">${esc(l)}</span>`;
-  return `<span class="md-c">${esc(l)}</span>`;
+  return `<span class="${claseCabecera(l)}">${esc(l)}</span>`;
 }
 
 /** Cuánto cuesta en cada sesión: unos 3,6 caracteres por token en castellano. */

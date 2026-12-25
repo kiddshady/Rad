@@ -16,6 +16,11 @@
    una sección al final, porque así les llegan a todos los que ya lo leen. En
    disco son otra colección (`evitar`), con sus propios campos.
 
+   Y el encabezado dice qué se puede usar al hablarle: la regla general, y en un
+   solo renglón las que él marcó con «Me gusta que la usen conmigo» (`gusta`).
+   Van juntas arriba y no con una marca en cada línea: son pocas, y casi todas
+   las demás dirían que no.
+
    Este módulo es puro y no sabe de Electron: lo usan el proceso principal y
    `tools/anotar.cjs`, que es por donde Claude escribe desde el chat.
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -49,6 +54,8 @@ function normalizar(e) {
     notas: String(e.notas ?? '').trim(),
     etiquetas: [...new Set(etiquetas.map((t) => plegar(t)).filter(Boolean))],
     confirmada: Boolean(e.confirmada),
+    // Solo la prende Fran: sin el campo (todas las de antes), apagada.
+    gusta: e.gusta === true,
     origen: e.origen === 'claude' ? 'claude' : 'fran',
     createdAt: e.createdAt || Date.now(),
     updatedAt: e.updatedAt || Date.now(),
@@ -80,13 +87,20 @@ const cierra = (s) => (/[.!?…)»]$/.test(s) ? s : `${s}.`);
 const TITULO_EVITAR = '# Expresiones a evitar';
 const INTRO_EVITAR = 'A Fran no le gusta leerlas. No las uses al hablarle ni en lo que escribas para él, tampoco cambiándoles una palabra: decilo de otra forma. Citarlas está bien.';
 
+// (una que ya trae su cita no se vuelve a entrecomillar)
+const citada = (s) => (/[«»"“”]/.test(s) ? s : `«${s}»`);
+
+// MnemoCore busca estos dos renglones por cómo empiezan para ponerlos en su
+// LEEME: si cambia el arranque de uno, se cambia allá también.
+const TONO = 'Al hablarle podés usar giros rioplatenses naturales («dale», «joya», «buenísimo»), pero no copies sus muletillas (jiji, -ardo, -oski).';
+const GUSTAN = 'Estas sí le gusta que las uses con él, con naturalidad y no en cada mensaje:';
+
 /** La sección de las expresiones a evitar, en líneas. Sin ninguna, no hay sección. */
 function seccionEvitar(evitar) {
   const lista = evitar.map(normalizarEvitar).filter((e) => e.expresion).sort(orden);
   if (!lista.length) return [];
   return [TITULO_EVITAR, '', INTRO_EVITAR, '', ...lista.map((e) => {
-    // (una costumbre que ya trae su cita no se vuelve a entrecomillar)
-    const que = /[«»"“”]/.test(e.expresion) ? e.expresion : `«${e.expresion}»`;
+    const que = citada(e.expresion);
     return `- ${e.mejor ? `${que}: mejor ${cierra(e.mejor)}` : que}${e.notas ? ` (${e.notas})` : ''}`;
   })];
 }
@@ -101,6 +115,7 @@ function seccionEvitar(evitar) {
 function renderizar(entradas, { para = 'claude-code', evitar = [] } = {}) {
   const lista = entradas.map(normalizar).filter((e) => e.expresion && e.significa).sort(orden);
   const pendientes = lista.filter((e) => !e.confirmada).length;
+  const gustan = lista.filter((e) => e.gusta).map((e) => citada(e.expresion));
   const agentes = para === 'agentes';
   const seccion = seccionEvitar(evitar);
 
@@ -120,6 +135,8 @@ function renderizar(entradas, { para = 'claude-code', evitar = [] } = {}) {
     '# Idiolect: cómo habla Fran',
     '',
     'Expresiones, abreviaturas y códigos propios de Fran. Sirven para entenderlo, no para imitarlo.',
+    TONO,
+    ...(gustan.length ? [`${GUSTAN} ${gustan.join(', ')}.`] : []),
     pendientes
       ? `Las marcadas _sin confirmar_ (${pendientes}) son borradores${agentes ? '' : ' de Claude'} que Fran todavía no revisó: usalas con reserva.`
       : 'Todas las entradas están confirmadas por Fran.',
@@ -127,6 +144,7 @@ function renderizar(entradas, { para = 'claude-code', evitar = [] } = {}) {
       'Si notás una expresión suya que no está, proponele sumarla. Se anota con',
       '`node S:\\tools\\Rad\\apps\\Idiolect\\tools\\anotar.cjs --expresion "…" --significa "…"` (con `--ayuda` están todas las opciones).',
       'Si dice que una expresión tuya le molesta, sumala a las que hay que evitar: el mismo comando con `--evitar "…" --mejor "…"`.',
+      'Si dice que le gusta que uses una de las suyas: `--expresion "…" --gusta si --confirmada`.',
     ]),
     // (la lista está al final: quien lea solo el principio tiene que saberlo)
     ...(seccion.length ? ['Al final están las expresiones que no quiere leer de vos.'] : []),

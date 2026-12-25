@@ -1,5 +1,19 @@
 # Changelog
 
+## Idiolect 0.9.0 y BlackCode 1.62.2 (2026-12-24): las que le gusta que usen con él
+
+- **«Me gusta que la usen conmigo»** en la ficha, apagado de fábrica. El glosario
+  decía cómo entender a Fran y qué no decirle, pero no qué le gusta escuchar de
+  vuelta. Las marcadas salen juntas en un renglón del encabezado, no con una marca
+  en cada línea: son pocas, y casi todas las demás dirían que no.
+- **La regla de tono pasó al encabezado del glosario.** Estaba en el CLAUDE.md
+  global, así que a BlackCode no le llegaba, y se pisaba con el «no para imitarlo».
+- El encabezado del panel «Así le llega a Claude» cambia renglón por renglón: el
+  que llega entra fundiéndose. Antes se rehacía entero.
+- El CLI suma `--gusta si|no`. Va con `--confirmada`: lo decide Fran, no se propone.
+- BlackCode presenta el glosario diciendo que no se imita al usuario, salvo con
+  las expresiones que el propio glosario diga que se pueden usar.
+
 ## Idiolect 0.8.0 (2026-12-24): expresiones a evitar
 
 - **Pestaña Evitar**, pedida por Fran: las expresiones que no quiere leer de los
